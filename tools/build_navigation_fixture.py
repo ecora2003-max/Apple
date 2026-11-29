@@ -52,6 +52,8 @@ from verify_radio_schedule_grid import verify_radio_schedule_grid
 from verify_crossfade_duration_owner import verify_crossfade_duration_owner
 from verify_video_panel_owner import verify_video_panel_owner
 from verify_downloading_owner import verify_downloading_owner
+from verify_compose_album_owner import verify as verify_album, ALBUM_HOOKS
+from verify_account_settings_list_owner import verify_account_settings_list_owner
 
 ROOT = Path(__file__).resolve().parent.parent
 BRIDGE = "Ltv/applemusic/navigation/host/AndroidWindowNavigation;"
@@ -390,10 +392,15 @@ def patch_fixture(fixture, output, apkeditor, build_tools, android_jar, java, wo
     verify_radio_schedule_grid(build_tools, radio_three, grid_three)
     execute_patcher("PatchCrossfadeDurationOwner", grid_three, crossfade_three)
     verify_crossfade_duration_owner(build_tools, grid_three, crossfade_three)
-    verify_atmos_preserved(build_tools, original_search, crossfade_three)
-    verify_modal_window_contract(build_tools, schedule_one, download_two, material_four)
-    replacements = {"classes.dex": schedule_one.read_bytes(), "classes2.dex": download_two.read_bytes(),
-                    "classes3.dex": crossfade_three.read_bytes()}
+    album_two, account_three = work / "compose-album.dex", work / "account-settings.dex"
+    execute_patcher("PatchComposeAlbumOwner", download_two, album_two)
+    verify_album(build_tools, download_two, album_two, ALBUM_HOOKS)
+    execute_patcher("PatchAccountSettingsListOwner", crossfade_three, account_three)
+    verify_account_settings_list_owner(build_tools, crossfade_three, account_three)
+    verify_atmos_preserved(build_tools, original_search, account_three)
+    verify_modal_window_contract(build_tools, schedule_one, album_two, material_four)
+    replacements = {"classes.dex": schedule_one.read_bytes(), "classes2.dex": album_two.read_bytes(),
+                    "classes3.dex": account_three.read_bytes()}
     references = set()
     for payload in replacements.values():
         references.update(bridge_references(payload))

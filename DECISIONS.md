@@ -151,6 +151,9 @@ Die Anhänge erfassen die Änderungen nach `4a8b3f8`. Ihr Prüfstand bezieht sic
 | NAV-055 | Crossfade-Dauer als explizites Edit-Panel mit 1-s-Schritten nur über native aktuelle Callback-/VM-Bindung, kein erfundenes Undo. | [P8 Crossfade](docs/decision-notes/p8-crossfade-duration.md); JVM/SDK/DEX, echte Laufzeit offen. |
 | NAV-056 | Charts/Rooms und Account-Formulare: konkrete Originalpfade und Grenzen untersucht, keine fingierten Row-IDs oder umgangene Sicherheits-/Kontofunktionen. | [Chart/Room-Audit](docs/decision-notes/p5-charts-rooms-audit.md), [P8 Audit](docs/decision-notes/p8-account-forms-audit.md); statisch, Routenabdeckung offen. |
 
+| NAV-057 | Compose-Album-Header und tatsächliche Paging-Track-Slots einschließlich optionaler nativer Vollalbum-Aktion; gültige Fragment-/Modell-IDs und ursprüngliche Actions. | [P5 Compose Album](docs/decision-notes/p5-compose-album.md); JVM/SDK/DEX, Related-Shelves, Options und Laufzeit offen. |
+| NAV-058 | Account-/Restriction-Listen nur über die bereits etablierte Standard-Preference-Modellbindung; native Formulare, Presets und Sicherheitslogik unverändert. | [Account-Audit](docs/decision-notes/p8-account-forms-audit.md); JVM/SDK/DEX, tatsächliche Konto-/Geräterouten offen. |
+
 ## Pflege
 
 Die [Arbeitsanweisung](AGENTS.md#5-entscheidungsregister-und-parallele-änderungen) regelt die Integration. Ein neuer Eintrag erhält eine fortlaufende `NAV-xxx`-ID und einen Indexeintrag. Status, Bezugsstand, Codepfade und Methoden, Begründung und verworfene Optionen, Abhängigkeiten, Sonderfälle sowie konkrete Nachweise sind Pflicht. Bei Ablösung bleiben beide IDs auffindbar und verweisen aufeinander. Für Änderungen am selben Beschluss werden der bestehende Eintrag und sein Bezugsstand aktualisiert, solange die Entscheidung weitergilt.

@@ -1,6 +1,13 @@
 # Implementierungsstand
 
-**Stand 29.11.2026 – kombinierte achte Integrationswelle: statisch geprüft, Laufzeitabnahme der echten App offen.** Die TV-/ARMv7-Laufzeitsonde auf GitHub ist erfolgreich. Die neu integrierten Teilowner sind nicht mit vollständiger Routenabdeckung oder Freigabe gleichzusetzen.
+**Stand 29.11.2026 – kombinierte neunte Integrationswelle: statisch geprüft, Laufzeitabnahme der echten App offen.** Die TV-/ARMv7-Laufzeitsonde auf GitHub ist erfolgreich. Die neu integrierten Teilowner sind nicht mit vollständiger Routenabdeckung oder Freigabe gleichzusetzen.
+
+## Neunte Integrationswelle (P5, P8)
+
+- [NAV-057/058](../DECISIONS.md): Compose-Album-Header mit Originalaktionen und eindeutige geladene native Paging-Titel, optionaler Vollalbum-CTA; native Konto-/Restriction-Listen über vorhandenen Model-Owner. Ungebundene Related-Gruppen/Options und Formulare bleiben explizite Grenzen.
+- **43 JVM-Suiten, 13 Cross-Region-Szenarien, 20 Toolbar-Assertions, SDK/D8, 156 exakte Bridge-Deskriptoren, sequentielle DEX-Stufenverifikation, unveränderter Atmos-Methodencode/25 ARMv7-Libs, ZIP/16-KiB-Alignment bestanden.** Privates unsigniertes Fixture SHA-256 `da777f87ab105a3e316d5020099887bebaa03ff54f6c6c14d932d9c24a470e34`.
+- Privates signiertes Wave9-Emulatorfixture SHA-256 `2b54985dad49d8c98b71323c15f93bd4d78291b7b784d5deaf7ea451033a415f`, v3-Signatur, Zertifikat wie TV.7: `75e7f7ec88f61c0b35114ec6c63f1c45d20fb7ca733c4a6abb481ad7d72d6ff7`. Leanback MainActivity, Version 1614/7.0.0; keine Upgradeversion für 1621 und keine Releasefreigabe. Keine Installation.
+- Unabhängiger Prüfbefund: nativ delegierte DOWN-Kante vom Video-Transport kann alten Focus-Scope behalten; nächste Welle bindet den nativen Slider und muss Fokusabgabe/Restore nochmals prüfen. Private App-Abnahme weiterhin 0/52. Alle verfügbaren GitHub-Repositories sind öffentlich; der lokale CLI-Zugang ist nicht authentifiziert. Autorisierte private Laufzeitumgebung fehlt.
 
 ## Achte Integrationswelle (P4, P6, P7, P8)
 
