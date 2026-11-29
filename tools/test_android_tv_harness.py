@@ -89,16 +89,20 @@ class HarnessTest(unittest.TestCase):
 
             def inspect(_video, _start, _end, inputs, _command):
                 self.assertEqual([item["keys"] for item in inputs], [["RIGHT"], ["LEFT"]])
+                self.assertTrue(all(item["verified_after_elapsed_ns"] > 0 for item in inputs))
                 return {"status": "recorded"}
 
             with (patch.object(tv, "wait_ui", return_value=(True, (SCREEN, b"xml"))),
                   patch.object(tv, "capture", return_value=(1920, 1080)),
+                  patch.object(tv, "shell", return_value="7.10 14.00"),
                   patch.object(visual, "record_full_case", side_effect=record) as capture,
                   patch.object(visual, "record_video") as isolated,
                   patch.object(visual, "inject", return_value=[[100, 200]]),
                   patch.object(visual, "inspect_case_video", side_effect=inspect)):
                 outcome = tv.run_case(case)
             self.assertEqual(outcome["status"], "passed")
+            self.assertEqual(outcome["functional_status"], "passed")
+            self.assertEqual(outcome["visual_assertions"], "not-run")
             self.assertEqual(outcome["visual"], [])
             self.assertEqual(outcome["full_case_video"]["status"], "recorded")
             capture.assert_called_once()

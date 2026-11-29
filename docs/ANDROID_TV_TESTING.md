@@ -8,7 +8,7 @@ Der Workflow [Android TV ARMv7 probe](../.github/workflows/android-tv-probe.yml)
 
 Die Prüfung wartet auf ADB und den abgeschlossenen Android-Boot. Sie verlangt das Leanback-Systemfeature, API 30+, `armeabi-v7a` in der 32-Bit-ABI-Liste und bei x86 eine aktive Native Bridge. Anschließend installiert sie eine mit Wegwerfschlüssel signierte Probe, die ausschließlich ARMv7-Code enthält. Die Instrumentierung muss die tatsächlich per JNI ermittelte Antwort 137 und Exitstatus `INSTRUMENTATION_CODE: -1` liefern. Eine beworbene ABI oder erfolgreicher Installationsdialog allein reicht nicht.
 
-Der Workflow braucht keine Projektgeheimnisse. Aus der synthetischen App berichtet er strukturierte Ergebnisse, darunter den sichtbaren Fokus-/Animationsablauf, eine absichtlich fehlerhafte vorübergehende Überlagerung und die Rückkehr bei zwei aufeinanderfolgenden Eingaben. Er lädt keine APKs, Schlüssel, Videos, Screenshots, UI-Dumps oder Logcat-Daten als GitHub-Artefakte hoch.
+Der Workflow braucht keine Projektgeheimnisse. Aus der synthetischen App berichtet er strukturierte Ergebnisse, darunter den sichtbaren Fokus-/Animationsablauf, eine absichtlich fehlerhafte vorübergehende Überlagerung und die Rückkehr bei zwei aufeinanderfolgenden Eingaben. Nach einem vollständig erfolgreichen synthetischen Lauf darf das Review-Artefakt sieben Tage lang maskierte Clips und numerische Frame-Zeitdaten bereitstellen. Der Exporter prüft Paket, APK-Hash, Szenarien, Zeitachse und die fest definierten Farbmarken. Er färbt ausschließlich erkannte synthetische Konturen in der vorgegebenen Palette und schwärzt den Rest. Rohvideos, APKs, Schlüssel, Screenshots, UI-Dumps und Logcat-Dateien werden nicht veröffentlicht.
 
 Wiederverwendet wurden der KVM-fähige Ubuntu-Runner und die separaten Boot-/Instrumentierungsprüfungen aus dem [erfolgreichen Referenzlauf 45933104974](https://github.com/ecora2003-max/Ernaerungsgedaechnis/actions/runs/45933104974). Dort liefen Smartphoneprofile mit `google_apis` auf API 35/x86_64 und API 26/x86. Das bestätigt KVM und Android-Instrumentierung auf GitHub für jenen Lauf. Der separate TV-/ARMv7-Nachweis ist Aufgabe dieses Workflows.
 
@@ -90,7 +90,7 @@ Private Szenarien zunächst mit der tatsächlich erreichbaren UI kalibrieren. F�
 
 ### Vollständige Bedienfolge am Stück aufnehmen
 
-Für eine private Kontextaufnahme `--full-case-video` setzen. Pro Fall läuft nach bestätigtem Startzustand genau ein Recorder über alle Schritt-Guards, Eingaben und Endkontrollpunkte. Das Video enthält die gesamte Bedienfolge bis zum bestätigten Endzustand. `result.json`, `timeline.jsonl` und das zugehörige `*-full.frames.jsonl` enthalten Beginn, Ende, Gerätezeitintervalle pro Taste und Frame-Zeiten. Der Harness prüft, dass die Bildzeitachse alle Eingaben und beide Grenzen umfasst. Der Recorder stoppt spätestens nach der Android-Grenze von 180 s. Ein früherer Stopp oder eine abgeschnittene Bildzeitachse führen zu einem Fehler.
+Für eine private Kontextaufnahme `--full-case-video` setzen. Pro Fall läuft nach bestätigtem Startzustand genau ein Recorder über alle Schritt-Guards, Eingaben und Endkontrollpunkte. Das Video erfasst die Bedienfolge bis zum bestätigten Endzustand. `result.json`, `timeline.jsonl` und das zugehörige `*-full.frames.jsonl` enthalten Beginn, Ende, Gerätezeitintervalle pro Taste, bestätigte Endkontrollpunkte und Frame-Zeiten. Der Harness verlangt, dass die Bildzeitachse beide Grenzen und alle Eingaben umfasst und in jedes Eingabe-Schrittfenster mindestens ein eigenes aufgezeichnetes Bild fällt. Der Recorder stoppt spätestens nach der Android-Grenze von 180 s. Ein früherer Stopp, ein fehlendes Schrittbild oder eine abgeschnittene Zeitachse führen zu einem Fehler.
 
 ```bash
 python3 -B tools/test_android_tv.py --avd apple-tv-probe \
@@ -98,7 +98,7 @@ python3 -B tools/test_android_tv.py --avd apple-tv-probe \
   --scenario "$PRIVATE_SCENARIO" --full-case-video --out "$tv_test_dir/results-full"
 ```
 
-Dieser separate Lauf prüft dieselben Hierarchie- und Fokusbedingungen. Er zeichnet keine parallelen Kurzclips auf und berichtet die Aufnahme als `continuous-context`. Zeitlich isolierte `visual`-Assertions laufen im normalen Aufruf ohne `--full-case-video`; bei einem zusätzlichen Lauf den definierten Startzustand wiederherstellen. Lücken im Kontextvideo sind messbar. Die zeitliche Abnahmedichte wird in den isolierten Schritten geprüft. Der vollständige Modus wurde mit Testvideos und nachgebildeten Guards auf dem Host geprüft; Apple-Music-Laufzeit bleibt offen.
+Dieser separate Lauf prüft dieselben Hierarchie- und Fokusbedingungen. Das Ergebnis führt den funktionalen Status und die Aufnahme als `continuous-context` getrennt und setzt `visual_assertions` ausdrücklich auf `not-run`. Zeitlich isolierte `visual`-Assertions laufen im normalen Aufruf ohne `--full-case-video`; bei einem zusätzlichen Lauf den definierten Startzustand wiederherstellen. Das Kontextvideo berichtet seine Bildlücken. Die zeitliche Abnahmedichte wird in den isolierten Schritten geprüft. Der vollständige Modus wurde mit Testvideos und nachgebildeten Guards auf dem Host geprüft; Apple-Music-Laufzeit bleibt offen.
 
 ## Grenzen und bisherige Nachweise
 

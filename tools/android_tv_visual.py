@@ -1,5 +1,6 @@
 """Record guarded TV inputs and analyze video in Android's elapsed-realtime clock."""
 
+from bisect import bisect_right
 from contextlib import contextmanager
 import csv
 import json
@@ -600,12 +601,24 @@ def inspect_case_video(video, start_ns, end_ns, inputs, command):
         json.dumps({"frame": index, "elapsed_realtime_ns": stamp, "video_pts_ns": pts[index]}) + "\n"
         for index, stamp in enumerate(times)
     ), encoding="utf-8")
-    complete = times[0] <= start_ns < end_ns <= times[-1] and all(
-        start_ns <= lo <= hi <= end_ns for event in inputs for lo, hi in event["device_brackets_ns"]
-    )
+    complete = times[0] <= start_ns < end_ns <= times[-1]
+    step_windows = []
+    next_unused_frame = 0
+    for event in inputs:
+        brackets = event["device_brackets_ns"]
+        guard_end = event.get("verified_after_elapsed_ns")
+        first = max(next_unused_frame, bisect_right(times, brackets[0][0]))
+        stop = bisect_right(times, guard_end) if guard_end is not None else first
+        count = max(0, stop - first)
+        valid = count > 0 and all(start_ns <= lo <= hi <= guard_end <= end_ns for lo, hi in brackets)
+        complete = complete and valid
+        step_windows.append({"step": event["step"], "frame_count": count, "first_frame": first if count else None,
+                             "last_frame": stop - 1 if count else None})
+        if count:
+            next_unused_frame = stop
     return {"status": "recorded" if complete else "inconclusive", "scope": "continuous-context",
             "file": video.name, "case_start_elapsed_ns": start_ns, "case_end_elapsed_ns": end_ns,
-            "inputs": inputs, "resolution": size, "frame_count": len(times),
+            "inputs": inputs, "step_windows": step_windows, "resolution": size, "frame_count": len(times),
             "frame_endpoints_ns": [times[0], times[-1]], "max_pts_alignment_error_ms": round(drift / NS_PER_MS, 3),
             "max_frame_gap_ms": round(max(second - first for first, second in zip(times, times[1:])) / NS_PER_MS, 2)}
 

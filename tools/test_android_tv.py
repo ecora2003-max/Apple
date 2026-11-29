@@ -391,6 +391,8 @@ class Tv:
                          "case_start_elapsed_ns": start_ns, "case_end_elapsed_ns": end_ns, "inputs": events,
                          "error": str(exc)}
         outcome["full_case_video"] = recording
+        outcome["functional_status"] = outcome["status"]
+        outcome["visual_assertions"] = "not-run"
         if outcome["status"] == "passed" and recording["status"] != "recorded":
             outcome.update(status="failed", reason="continuous video did not cover the guarded case")
         return outcome
@@ -431,6 +433,10 @@ class Tv:
                     self.shell("input", "keyevent", *long_press, *keys, timeout=20)
                 self.record("input.return", case=case_id, step=index)
             ok, after = self.wait_ui(step["expect"], timeout, before[0])
+            if full_capture is not None and step.get("keys") and ok:
+                verified_ns = visual.clock_ns(self.shell("cat", "/proc/uptime")) + 10 * visual.NS_PER_MS
+                full_capture[0][-1]["verified_after_elapsed_ns"] = verified_ns
+                self.record("case-video.end-guard", case=case_id, step=index, elapsed_realtime_ns=verified_ns)
             after_size = self.capture(f"{label}-after", after,
                                       screenshot=isolated or full_capture is not None or step.get("capture", False) or not ok)
             if isolated:

@@ -93,15 +93,25 @@ class VisualHarnessTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temp:
             path = Path(temp) / "full.mp4"
             self.make_video(path)
-            inputs = [{"step": 1, "keys": ["RIGHT"], "device_brackets_ns": self.brackets},
-                      {"step": 2, "keys": ["LEFT"], "device_brackets_ns": [[self.epoch + 700_000_000, self.epoch + 750_000_000]]}]
+            inputs = [{"step": 1, "keys": ["RIGHT"], "device_brackets_ns": self.brackets,
+                       "verified_after_elapsed_ns": self.epoch + 400_000_000},
+                      {"step": 2, "keys": ["LEFT"], "device_brackets_ns": [[self.epoch + 700_000_000, self.epoch + 750_000_000]],
+                       "verified_after_elapsed_ns": self.epoch + 950_000_000}]
             result = visual.inspect_case_video(path, self.epoch + 50_000_000, self.epoch + 1_200_000_000, inputs, command)
             self.assertEqual(result["status"], "recorded")
             self.assertEqual(result["scope"], "continuous-context")
             self.assertEqual(result["inputs"], inputs)
+            self.assertTrue(all(window["frame_count"] > 0 for window in result["step_windows"]))
             self.assertEqual(len(path.with_suffix(".frames.jsonl").read_text().splitlines()), 40)
             too_short = visual.inspect_case_video(path, self.epoch + 50_000_000, self.epoch + 1_500_000_000, inputs, command)
             self.assertEqual(too_short["status"], "inconclusive")
+            no_step_frame = deepcopy(inputs)
+            no_step_frame[0].update(device_brackets_ns=[[self.epoch + 101_000_000, self.epoch + 105_000_000]],
+                                    verified_after_elapsed_ns=self.epoch + 110_000_000)
+            unobserved = visual.inspect_case_video(path, self.epoch + 50_000_000, self.epoch + 1_200_000_000,
+                                                   no_step_frame, command)
+            self.assertEqual(unobserved["status"], "inconclusive")
+            self.assertEqual(unobserved["step_windows"][0]["frame_count"], 0)
 
     def test_return_motion_rejects_late_stale_redirect(self):
         spec = load_scenarios(SYNTHETIC_SCENARIO)[2]["steps"][0]["visual"]
