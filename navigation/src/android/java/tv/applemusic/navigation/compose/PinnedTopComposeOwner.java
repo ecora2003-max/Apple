@@ -195,6 +195,14 @@ public final class PinnedTopComposeOwner {
         if (tag != null) remember(TAGS, action, new Tag(tag.owner, ComposeTabRow.LEADING, 0, null));
     }
 
+    /** Aa.C.c supplies the actual clickable through its remembered Aa.u wrapper. */
+    public static void wrapLeading(Object original, Object nativeClick) {
+        Tag tag = find(TAGS, original);
+        if (tag != null && ComposeTabRow.LEADING.equals(tag.id) && !tag.owner.destroyed) {
+            remember(TAGS, nativeClick, tag);
+        }
+    }
+
     public static void trailing(Object renderer, Object action, int nextOrdinal) {
         Tag tag = find(SHELLS, renderer);
         if (tag != null && action != null && nextOrdinal > 0) {

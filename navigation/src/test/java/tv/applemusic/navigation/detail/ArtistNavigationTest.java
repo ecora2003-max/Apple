@@ -1,12 +1,16 @@
 package tv.applemusic.navigation.detail;
 
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import tv.applemusic.navigation.NavigationGraph.Direction;
 import tv.applemusic.navigation.NavigationGraph.Key;
+import tv.applemusic.navigation.NavigationGraph.Layout;
 import tv.applemusic.navigation.NavigationGraph.Node;
+import tv.applemusic.navigation.content.ContentSections.Block;
 
 public final class ArtistNavigationTest {
     private static final Node INFO = node("actions", "info", "INFO");
@@ -19,7 +23,9 @@ public final class ArtistNavigationTest {
     public static void main(String[] args) {
         respectsNativeTitleAndTrackOrder();
         skipsMissingOriginalTitleAndActions();
-        System.out.println("2 Artist header / Top Songs model scenarios passed");
+        movesWithinNativePagerColumnsAndRestoresTheChosenCard();
+        movesWithinNativeGridRowsAndTheirIncompleteEnd();
+        System.out.println("4 Artist header / tracks / shelf / grid model scenarios passed");
     }
 
     private static void respectsNativeTitleAndTrackOrder() {
@@ -48,6 +54,65 @@ public final class ArtistNavigationTest {
         assert layout.entry.equals(ONE.key);
         assert layout.graph.move(ONE.key, Direction.UP, false, group -> null) == null;
         assert layout.graph.move(TWO.key, Direction.UP, false, group -> null).node.key.equals(ONE.key);
+    }
+
+    private static void movesWithinNativePagerColumnsAndRestoresTheChosenCard() {
+        Map<Key, Integer> indices = new LinkedHashMap<>();
+        indices.put(PLAY.key, 0);
+        indices.put(ONE.key, 4);
+        Node heading = node("swiping-title", "open", "LINK");
+        indices.put(heading.key, 6);
+        List<Node> cards = new ArrayList<>();
+        List<Key> nativeOk = new ArrayList<>();
+        for (int index = 0; index < 5; index++) {
+            Key key = new Key("swiping-cards", "id-" + index);
+            cards.add(ArtistNavigation.pagerCard(key, index, 2));
+            nativeOk.add(key);
+            indices.put(key, 6);
+        }
+        Node first = cards.get(0), second = cards.get(1), fourth = cards.get(3), last = cards.get(4);
+        Node next = node("next-shelf", "id-5", "MEDIA");
+        indices.put(next.key, 7);
+        ArtistNavigation.Layout layout = ArtistNavigation.register("artist", "main", Collections.singletonList(PLAY), null,
+                Collections.singletonList(ONE), Arrays.asList(Block.shelf("swiping", heading, Layout.COLUMN_SHELF, cards),
+                Block.shelf("next", null, Layout.HORIZONTAL, Collections.singletonList(next))), nativeOk, indices, 9);
+        assert last.row == 0 && last.column == 2;
+        assert layout.graph.move(ONE.key, Direction.DOWN, false, group -> null).node.key.equals(heading.key);
+        assert layout.graph.move(heading.key, Direction.DOWN, false, group -> fourth.key).node.key.equals(fourth.key);
+        assert layout.graph.move(first.key, Direction.DOWN, false, group -> null).node.key.equals(second.key);
+        assert layout.graph.move(second.key, Direction.RIGHT, false, group -> null).node.key.equals(fourth.key);
+        assert layout.graph.move(fourth.key, Direction.RIGHT, false, group -> null) == null;
+        assert layout.graph.move(last.key, Direction.DOWN, false, group -> null).node.key.equals(next.key);
+        assert layout.graph.move(last.key, Direction.UP, false, group -> null).node.key.equals(heading.key);
+        assert layout.graph.restore(layout.graph.cursor(fourth.key), group -> null).key.equals(fourth.key);
+    }
+
+    private static void movesWithinNativeGridRowsAndTheirIncompleteEnd() {
+        Map<Key, Integer> indices = new LinkedHashMap<>();
+        indices.put(PLAY.key, 0);
+        Node heading = node("grid-title", "open", "LINK");
+        indices.put(heading.key, 4);
+        List<Node> cards = new ArrayList<>();
+        List<Key> nativeOk = new ArrayList<>();
+        for (int index = 0; index < 5; index++) {
+            Key key = new Key("grid-cards", "id-" + index);
+            cards.add(ArtistNavigation.gridCard(key, index, 3));
+            nativeOk.add(key);
+            indices.put(key, 5 + index / 3);
+        }
+        ArtistNavigation.Layout layout = ArtistNavigation.register("artist", "main", Collections.singletonList(PLAY), null,
+                Collections.emptyList(), Arrays.asList(Block.content(Layout.EXPLICIT, Collections.singletonList(heading)),
+                Block.content(Layout.GRID, cards)), nativeOk, indices, 7);
+        Node first = cards.get(0), second = cards.get(1), third = cards.get(2), fourth = cards.get(3), last = cards.get(4);
+        assert last.row == 1 && last.column == 1;
+        assert layout.graph.move(PLAY.key, Direction.DOWN, false, group -> null).node.key.equals(heading.key);
+        assert layout.graph.move(heading.key, Direction.DOWN, false, group -> null).node.key.equals(first.key);
+        assert layout.graph.move(first.key, Direction.RIGHT, false, group -> null).node.key.equals(second.key);
+        assert layout.graph.move(first.key, Direction.DOWN, false, group -> null).node.key.equals(fourth.key);
+        assert layout.graph.move(third.key, Direction.DOWN, false, group -> null).node.key.equals(last.key);
+        assert layout.graph.move(last.key, Direction.RIGHT, false, group -> null) == null;
+        assert layout.graph.move(last.key, Direction.DOWN, false, group -> null) == null;
+        assert layout.graph.move(first.key, Direction.UP, false, group -> null).node.key.equals(heading.key);
     }
 
     private static Node node(String group, String id, String role) { return new Node(new Key(group, id), role, true); }

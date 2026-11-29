@@ -178,6 +178,12 @@ Die Anhänge erfassen die Änderungen nach `4a8b3f8`. Ihr Prüfstand bezieht sic
 
 | NAV-077 | Lokaler TCG-TV-Start ist keine KVM-Abnahme: Kernel und Android-Systemdienste erreicht, ADB offline; offizielle saubere Dateninitialisierung blockiert am Speicherplatzbedarf. Öffentliche Tests bleiben synthetisch. | [Laufzeitdiagnose](docs/decision-notes/runtime-next.md); 8 Hosttests, 0 App-Installationen oder Video-Nachweise; private KVM-Übergabe erforderlich. |
 
+| NAV-078 | Gemeinsame obere Compose-Aktion: geprüfter LEADING-Tag vom Originalcallback auf tatsächlichen nativen Wrapper übertragen, ohne die Originalaktion zu ändern. | [Leading](docs/decision-notes/p4-toolbar-leading.md); sechs Hostassertions, positive und negative DEX-Verifikation; Laufzeit offen. |
+| NAV-079 | Native Artist-Pager und mehrspaltiges Artist-Raster über tatsächlichen Abschnitt, Entitätenliste, Spaltenzahl und native Slot-IDs; ungedeckte Intervalle bleiben erkennbar. | [Pager](docs/decision-notes/p5-artist-pager-next.md), [Raster](docs/decision-notes/p5-artist-grid-next.md); JVM/SDK/DEX, tatsächliche Position/Rückkehr offen. |
+| NAV-080 | Originale Video-Overflow-, Audiosprache- und Untertitel-Aktionen als konditionale native Kontrollzeile; Auto-Hide suspendieren, Original-Sheet besitzt Eingabe. | [Video-Spurauswahl](docs/decision-notes/p6-video-track-options.md); JVM/SDK/DEX; Auswahlzeilen und private Laufzeit offen. |
+| NAV-081 | Kategorien in explizitem TV-Verschiebemodus über die tatsächlichen Lazy-Slots und den nativen Drag-Callback; originale Checkbox und Fertig-Aktion behalten. | [P7 Kategorien](docs/decision-notes/p7-next.md#p7--kategorien-umordnen); SDK, Original-DEX-Vertrag; tatsächlicher Entwurf und Bewegung offen. |
+| NAV-082 | Diagnose-Lesemodus an den tatsächlichen nativen ScrollState, SDK-Linked-App-ID nur im Original-Editzustand binden; nativen Widerruf nicht automatisieren. | [P8 Diagnose/SDK](docs/decision-notes/p8-diagnostics-linked-apps.md); JVM/SDK/DEX, Account-/Geräteabnahme offen. |
+
 ## Pflege
 
 Die [Arbeitsanweisung](AGENTS.md#5-entscheidungsregister-und-parallele-änderungen) regelt die Integration. Ein neuer Eintrag erhält eine fortlaufende `NAV-xxx`-ID und einen Indexeintrag. Status, Bezugsstand, Codepfade und Methoden, Begründung und verworfene Optionen, Abhängigkeiten, Sonderfälle sowie konkrete Nachweise sind Pflicht. Bei Ablösung bleiben beide IDs auffindbar und verweisen aufeinander. Für Änderungen am selben Beschluss werden der bestehende Eintrag und sein Bezugsstand aktualisiert, solange die Entscheidung weitergilt.

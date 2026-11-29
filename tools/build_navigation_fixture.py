@@ -68,6 +68,14 @@ from verify_playlist_title_owner import verify_playlist_title_owner, verify_play
 from verify_download_location_preference_owner import verify_download_location_preference_owner
 from verify_replay_dialog_owner import verify_replay_dialog_owner
 from verify_artist_info_dialog_owner import verify_artist_info_dialog_owner
+from verify_compose_artist_shelves import verify as verify_artist_shelves, MODEL as ARTIST_SHELF_MODEL, CONTROLS as ARTIST_SHELF_CONTROLS
+from verify_compose_artist_grid import verify as verify_artist_grid, MODEL as ARTIST_GRID_MODEL, CONTROLS as ARTIST_GRID_CONTROLS
+from verify_video_track_options import verify_video_track_options
+from verify_library_category_reorder import verify_library_category_reorder
+from verify_library_reorder_arity import verify_library_reorder_arity
+from verify_linked_apps_settings_owner import verify_linked_apps_settings_owner
+from verify_diagnostics_reading_owner import verify_diagnostics_reading_owner
+from verify_top_leading_action import verify_top_leading_action
 from verify_audio_quality_confirmation_owner import verify_audio_quality_confirmation_window, verify_audio_quality_confirmation_button
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -455,14 +463,34 @@ def patch_fixture(fixture, output, apkeditor, build_tools, android_jar, java, wo
     artist_two, artist_three = work / "artist-info-two.dex", work / "artist-info-three.dex"
     execute_patcher("PatchArtistInfoDialogOwner", title_two, artist_two, quality_three, artist_three)
     verify_artist_info_dialog_owner(build_tools, title_two, artist_two, quality_three, artist_three)
-    verify_atmos_preserved(build_tools, original_search, artist_three)
-    verify_modal_window_contract(build_tools, quality_one, artist_two, material_four)
-    replacements = {"classes.dex": quality_one.read_bytes(), "classes2.dex": artist_two.read_bytes(),
-                    "classes3.dex": artist_three.read_bytes()}
+    leading_three, video_two = work / "top-leading.dex", work / "video-tracks.dex"
+    execute_patcher("PatchTopLeadingAction", artist_three, leading_three)
+    verify_top_leading_action(build_tools, artist_three, leading_three)
+    execute_patcher("PatchVideoTrackOptions", artist_two, video_two)
+    verify_video_track_options(build_tools, artist_two, video_two)
+    shelf_two, shelf_three = work / "artist-pager-two.dex", work / "artist-pager-three.dex"
+    execute_patcher("PatchComposeArtistShelves", video_two, leading_three, shelf_two, shelf_three)
+    verify_artist_shelves(build_tools, video_two, shelf_two, ARTIST_SHELF_MODEL)
+    verify_artist_shelves(build_tools, leading_three, shelf_three, ARTIST_SHELF_CONTROLS)
+    grid_two, grid_three = work / "artist-grid-two.dex", work / "artist-grid-three.dex"
+    execute_patcher("PatchComposeArtistGrid", shelf_two, shelf_three, grid_two, grid_three)
+    verify_artist_grid(build_tools, shelf_two, grid_two, ARTIST_GRID_MODEL)
+    verify_artist_grid(build_tools, shelf_three, grid_three, ARTIST_GRID_CONTROLS)
+    linked_three, diag_three = work / "linked-apps.dex", work / "diagnostics.dex"
+    execute_patcher("PatchLinkedAppsSettingsOwner", grid_three, linked_three)
+    verify_linked_apps_settings_owner(build_tools, grid_three, linked_three)
+    execute_patcher("PatchDiagnosticsReadingOwner", linked_three, diag_three)
+    verify_diagnostics_reading_owner(build_tools, linked_three, diag_three)
+    verify_library_category_reorder(build_tools, quality_one, grid_two, material_four)
+    verify_atmos_preserved(build_tools, original_search, diag_three)
+    verify_modal_window_contract(build_tools, quality_one, grid_two, material_four)
+    replacements = {"classes.dex": quality_one.read_bytes(), "classes2.dex": grid_two.read_bytes(),
+                    "classes3.dex": diag_three.read_bytes()}
     references = set()
     for payload in replacements.values():
         references.update(bridge_references(payload))
     companion = compile_navigation(java, build_tools, android_jar, work, references)
+    verify_library_reorder_arity(build_tools, work / "dex" / "classes.dex")
     replacements["classes5.dex"] = companion
     print(f"Verified {len(references)} exact native-to-companion method descriptors.", flush=True)
     for name, payload in replacements.items():

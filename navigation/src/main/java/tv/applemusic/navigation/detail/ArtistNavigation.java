@@ -19,6 +19,16 @@ import tv.applemusic.navigation.content.MainContentNavigation;
 public final class ArtistNavigation {
     private ArtistNavigation() {}
 
+    public static Node pagerCard(Key key, int originalIndex, int rowsPerPage) {
+        if (originalIndex < 0 || rowsPerPage < 1) throw new IllegalArgumentException("Invalid native pager slot");
+        return new Node(key, "MEDIA", true, originalIndex % rowsPerPage, originalIndex / rowsPerPage);
+    }
+
+    public static Node gridCard(Key key, int originalIndex, int columns) {
+        if (originalIndex < 0 || columns < 2) throw new IllegalArgumentException("Invalid native grid slot");
+        return new Node(key, "MEDIA", true, originalIndex / columns, originalIndex % columns);
+    }
+
     public static final class Layout {
         public final NavigationGraph graph;
         public final Key entry;
@@ -32,6 +42,13 @@ public final class ArtistNavigation {
 
     public static Layout register(String route, String scope, List<Node> actions, Node title,
             List<Node> tracks, Map<Key, Integer> indices, int declaredNativeCount) {
+        return register(route, scope, actions, title, tracks, Collections.emptyList(), Collections.emptyList(),
+                indices, declaredNativeCount);
+    }
+
+    public static Layout register(String route, String scope, List<Node> actions, Node title,
+            List<Node> tracks, List<ContentSections.Block> shelves, List<Key> cards,
+            Map<Key, Integer> indices, int declaredNativeCount) {
         if (indices.isEmpty()) throw new IllegalArgumentException("No Artist model targets");
         List<ContentSections.Block> blocks = new ArrayList<>();
         List<Key> top = new ArrayList<>();
@@ -52,24 +69,27 @@ public final class ArtistNavigation {
             blocks.add(ContentSections.Block.content(NavigationGraph.Layout.VERTICAL, tracks));
             tracks.forEach(track -> nativeOk.add(track.key));
         }
+        blocks.addAll(shelves);
+        nativeOk.addAll(cards);
 
         Set<String> groups = new LinkedHashSet<>();
         indices.keySet().forEach(key -> groups.add(key.group));
         Set<String> heldDown = new LinkedHashSet<>(groups);
         Map<Key, List<NavigationGraph.Direction>> nativeDirections = new LinkedHashMap<>();
         int last = Collections.max(indices.values());
+        NavigationGraph.Builder graph = new NavigationGraph.Builder(route, scope);
+        MainContentNavigation.registerFeed(graph, route + "/main", null, blocks, null, null);
+        NavigationGraph model = graph.entryItem(entry).build();
         if (declaredNativeCount > last + 1) {
             indices.forEach((key, index) -> {
-                if (index == last) {
+                if (index == last && model.move(key, NavigationGraph.Direction.DOWN, false, group -> null) == null) {
                     heldDown.remove(key.group);
                     nativeDirections.put(key, Collections.singletonList(NavigationGraph.Direction.DOWN));
                 }
             });
         }
-        NavigationGraph.Builder graph = new NavigationGraph.Builder(route, scope);
-        MainContentNavigation.registerFeed(graph, route + "/main", null, blocks, null, null);
         WindowRouteCoordinator.Exits exits = new WindowRouteCoordinator.Exits(top, groups,
                 Collections.emptySet(), heldDown, null, nativeOk, nativeDirections);
-        return new Layout(graph.entryItem(entry).build(), entry, exits);
+        return new Layout(model, entry, exits);
     }
 }

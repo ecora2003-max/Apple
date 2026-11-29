@@ -49,6 +49,8 @@ public final class SettingsListOwner implements InvocationHandler {
     private static final String DOWNLOAD_LOCATION_MODEL =
             "com.apple.android.music.settings2.model.DownloadLocationSettingsViewModel";
     private static final String DOWNLOAD_LOCATION_VALUE = "com.apple.android.music.download.g";
+    private static final String SDK_LINKED_APPS_PAGE =
+            "com.apple.android.music.settings2.fragment.SDKLinkedAppsSettingsFragment";
     private static final Handler MAIN = new Handler(Looper.getMainLooper());
     private static final Map<Object, SettingsListOwner> OWNERS = new WeakHashMap<>();
     private static WeakReference<Object> sourcePage = new WeakReference<>(null);
@@ -206,7 +208,7 @@ public final class SettingsListOwner implements InvocationHandler {
         if (lastModel == items) return;
         Object fragment = page.get();
         boolean storage = DownloadedMusicRows.owns(fragment);
-        boolean downloadLocation = fragment != null && DOWNLOAD_LOCATION_PAGE.equals(fragment.getClass().getName());
+        String pageType = fragment == null ? null : fragment.getClass().getName();
         List<SettingsListOrder.Slot> groups = new ArrayList<>();
         Map<String, Object> actions = new LinkedHashMap<>();
         for (Object item : items) {
@@ -214,7 +216,7 @@ public final class SettingsListOwner implements InvocationHandler {
             List<?> children = grouped ? (List<?>) field(item, "c") : Collections.singletonList(item);
             List<String> roles = new ArrayList<>();
             for (Object row : children) {
-                String role = storage ? DownloadedMusicRows.identity(row) : role(row, downloadLocation);
+                String role = storage ? DownloadedMusicRows.identity(row) : role(row, pageType);
                 roles.add(role);
                 if (role != null) actions.put(role, row);
             }
@@ -239,18 +241,23 @@ public final class SettingsListOwner implements InvocationHandler {
         post();
     }
 
-    private static String role(Object row, boolean downloadLocation) throws ReflectiveOperationException {
+    private static String role(Object row, String pageType) throws ReflectiveOperationException {
         String type = row.getClass().getName();
         if (!type.startsWith(MODEL + "$b$")) return null;
         Object callback;
         switch (type.charAt(type.length() - 1)) {
             case 'a': callback = bool(row, "d") ? field(row, "i") : null; break;
             case 'b': callback = bool(row, "d") ? field(row, "j") : null; break;
-            case 'c': callback = bool(row, "d") ? field(row, "i") : null; break;
+            case 'c':
+                callback = bool(row, "d") ? field(row, "i") : null;
+                if (callback != null && SDK_LINKED_APPS_PAGE.equals(pageType)) {
+                    return bool(row, "g") ? linkedAppRole(callback) : null;
+                }
+                break;
             case 'e': callback = bool(row, "e") ? field(row, "f") : null; break;
             case 'g':
                 callback = bool(row, "e") ? field(row, "g") : null;
-                if (downloadLocation && callback != null) return downloadLocationRole(callback);
+                if (callback != null && DOWNLOAD_LOCATION_PAGE.equals(pageType)) return downloadLocationRole(callback);
                 break;
             case 'i':
                 if (!bool(row, "e")) return null;
@@ -290,6 +297,20 @@ public final class SettingsListOwner implements InvocationHandler {
                 || !DOWNLOAD_LOCATION_VALUE.equals(((Enum<?>) location).getDeclaringClass().getName()))
             return SettingsListOrder.UNBOUND_ACTION;
         return "download-location/" + ((Enum<?>) location).name();
+    }
+
+    private static String linkedAppRole(Object callback) throws ReflectiveOperationException {
+        if (!"Ra.O".equals(callback.getClass().getName()) || !Integer.valueOf(0).equals(field(callback, "a")))
+            return SettingsListOrder.UNBOUND_ACTION;
+        Object item = field(callback, "b");
+        Object selection = field(callback, "c");
+        if (item == null || !"S9.e".equals(item.getClass().getName()) || selection == null
+                || !(SDK_LINKED_APPS_PAGE + "$a").equals(selection.getClass().getName()))
+            return SettingsListOrder.UNBOUND_ACTION;
+        Object identifier = field(item, "a");
+        if (!(identifier instanceof String) || ((String) identifier).isEmpty())
+            return SettingsListOrder.UNBOUND_ACTION;
+        return "linked-app/" + identifier;
     }
 
     private void post() {

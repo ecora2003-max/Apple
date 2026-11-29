@@ -22,6 +22,7 @@ public final class VideoPanelNavigationTest {
         revealsOnlyMountedNativeTransport();
         restoresActualPreviousActionAcrossHide();
         usesOriginalVisibleOptionsAndRtlOrder();
+        reachesOnlyMountedNativeTrackActions();
         entersActualSliderAndReturnsToPriorTransportAction();
         editsImmediatelyInMillisecondsAndEndsOnTrackChange();
         sliderOwnsInputOnlyAfterExplicitEditAndReturnsToTransport();
@@ -55,6 +56,23 @@ public final class VideoPanelNavigationTest {
         assert move(rtl, Action.PLAY_PAUSE, Direction.LEFT).equals(Action.FORWARD.key);
         assert move(rtl, Action.PLAY_PAUSE, Direction.RIGHT).equals(Action.BACKWARD.key);
         assert move(rtl, Action.MUTE, Direction.RIGHT).equals(Action.EXIT.key);
+    }
+
+    private static void reachesOnlyMountedNativeTrackActions() {
+        Set<Action> mounted = Set.of(Action.PLAY_PAUSE, Action.PROGRESS, Action.LANGUAGES, Action.SUBTITLES);
+        NavigationGraph tracks = VideoPanelNavigation.graph(mounted, Action.SUBTITLES, false);
+        assert tracks.entry(group -> null).key.equals(Action.SUBTITLES.key);
+        assert move(tracks, Action.PROGRESS, Direction.DOWN).equals(Action.LANGUAGES.key);
+        assert move(tracks, Action.LANGUAGES, Direction.RIGHT).equals(Action.SUBTITLES.key);
+        assert move(tracks, Action.SUBTITLES, Direction.UP).equals(Action.PROGRESS.key);
+        assert tracks.available(Action.OVERFLOW.key) == null;
+        NavigationGraph rtl = VideoPanelNavigation.graph(mounted, null, true);
+        assert move(rtl, Action.LANGUAGES, Direction.LEFT).equals(Action.SUBTITLES.key);
+
+        NavigationGraph compact = VideoPanelNavigation.graph(Set.of(Action.PLAY_PAUSE, Action.OVERFLOW), null, false);
+        assert move(compact, Action.PLAY_PAUSE, Direction.DOWN).equals(Action.OVERFLOW.key);
+        assert move(compact, Action.OVERFLOW, Direction.UP).equals(Action.PLAY_PAUSE.key);
+        assert compact.available(Action.LANGUAGES.key) == null;
     }
 
     private static void entersActualSliderAndReturnsToPriorTransportAction() {

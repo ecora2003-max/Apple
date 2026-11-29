@@ -1,6 +1,13 @@
 # Implementierungsstand
 
-**Stand 30.11.2026 – kombinierte dreizehnte Integrationswelle: statisch geprüft, Laufzeitabnahme der echten App offen.** Die TV-/ARMv7-Laufzeitsonde auf GitHub ist erfolgreich. Die neu integrierten Teilowner sind nicht mit vollständiger Routenabdeckung oder Freigabe gleichzusetzen.
+**Stand 30.11.2026 – kombinierte vierzehnte Integrationswelle: statisch geprüft, Laufzeitabnahme der echten App offen.** Die TV-/ARMv7-Laufzeitsonde auf GitHub ist erfolgreich. Die neu integrierten Teilowner sind nicht mit vollständiger Routenabdeckung oder Freigabe gleichzusetzen.
+
+## Vierzehnte Integrationswelle (P4–P8)
+
+- [NAV-078–082](../DECISIONS.md): Leading-Aktion der gemeinsamen Compose-Toolbar an tatsächlichen Callback-Wrapper übertragen, Künstler-Pager und reguläres mehrspaltiges Raster, native Video-Track-Aktionsleiste, Kategorie-Verschieben über Originalentwurf und tatsächliche Slots, Diagnose-Viewport und LinkedApps-Auswahl im Editzustand. Keine neue Konto- oder Wiedergabetransaktion.
+- **49 JVM-Suiten, 6 gesonderte Leading-Registry-Assertions, SDK/D8, 189 exakte Bridge-Deskriptoren, 6 sequentielle Patchstufen (zwei davon über je zwei DEX-Dateien), Original-Kategorie-Vertrag einschließlich kompiliertem Reflection-Arity-Nachweis, unveränderter Atmos-Methodencode/25 ARMv7-Libs, ZIP und 16-KiB-Alignment bestanden.** Inkrementell ab Welle 13; unsigniertes Fixture SHA-256 `59e77eef39ada5f5720d30630f41db24e96c7ee56c10b3e35a4333659b177b6a`, signierte Testfixture SHA-256 `ef53437ce3185d63c70bfb8bea1b12a336353a2edbfc2bd65623100c2af8f6f6`; TV.7-Zertifikat bestätigt, Versioncode 1614, separate Testdatei im autorisierten privaten Drive-Ordner hinzugefügt, kein Update-/Release-Nachweis.
+- Unabhängige Prüfung: Home-Graph kann nicht registrierte Modelle zwischen gebundenen Elementen überspringen (Korrektur in Arbeit). Kategorie-Callback-Signatur mit vier Parametern stimmt; zusätzlich geplante Generation-/Fensterbesitz-Prüfung vor verzögerter Originalaktion. Weitere P5-, P6-, P7-, P8-Slices in Arbeit. **0/52 tatsächliche Abnahmen**, geschützter KVM-Runner-Zugriff bleibt blockiert.
+- Organisation: [AGENTS.md](../AGENTS.md) und [RESUME.md](RESUME.md) mit kontinuierlichem Abnahmegate und Wiederaufnahmestand in separatem Commit `b3e77e7` verankert.
 
 ## Dreizehnte Integrationswelle (P4, P6–P9)
 

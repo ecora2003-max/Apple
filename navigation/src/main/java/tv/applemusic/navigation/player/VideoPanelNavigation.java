@@ -19,6 +19,7 @@ public final class VideoPanelNavigation {
             NativeEditMode.Rules.range(NativeEditMode.Axis.HORIZONTAL, 5000, 160, 650, 3);
     private static final String TRANSPORT = "video-transport";
     private static final String AUXILIARY = "video-auxiliary";
+    private static final String OPTIONS = "video-track-options";
     private static final String SEEK = "video-seek";
 
     public enum Action {
@@ -27,7 +28,10 @@ public final class VideoPanelNavigation {
         FORWARD(TRANSPORT, "skip-forward"),
         EXIT(AUXILIARY, "exit"),
         MUTE(AUXILIARY, "mute"),
-        PROGRESS(SEEK, "progress");
+        PROGRESS(SEEK, "progress"),
+        LANGUAGES(OPTIONS, "audio-languages"),
+        SUBTITLES(OPTIONS, "subtitles"),
+        OVERFLOW(OPTIONS, "track-options");
 
         public final Key key;
 
@@ -39,12 +43,14 @@ public final class VideoPanelNavigation {
     private static final List<Action> TRANSPORT_ROW =
             List.of(Action.BACKWARD, Action.PLAY_PAUSE, Action.FORWARD);
     private static final List<Action> AUXILIARY_ROW = List.of(Action.EXIT, Action.MUTE);
+    private static final List<Action> OPTIONS_ROW = List.of(Action.LANGUAGES, Action.SUBTITLES, Action.OVERFLOW);
 
     public static NavigationGraph graph(Set<Action> mounted, Action preferred, boolean rtl) {
         NavigationGraph.Builder graph = new NavigationGraph.Builder(ROUTE, SCOPE);
         addRow(graph, TRANSPORT, TRANSPORT_ROW, Action.PLAY_PAUSE, mounted, rtl);
         addRow(graph, AUXILIARY, AUXILIARY_ROW, Action.EXIT, mounted, rtl);
         addRow(graph, SEEK, List.of(Action.PROGRESS), Action.PROGRESS, mounted, rtl);
+        addRow(graph, OPTIONS, OPTIONS_ROW, Action.LANGUAGES, mounted, rtl);
         if (preferred != null && mounted.contains(preferred)) graph.entryItem(preferred.key);
         else if (mounted.contains(Action.PLAY_PAUSE)) graph.entryItem(Action.PLAY_PAUSE.key);
         else for (Action action : Action.values()) {
@@ -67,7 +73,20 @@ public final class VideoPanelNavigation {
                 graph.boundary(SEEK, Direction.UP, Edge.enter(AUXILIARY));
             }
         }
+        if (hasTrackOptions(mounted)) {
+            String above = mounted.contains(Action.PROGRESS) ? SEEK
+                    : TRANSPORT_ROW.stream().anyMatch(mounted::contains) ? TRANSPORT
+                    : AUXILIARY_ROW.stream().anyMatch(mounted::contains) ? AUXILIARY : null;
+            if (above != null) {
+                graph.boundary(above, Direction.DOWN, Edge.enter(OPTIONS));
+                graph.boundary(OPTIONS, Direction.UP, Edge.enter(above));
+            }
+        }
         return graph.build();
+    }
+
+    public static boolean hasTrackOptions(Set<Action> mounted) {
+        return OPTIONS_ROW.stream().anyMatch(mounted::contains);
     }
 
     private static void addRow(NavigationGraph.Builder graph, String group, List<Action> row,

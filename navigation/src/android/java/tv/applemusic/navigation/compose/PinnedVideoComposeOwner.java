@@ -67,6 +67,7 @@ public final class PinnedVideoComposeOwner implements View.OnAttachStateChangeLi
     private boolean replacement;
     private boolean queued;
     private boolean seekEditing;
+    private boolean optionsInteraction;
     private boolean nativeHandoff;
     private boolean closed;
 
@@ -137,6 +138,18 @@ public final class PinnedVideoComposeOwner implements View.OnAttachStateChangeLi
 
     public static Object mute(Object modifier, Object action, Object composer) {
         return decorate(Action.MUTE, modifier, action, composer, true);
+    }
+
+    public static Object audioLanguages(Object modifier, Object action, Object composer) {
+        return decorate(Action.LANGUAGES, modifier, action, composer, true);
+    }
+
+    public static Object subtitles(Object modifier, Object action, Object composer) {
+        return decorate(Action.SUBTITLES, modifier, action, composer, true);
+    }
+
+    public static Object trackOptions(Object modifier, Object action, Object composer, boolean enabled) {
+        return decorate(Action.OVERFLOW, modifier, action, composer, enabled);
     }
 
     public static Object progress(Object modifier, Object preview, Object finish, Object composer, boolean enabled) {
@@ -219,6 +232,13 @@ public final class PinnedVideoComposeOwner implements View.OnAttachStateChangeLi
             Entry progress = entries.get(Action.PROGRESS);
             if (seekBinding != null) seekBinding.controls(progress == null ? null : progress.action,
                     progress == null ? null : progress.finish);
+            boolean nativeOptionsOpen = optionsOpen();
+            if (nativeOptionsOpen != optionsInteraction) {
+                optionsInteraction = nativeOptionsOpen;
+                session.router().cancelActivePresses();
+                input.setContinuingInteraction(seekEditing || optionsInteraction);
+                if (!optionsInteraction) replacement = true;
+            }
             seekMode.modelChanged();
             EnumSet<Action> available = available();
             if (nativeHandoff) finishNativeHandoff(available);
@@ -265,7 +285,7 @@ public final class PinnedVideoComposeOwner implements View.OnAttachStateChangeLi
                         if (seekEditing != editing) {
                             seekEditing = editing;
                             session.router().cancelActivePresses();
-                            input.setContinuingInteraction(editing);
+                            input.setContinuingInteraction(editing || optionsInteraction);
                         } else if (editing) {
                             suspendAutoHide(true);
                         }
@@ -283,7 +303,7 @@ public final class PinnedVideoComposeOwner implements View.OnAttachStateChangeLi
                 if (revealReady == null && controlsVisible() && !session.focus().hasPendingFocus()
                         && actualFocus(published) == null) return InputRouter.Policy.DELEGATE;
                 if (revealReady == null && controlsVisible() && !published.contains(Action.PROGRESS)
-                        && key == InputRouter.Key.DOWN
+                        && key == InputRouter.Key.DOWN && !VideoPanelNavigation.hasTrackOptions(published)
                         && (Action.BACKWARD.key.equals(focused) || Action.PLAY_PAUSE.key.equals(focused)
                                 || Action.FORWARD.key.equals(focused))) {
                     // This boundary hands off to the original progress UI and its native neighbors.
@@ -425,7 +445,7 @@ public final class PinnedVideoComposeOwner implements View.OnAttachStateChangeLi
         if (closed) return;
         closed = true;
         // Restore native fade if a pending reveal held its job.
-        boolean pending = revealReady != null || seekMode.isActive();
+        boolean pending = revealReady != null || seekMode.isActive() || optionsInteraction;
         seekMode.invalidate();
         if (input != null) input.close();
         if (pending) {
