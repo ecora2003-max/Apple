@@ -3,9 +3,9 @@
 **Stand:** Planung, 29.11.2026  
 **Projekt:** TV-Anpassung der Apple Music Android-App für Philips 55OLED708/12 (Google TV)  
 **Gegenstand:** Layoutbasierte Fernbedienungsnavigation, native Fokusdarstellung, Auswahlzustände, animierte Positionierung, vollständige Abdeckung der interaktiven App-Bereiche und schrittweise Migration.  
-**Implementierungsstatus:** Nicht begonnen. Die vorliegende modifizierte APK und deren Analyseartefakte sind keine bestätigte unveränderte Ausgangsversion. Alle nachfolgend beschriebenen neuen Mechanismen sind Sollzustände, nicht bereits implementierte oder am Fernseher validierte Funktionen.
+**Implementierungsstatus:** Neue Navigation nicht begonnen. Die unveränderte Original-APKM und die vorbereitete Atmos-ARMv7-Arbeitsbasis sind statisch geprüft; siehe BASELINE.md. Alle beschriebenen neuen Navigationsmechanismen sind Sollzustände, nicht bereits implementiert oder am Fernseher validiert.
 
-> **Repository-Hinweis (29.11.2026):** Die unveränderte Ausgangsdatei wurde inzwischen im privaten Google-Drive-Ordner „Apple Music“ anhand der Dateimetadaten gefunden: `com.apple.android.music_7.0.0-1614_4arch_7dpi_2ec5994ecd4a506baa029ce20492c349_apkmirror.com.apkm` (192.451.202 Bytes). Die Bytes, Signatur, Splits und Prüfsumme sind noch nicht verifiziert. Zugang und P0 siehe [BASELINE.md](BASELINE.md). Die früheren lokalen Befunde in dieser Spezifikation beziehen sich auf die modifizierte Referenz, nicht auf bereits vorhandenen Code in diesem neuen Repository. Beispiele aus dem persönlichen Suchverlauf wurden für die öffentliche Dokumentation neutralisiert; die Navigationsregeln bleiben unverändert.
+> **Repository-Hinweis (29.11.2026, aktualisiert):** Der private Drive-Ordner „Apple Music“ enthält die unveränderte, verifizierte Originaldatei und die neu vorbereitete Atmos-Basis ARMv7 ohne alte Navigation. Dateinamen, Prüfsummen, Patchdetails und verbleibende P0-Prüfungen stehen in [BASELINE.md](BASELINE.md). Die früheren lokalen Befunde in dieser Spezifikation beziehen sich auf die modifizierte Referenz. Beispiele aus dem persönlichen Suchverlauf wurden für die öffentliche Dokumentation neutralisiert; die Navigationsregeln bleiben unverändert.
 
 ## 0. Konsistenzprüfung und verbindliche Entscheidungen
 
@@ -45,7 +45,7 @@ Wichtig: Alte Navigationsheuristiken zu löschen, ohne gleichzeitig zu prüfen, 
 
 ### 1.3 Baseline und Entfernung (Paket P0)
 
-1. Unveränderte vollständige Originaldateien zur Zielversion beschaffen und Identität verifizieren: Versionsname, Versionscode, Paketname, Split-/ABI-Zuordnung, unveränderte Herkunft und Prüfsummen. Nicht irgendeine neuere APK mit passenden Dateinamen einsetzen. Aktuell liegt lokal nur `Apple-Music-7.0.0-Atmos-Philips-55OLED708-DPad-Zones-armv7.apk` vor, also eine modifizierte Datei. Die bisherige Zielbasis war Version 7.0.0; tatsächliche Originaldatei noch bestätigen.
+1. Unveränderte vollständige Originaldateien zur Zielversion beschaffen und Identität verifizieren: Versionsname, Versionscode, Paketname, Split-/ABI-Zuordnung, unveränderte Herkunft und Prüfsummen. Nicht irgendeine neuere APK mit passenden Dateinamen einsetzen. Die Originaldatei 7.0.0/1614 ist inzwischen statisch bestätigt und als unveränderte Kopie gesichert. Eine separat vorbereitete Atmos-ARMv7-Arbeitsbasis ohne Alt-Navigation steht bereit. Beide im Codex-Workspace neu verifizieren; siehe BASELINE.md.
 2. Original-Manifest, Original-Dex, Ressourcen, Assets, native Bibliotheken und gegebenenfalls Splits inventarisieren. Existierende TV-Mods gegen diese Basis vergleichen.
 3. Unabhängige Modifikationen gesondert erfassen: TV-Launcherfähigkeit, Landschaftsmodus, Geräte-/ABI-Kompatibilität, bisherige funktionsfähige Audiokonfiguration, ggf. Refresh-Menü. Nur tatsächlich vorhandene erforderliche Änderungen übernehmen, keine pauschalen Annahmen.
 4. Gesamten bisherigen positions-/sichtbarkeitsbasierten Navigationspfad entfernen: `TvControls`-Installationsaufrufe, Callback-Proxy, alter Aktivitäts-Hook, FocusRing-Drawable, Target- und Compose-Semantik-Suchlogik, alte geometrische Zielfindung, Suchscroll-Schleifen, Fokus-Polling, künstliche Klick-/Tastensimulation, alte Fokus-/Scroll-Zeitgeber, Shims und Patches, sofern sie ausschließlich für alte Navigation bestehen. Erforderliche unabhängige Eigenschaften in klar begrenzte Module übernehmen, statt die alte Klasse als Fallback zu behalten.
@@ -53,7 +53,7 @@ Wichtig: Alte Navigationsheuristiken zu löschen, ohne gleichzeitig zu prüfen, 
 6. Signatur- und Buildpfad prüfen; keine Signaturschlüssel oder Kennwörter in Quelltext, Plan, Logs oder unverschlüsselten Repository-Stand aufnehmen. Vorhandenen autorisierten Schlüssel nur zur Signierung/Updatekompatibilität nutzen; Zertifikatfingerabdruck gegen installierte TV-Version prüfen.
 7. Neues Test-Basispaket offline bauen, Installations- und Upgrade-Kompatibilität testen, unabhängige Funktionen prüfen. Suchmuster nach alten Klassen, Methodenreferenzen, Hook-Aufrufen, Tests und Ressourcen erneut durchführen. Bytecode-Verweise und tatsächlich aktiven Laufzeitpfad kontrollieren. Keine Aussage „vollständig entfernt“, bevor statischer Vergleich und Laufzeittest bestanden sind.
 
-Abnahme P0: keine alte Fokus-/Suchscrolllogik im aktiven Code; funktionierende authentische App-Grundfunktionen; dokumentierte bewusst behaltene, unabhängige Anpassungen. Ohne bestätigte Originalbasis ist dieses Gate offen. Kein APK-Release in diesem Planungsschritt.
+Abnahme P0: keine alte Fokus-/Suchscrolllogik im aktiven Code; funktionierende authentische App-Grundfunktionen; dokumentierte bewusst behaltene, unabhängige Anpassungen. Das Gate bleibt bis zur vollständigen Integration und Laufzeitprüfung offen. Die statisch geprüfte Atmos-Arbeitsbasis ist kein neuer TV-Release.
 
 ## 2. Architektur: deklarative Navigation statt Geometriesuche
 
@@ -537,7 +537,7 @@ Die vorliegende Planung erzeugt keine neue APK. Wenn später ein umgesetztes und
 
 ### 15.2 Noch zu validieren (explizite Blocker/Entwurfsparameter)
 
-- **Blocker P0:** Ungemoddete, vollständige Original-APK/Splits liegen lokal noch nicht bestätigt vor. Die genaue Abdeckung und Möglichkeit nativer Adapter können erst gegen diese Basis bewiesen werden. Keine Änderung im Planungsdurchlauf.
+- **Offene P0-Prüfung:** Unveränderte Originaldatei und Atmos-ARMv7-Arbeitsbasis sind statisch verifiziert und privat gespeichert. In der Codex-Umgebung erneut bereitstellen; Abdeckung der nativen Adapter, übrige unabhängige TV-Mods und Laufzeit-/Gerätetests bleiben offen.
 - Welche UI-Routen, dynamischen Blöcke, native Komponentenstile und Original-Optionen auf dem konkreten TV mit konkretem Konto tatsächlich sichtbar/erreichbar sind. Ressourcen-/Klassennamen reichen hierfür nicht.
 - Ob der lange Hoch-Sprung in „Zuletzt hinzugefügt“ im konkreten Mediathek-Layout ein echtes separates Suchfeld als Zwischenziel besitzt. Falls ja, verwenden; falls nein, die ausdrücklich dokumentierte alternative Top-/Header-Kante verifizieren, nicht die Nutzerpräferenz stillschweigend ignorieren.
 - Multirow-Track-Shelves: Originaldatenstruktur und zugelassene Kontextaktionspfade (ggf. native Long-OK-Funktion oder separater deklarierter Aktionsmodus) prüfen. Nicht pauschal als einfache einzeilige horizontale Liste modellieren.
