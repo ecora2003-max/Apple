@@ -141,6 +141,8 @@ Die Anhänge erfassen die Änderungen nach `4a8b3f8`. Ihr Prüfstand bezieht sic
 
 | NAV-049 | Synthetisches begrenztes Recorder-Warmup ohne Navigationszustandsänderung; Export ausschließlich bekannter Farbmasken und Zeitreihen nach vollständigem Pass. Kontextmodus protokolliert pro Schritt bestätigtes Ende/Frame-Abdeckung und `visual_assertions=not-run`. | [Visual-Testläufe](docs/decision-notes/visual-testing.md), [Harness](docs/ANDROID_TV_TESTING.md); CI 46319534505 synthetisch tatsächlich bestanden, private UI offen. |
 
+| NAV-050 | Priorisierte App-spezifische Szenariogerüste sind erst nach realer privater UI-Kalibrierung ausführbar; deklarierte Test-IDs zählen niemals als tatsächliche Abnahme. | [Private Prüffälle](docs/PRIVATE_VISUAL_SCENARIOS.md); zwei Hostregressionen, Android-Lauf offen. |
+
 ## Pflege
 
 Die [Arbeitsanweisung](AGENTS.md#5-entscheidungsregister-und-parallele-änderungen) regelt die Integration. Ein neuer Eintrag erhält eine fortlaufende `NAV-xxx`-ID und einen Indexeintrag. Status, Bezugsstand, Codepfade und Methoden, Begründung und verworfene Optionen, Abhängigkeiten, Sonderfälle sowie konkrete Nachweise sind Pflicht. Bei Ablösung bleiben beide IDs auffindbar und verweisen aufeinander. Für Änderungen am selben Beschluss werden der bestehende Eintrag und sein Bezugsstand aktualisiert, solange die Entscheidung weitergilt.
