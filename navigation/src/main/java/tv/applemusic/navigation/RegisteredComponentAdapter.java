@@ -169,7 +169,7 @@ public final class RegisteredComponentAdapter implements FocusController.Adapter
             return;
         }
         if (pending == null) {
-            focus.adoptNativeFocus(route, scope, binding.key);
+            focus.adoptNativeFocus(this, route, scope, binding.key);
         }
     }
 

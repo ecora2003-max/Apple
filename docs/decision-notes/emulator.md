@@ -11,3 +11,7 @@
 
 - Automatisiere App- und UI-Laufzeitprüfungen mit dem [Android-TV-Harness](docs/ANDROID_TV_TESTING.md), sobald eine autorisierte signierte Fixture und ein nachgewiesen ARMv7-kompatibler TV-Emulator verfügbar sind. Prüfe je Arbeitspaket die geänderten erreichbaren Routen und füge Abnahmekriterien als deterministische Szenarien mit bestätigtem Ausgangszustand, kontrolliertem Fokus, konkreten Tastenfolgen und überprüften Ergebnissen hinzu. Modellausführung, ABI-Sonde, App-Start, UI- und Gerätetest getrennt mit APK-Hash, Systemkonfiguration und Test-IDs berichten.
 - Dokumentiere nicht erreichbare oder nicht deterministisch prüfbare Routen als ausstehend bzw. bedingt. Private APK, Signiermaterial, Kontodaten, UI-Dumps, Logcat und Screenshots bleiben außerhalb des öffentlichen Repositorys und der öffentlichen CI. Öffentliche TV-ABI-Probe ausschließlich mit eigenen synthetischen Daten. Halte Verhalten von physischer Fernbedienung, Sitzabstand und Gerätenutzungs-/Audioausgabeeigenschaften für gezielte Philips-Abnahme offen.
+
+## CI-Fortsetzung
+
+Run 46314357318: Hosttests, Java/SDK, KVM und TV-Image-Installation erfolgreich. QEMU-Startvorprüfung scheiterte vor JNI-Ausführung an fehlendem `libpulse.so.0`. Workflow installiert fehlende Hostbibliotheken explizit; nächster Probe-Lauf bleibt eine separate ABI-Prüfung.

@@ -263,6 +263,48 @@ public final class NavigationGraph {
             this.scope = id(scope);
         }
 
+        /** Include a declared region graph, never discovered screen targets. */
+        Builder includeRegion(NavigationGraph region) {
+            for (Map.Entry<String, Group> item : region.groups.entrySet()) {
+                if (groups.putIfAbsent(item.getKey(), item.getValue()) != null) {
+                    throw new IllegalArgumentException("Duplicate region group: " + item.getKey());
+                }
+            }
+            for (Map.Entry<Key, Node> item : region.nodes.entrySet()) {
+                if (nodes.putIfAbsent(item.getKey(), item.getValue()) != null) {
+                    throw new IllegalArgumentException("Duplicate region item: " + item.getKey());
+                }
+            }
+            includeEdges(itemEdges, region.itemEdges);
+            includeEdges(boundaryEdges, region.boundaryEdges);
+            includeEdges(longEdges, region.longEdges);
+            includeEdges(longItemEdges, region.longItemEdges);
+            for (Map.Entry<String, Set<String>> zone : region.zones.entrySet()) {
+                rememberZone(zone.getKey(), zone.getValue());
+            }
+            return this;
+        }
+
+        private static <K> void includeEdges(Map<K, EnumMap<Direction, Edge>> into,
+                Map<K, EnumMap<Direction, Edge>> from) {
+            for (Map.Entry<K, EnumMap<Direction, Edge>> entry : from.entrySet()) {
+                if (into.putIfAbsent(entry.getKey(), new EnumMap<>(entry.getValue())) != null) {
+                    throw new IllegalArgumentException("Duplicate region edge origin");
+                }
+            }
+        }
+
+        /** Only explicit cross-region edges may replace a region's boundary rule. */
+        Builder connectItem(Key origin, Direction direction, Edge edge) {
+            itemEdges.computeIfAbsent(origin, k -> new EnumMap<>(Direction.class)).put(direction, edge);
+            return this;
+        }
+
+        Builder connectHeld(String origin, Direction direction, Edge edge) {
+            longEdges.computeIfAbsent(origin, k -> new EnumMap<>(Direction.class)).put(direction, edge);
+            return this;
+        }
+
         public Builder group(String name, Layout layout, List<Node> nodes, Key defaultEntry) {
             Group group = new Group(id(name), Objects.requireNonNull(layout), nodes, defaultEntry);
             if (groups.putIfAbsent(name, group) != null) {
@@ -396,6 +438,15 @@ public final class NavigationGraph {
     public Node available(Key key) {
         Node node = nodes.get(key);
         return node == null || !node.available ? null : node;
+    }
+
+    /** Region composition uses declared keys/groups, not realized view positions. */
+    Set<Key> regionKeys() {
+        return Collections.unmodifiableSet(nodes.keySet());
+    }
+
+    Set<String> regionGroups() {
+        return Collections.unmodifiableSet(groups.keySet());
     }
 
     public Node entry(Function<String, Key> remembered) {

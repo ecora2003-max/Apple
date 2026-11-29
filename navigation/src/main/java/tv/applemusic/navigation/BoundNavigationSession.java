@@ -26,6 +26,7 @@ public final class BoundNavigationSession {
 
     private final NavigationHistory history = new NavigationHistory();
     private final FocusController focus = new FocusController(history);
+    private final WindowRouteCoordinator regions = new WindowRouteCoordinator(this);
     private final InputRouter router;
     private final Consumer<InputRouter.Context> inputContext;
     private InputRouter.Context appliedInput = InputRouter.Context.nativeSurface();
@@ -48,6 +49,7 @@ public final class BoundNavigationSession {
     public InputRouter router() { return router; }
     public FocusController focus() { return focus; }
     public NavigationHistory history() { return history; }
+    public WindowRouteCoordinator regions() { return regions; }
 
     public Scope enter(NavigationGraph graph, FocusController.Adapter adapter,
             Runnable scopedBack, InputRouter.Target mode, NavigationHistory.Frame restore) {
@@ -189,6 +191,7 @@ public final class BoundNavigationSession {
     }
 
     public void close() {
+        regions.close();
         leave(active);
         setNativeInput();
         history.clear();

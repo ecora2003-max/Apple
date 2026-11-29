@@ -143,6 +143,9 @@ public final class InputRouter {
         }
     }
 
+    /** True if this normalized sequence still owes native-event suppression. */
+    public boolean ownsSequence(Key key) { return presses.containsKey(key); }
+
     /** The host schedules this deadline once and cancels or replaces the timer when it changes. */
     public HoldDeadline pendingHold() {
         return pendingHold;

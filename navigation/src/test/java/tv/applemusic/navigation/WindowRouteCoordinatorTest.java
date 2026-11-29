@@ -1,0 +1,248 @@
+package tv.applemusic.navigation;
+
+import java.util.Arrays;
+import java.util.Collections;
+import java.util.LinkedHashMap;
+import java.util.Map;
+import java.util.function.Consumer;
+
+import tv.applemusic.navigation.NavigationGraph.Direction;
+import tv.applemusic.navigation.NavigationGraph.Key;
+import tv.applemusic.navigation.NavigationGraph.Layout;
+import tv.applemusic.navigation.NavigationGraph.Node;
+import tv.applemusic.navigation.position.PositionController;
+
+/** Model-only integration of real adapter contracts; no Android-runtime claim. */
+public final class WindowRouteCoordinatorTest {
+    private static final class Window {
+        final BoundNavigationSession session = new BoundNavigationSession();
+        final WindowRouteCoordinator regions = session.regions();
+        Control focused;
+        void focus(Control next) { focused = next; }
+    }
+
+    private static final class Control implements RegisteredComponentAdapter.Control {
+        final Window window;
+        boolean available = true;
+        int clicks;
+        Control(Window window) { this.window = window; }
+        @Override public boolean usable() { return available; }
+        @Override public boolean focused() { return window.focused == this; }
+        @Override public FocusController.FocusResult requestFocus(FocusController.Request request) {
+            window.focus(this);
+            return FocusController.FocusResult.CONFIRMED;
+        }
+        @Override public boolean invokeOriginalAction() { clicks++; return true; }
+    }
+
+    private static final class Region {
+        final Window window;
+        final String group;
+        final String route;
+        final String scope;
+        final Map<Key, Control> controls = new LinkedHashMap<>();
+        final Map<Key, RegisteredComponentAdapter.Binding> bindings = new LinkedHashMap<>();
+        final RegisteredComponentAdapter adapter;
+        NavigationHistory.Frame restored;
+        FocusController.Request positioned;
+        int offset;
+        Region(Window window, String route, String group, String... items) {
+            this.window = window;
+            this.route = route;
+            this.group = group;
+            scope = group + ":scope";
+            adapter = new RegisteredComponentAdapter(window.session.focus(), new PositionController());
+            adapter.registerContainer(group, new RegisteredComponentAdapter.Container() {
+                @Override public void materialize(int index, FocusController.Request request, Consumer<Boolean> ready) {
+                    ready.accept(false);
+                }
+                @Override public void cancel(FocusController.Request request) {}
+                @Override public void position(RegisteredComponentAdapter.Control control,
+                        FocusController.Request request, Consumer<RegisteredComponentAdapter.Plan> ready) {
+                    restored = request.restoreFrame;
+                    positioned = request;
+                    ready.accept(new RegisteredComponentAdapter.Plan(null, null, false));
+                }
+                @Override public int offset() { return offset; }
+            });
+            Map<Key, RegisteredComponentAdapter.Slot> slots = new LinkedHashMap<>();
+            for (String item : items) {
+                Key key = key(item);
+                slots.put(key, new RegisteredComponentAdapter.Slot(group, slots.size()));
+                controls.put(key, new Control(window));
+            }
+            adapter.setModel(slots);
+            controls.forEach((key, control) -> bindings.put(key, adapter.bind(key, control)));
+        }
+        Key key(String id) { return new Key(group, id); }
+        NavigationGraph graph(Layout layout, String defaultItem) {
+            java.util.List<Node> nodes = new java.util.ArrayList<>();
+            controls.forEach((key, control) -> nodes.add(new Node(key, "action", control.available)));
+            Key entry = defaultItem == null ? null : key(defaultItem);
+            NavigationGraph.Builder builder = new NavigationGraph.Builder(route, scope)
+                    .group(group, layout, nodes, entry);
+            if (entry != null) builder.entryItem(entry);
+            return builder.build();
+        }
+        void nativeFocus(String item, WindowRouteCoordinator.Handle handle) {
+            Key key = key(item);
+            window.focus(controls.get(key));
+            adapter.nativeFocused(bindings.get(key), route, scope);
+            window.regions.focused(handle, key);
+        }
+    }
+
+    public static void main(String[] args) {
+        topMainBottomRestoreExactOrigin();
+        selectedTabIsNotFocusAndSearchOverride();
+        staleHandlesAndNativeHandoff();
+        explicitDetailEntryAndModalRestore();
+        unavailableBottomCannotCaptureInput();
+        independentNativeFocusCapturesContentOrigin();
+        System.out.println("WindowRouteCoordinatorTest: 6 cross-region model scenarios passed");
+    }
+
+    private static WindowRouteCoordinator.Exits exits(Region main, Key fixedDown) {
+        return new WindowRouteCoordinator.Exits(Collections.singleton(main.key("one")),
+                Collections.singleton(main.group), Collections.emptySet(),
+                Collections.singleton(main.group), fixedDown);
+    }
+
+    private static void topMainBottomRestoreExactOrigin() {
+        Window w = new Window();
+        Region top = new Region(w, "top", "tabs", "menu", "library", "search", "overflow");
+        Region main = new Region(w, "library", "library-grid", "one", "two", "three");
+        Region bottom = new Region(w, "bottom", "player", "play", "next");
+        WindowRouteCoordinator.Handle hi = w.regions.registerTop(
+                top.graph(Layout.HORIZONTAL, "library"), top.adapter, top.key("library"));
+        WindowRouteCoordinator.Handle middle = w.regions.registerContent(
+                main.graph(Layout.VERTICAL, "one"), main.adapter, main.key("one"), exits(main, null));
+        WindowRouteCoordinator.Handle low = w.regions.registerBottom(
+                bottom.graph(Layout.HORIZONTAL, "play"), bottom.adapter, bottom.key("play"));
+        check(!w.session.hasActiveScope(), "registration is not focus");
+        main.nativeFocus("two", middle);
+        main.offset = 222;
+        check(w.regions.ownsInput(middle), "native main acquired");
+        move(w, Direction.UP, true, top.key("library"));
+        check(w.regions.ownsInput(hi), "top owns input");
+        move(w, Direction.RIGHT, false, top.key("search"));
+        move(w, Direction.RIGHT, false, top.key("overflow"));
+        move(w, Direction.DOWN, false, main.key("two"));
+        check(main.restored != null && main.restored.scrollOffsets.get(main.group) == 222,
+                "return frame includes original content offset");
+        move(w, Direction.DOWN, true, bottom.key("play"));
+        check(w.regions.ownsInput(low), "bottom owns input");
+        move(w, Direction.RIGHT, false, bottom.key("next"));
+        move(w, Direction.UP, false, main.key("two"));
+        check(w.session.focus().activate() && main.controls.get(main.key("two")).clicks == 1,
+                "only original focused action");
+        w.session.close();
+        check(!w.regions.isRegistered(middle), "closed window discards tokens");
+    }
+
+    private static void selectedTabIsNotFocusAndSearchOverride() {
+        Window w = new Window();
+        Region top = new Region(w, "top", "tabs", "library", "search", "overflow");
+        Region main = new Region(w, "search", "genres", "one", "two");
+        WindowRouteCoordinator.Handle hi = w.regions.registerTop(
+                top.graph(Layout.HORIZONTAL, "search"), top.adapter, top.key("search"));
+        WindowRouteCoordinator.Handle middle = w.regions.registerContent(
+                main.graph(Layout.VERTICAL, "one"), main.adapter, main.key("one"), exits(main, main.key("one")));
+        main.nativeFocus("two", middle);
+        move(w, Direction.UP, true, top.key("search"));
+        move(w, Direction.DOWN, false, main.key("one"));
+        main.nativeFocus("two", middle);
+        move(w, Direction.UP, true, top.key("search"));
+        move(w, Direction.RIGHT, false, top.key("overflow"));
+        move(w, Direction.DOWN, false, main.key("two"));
+        check(w.regions.updateTop(hi, top.graph(Layout.HORIZONTAL, "library"), top.key("library")),
+                "active selection update");
+        move(w, Direction.UP, true, top.key("library"));
+    }
+
+    private static void staleHandlesAndNativeHandoff() {
+        Window w = new Window();
+        Region main = new Region(w, "search", "search", "one", "two");
+        Region top = new Region(w, "top", "nav", "tab");
+        WindowRouteCoordinator.Handle orig = w.regions.registerTop(top.graph(Layout.HORIZONTAL, "tab"),
+                top.adapter, top.key("tab"));
+        WindowRouteCoordinator.Handle h = w.regions.registerContent(main.graph(Layout.VERTICAL, "one"),
+                main.adapter, main.key("one"), exits(main, null));
+        main.nativeFocus("one", h);
+        check(w.regions.setNativeInput(h, true) && !w.regions.ownsInput(h), "native handoff blocks window");
+        Region replacement = new Region(w, "top", "new-nav", "new-tab");
+        w.regions.registerTop(replacement.graph(Layout.HORIZONTAL, "new-tab"), replacement.adapter, replacement.key("new-tab"));
+        check(!w.regions.setNativeInput(orig, false), "old owner cannot release handoff");
+        w.regions.remove(orig);
+        check(w.regions.setNativeInput(h, false) && w.regions.ownsInput(h), "exact handoff owner resumes");
+        move(w, Direction.UP, false, replacement.key("new-tab"));
+    }
+
+    private static void explicitDetailEntryAndModalRestore() {
+        Window w = new Window();
+        Region parent = new Region(w, "library", "grid", "one", "two");
+        WindowRouteCoordinator.Handle p = w.regions.registerContent(parent.graph(Layout.VERTICAL, "one"),
+                parent.adapter, parent.key("one"), exits(parent, null));
+        parent.nativeFocus("two", p);
+        NavigationHistory.Frame origin = w.regions.capture();
+        Region detail = new Region(w, "album", "header", "play", "shuffle");
+        WindowRouteCoordinator.Handle d = w.regions.registerContent(detail.graph(Layout.HORIZONTAL, "play"),
+                detail.adapter, detail.key("play"), WindowRouteCoordinator.Exits.none());
+        check(w.regions.requestEntry(d), "visible detail explicitly requests entry");
+        check(detail.key("play").equals(w.session.focus().confirmedFocus()), "detail entry");
+        w.regions.restore(origin);
+        check(detail.key("play").equals(w.session.focus().confirmedFocus()), "wrong-route restore ignored");
+        NavigationHistory.Frame dialogOrigin = w.regions.capture();
+        move(w, Direction.RIGHT, false, detail.key("shuffle"));
+        w.session.suspend();
+        w.regions.restore(dialogOrigin);
+        check(!w.regions.ownsInput(d), "restoration defers while window is suspended");
+        w.session.resume();
+        check(detail.key("play").equals(w.session.focus().confirmedFocus()), "same-route restore");
+        w.regions.remove(d);
+        check(parent.key("two").equals(w.session.focus().confirmedFocus()), "explicit detail disposal restores exact origin");
+        check(w.regions.ownsInput(p), "previous route returns after detail disposal");
+    }
+
+    private static void unavailableBottomCannotCaptureInput() {
+        Window w = new Window();
+        Region bottom = new Region(w, "player", "mini", "play");
+        bottom.controls.get(bottom.key("play")).available = false;
+        WindowRouteCoordinator.Handle low = w.regions.registerBottom(bottom.graph(Layout.HORIZONTAL, null),
+                bottom.adapter, null);
+        check(w.regions.setNativeInput(low, true), "native full sheet can suspend before first scope");
+        Region main = new Region(w, "library", "grid", "one", "two");
+        WindowRouteCoordinator.Handle h = w.regions.registerContent(main.graph(Layout.VERTICAL, "one"),
+                main.adapter, main.key("one"), exits(main, null));
+        main.nativeFocus("one", h);
+        check(!w.session.hasActiveScope(), "expanded panel blocks later main acquisition");
+        check(w.regions.setNativeInput(low, false), "matching panel releases");
+        check(w.regions.ownsInput(h), "main resumes on actual focus");
+        check(!w.session.focus().move(Direction.DOWN, true), "hidden player has no held edge");
+    }
+
+    private static void independentNativeFocusCapturesContentOrigin() {
+        Window w = new Window();
+        Region main = new Region(w, "library", "grid", "one", "two");
+        Region top = new Region(w, "top", "nav", "tab");
+        WindowRouteCoordinator.Handle h = w.regions.registerContent(main.graph(Layout.VERTICAL, "one"),
+                main.adapter, main.key("one"), exits(main, null));
+        WindowRouteCoordinator.Handle t = w.regions.registerTop(top.graph(Layout.HORIZONTAL, "tab"),
+                top.adapter, top.key("tab"));
+        main.nativeFocus("two", h);
+        main.offset = 10;
+        top.nativeFocus("tab", t);
+        move(w, Direction.DOWN, false, main.key("two"));
+        check(main.restored != null && main.restored.scrollOffsets.get(main.group) == 10,
+                "independent native crossing captures actual origin");
+    }
+
+    private static void move(Window w, Direction direction, boolean held, Key expected) {
+        check(w.session.focus().move(direction, held), "target edge " + direction);
+        check(expected.equals(w.session.focus().confirmedFocus()), "expected " + expected);
+    }
+
+    private static void check(boolean value, String message) {
+        if (!value) throw new AssertionError(message);
+    }
+}

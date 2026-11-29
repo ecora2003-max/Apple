@@ -39,6 +39,13 @@ public final class FocusController {
      * callbacks, focus changes and native animation submission run on the UI thread.
      */
     public interface Adapter {
+        /** Composite window adapters may own disjoint native region adapters. */
+        default boolean owns(Adapter candidate) { return this == candidate; }
+
+        default boolean ownsKey(Adapter candidate, NavigationGraph.Key key) {
+            return owns(candidate);
+        }
+
         FocusResult tryFocus(Request request);
 
         /** Resolve the model index directly and report once when its native view is available. */
@@ -116,7 +123,7 @@ public final class FocusController {
     }
 
     public boolean ownsAdapter(Adapter candidate) {
-        return adapter == candidate;
+        return adapter != null && adapter.owns(candidate);
     }
 
     public void cancelPendingWork() {
@@ -126,7 +133,7 @@ public final class FocusController {
 
     /** Invalidate old bindings/indices now, but preserve the logical cursor for graph update. */
     void invalidateNativeModel(Adapter source) {
-        if (graph != null && adapter == source) {
+        if (graph != null && ownsAdapter(source)) {
             if (invalidatedModelCursor == null) invalidatedModelCursor = graph.cursor(logicalFocus());
             nativeFocusObserver.run();
             cancelCurrent();
@@ -157,7 +164,8 @@ public final class FocusController {
      * Temporary loss during indexed realization is not an independent navigation event.
      */
     public void nativeFocusLost(Adapter source, NavigationGraph.Key key) {
-        if (adapter == source && !awaitingFocus && !cancelling && Objects.equals(confirmed, key)) {
+        if (adapter != null && adapter.ownsKey(source, key)
+                && !awaitingFocus && !cancelling && Objects.equals(confirmed, key)) {
             nativeFocusObserver.run();
             cancelCurrent();
         }
@@ -169,6 +177,10 @@ public final class FocusController {
 
     public boolean isBound() {
         return graph != null;
+    }
+
+    public boolean hasPendingFocus() {
+        return awaitingFocus;
     }
 
     public NavigationGraph.Key logicalFocus() {
@@ -204,6 +216,14 @@ public final class FocusController {
     }
 
     /** Adopt independently directed native focus, for example after touch or a native handoff. */
+    public void adoptNativeFocus(Adapter source, String route, String scope, NavigationGraph.Key key) {
+        if (graph == null || adapter == null || !adapter.ownsKey(source, key)) return;
+        // A local region's native binding retains its local route/scope. Only the
+        // current composite adapter may map its exact source/key to window identity.
+        if (source != adapter) adoptNativeFocus(graph.route, graph.scope, key);
+        else adoptNativeFocus(route, scope, key);
+    }
+
     public void adoptNativeFocus(String route, String scope, NavigationGraph.Key key) {
         // Recycler/Compose focus can temporarily move while materializing an indexed
         // target. Only that initiating request's confirmed native result may finish it.
@@ -213,6 +233,10 @@ public final class FocusController {
             return;
         }
         nativeFocusObserver.run();
+        if (graph.available(key) != null) {
+            graph.visitZonesExited(confirmed, key, zone -> history.captureZone(zone,
+                    new NavigationHistory.Frame(graph, null, confirmed, adapter.captureScrollOffsets())));
+        }
         invalidatedModelCursor = null;
         cancelCurrent();
         confirmed = graph.available(key) == null ? null : key;
