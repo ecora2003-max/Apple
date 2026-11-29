@@ -1,10 +1,10 @@
 # Implementierungsstand
 
-**Stand 29.11.2026:** Die Atmos-ARMv7-Arbeitsbasis und das Vergleichsoriginal wurden in der aktuellen Umgebung verifiziert. Der layoutbasierte Navigationskern, die Darstellungsregeln und der Positionsplaner bestehen erste JVM-Tests. Die Laufzeitintegration mit Apple Music und die Geräteabnahme sind offen.
+**Stand 29.11.2026:** Die Atmos-ARMv7-Arbeitsbasis und das Vergleichsoriginal wurden in der aktuellen Umgebung verifiziert. 77 JVM-Modellszenarien und der SDK-/DEX-Build bestanden. Der Mediathek-Refresh ist statisch in den Original-Overflow eingebunden. Die übrige App-Anbindung und die Geräteabnahme sind offen.
 
 ## Aktueller nächster Schritt
 
-Die App-Komponenten an den gemeinsamen Navigationskern anbinden und ihre Aktionen, Layoutmodelle und Fokusereignisse im laufenden Paket prüfen. Die Laufzeitprüfung von P0 benötigt Android mit ARMv7-Unterstützung. `adb devices -l` hat kein verbundenes Gerät gemeldet. Prüfsummen und erwartetes Zertifikat stehen in [BASELINE.md](BASELINE.md).
+Die App-Komponenten an den gemeinsamen Navigationskern anbinden und ihre Aktionen, Layoutmodelle und Fokusereignisse im laufenden Paket prüfen. Die Laufzeitprüfung von P0 benötigt ein per ADB erreichbares Gerät mit ARMv7-Unterstützung. Der physische Philips war in der Umgebung nicht verbunden. Prüfsummen und erwartetes Zertifikat stehen in [BASELINE.md](BASELINE.md).
 
 ## Arbeitspakete
 
@@ -14,11 +14,11 @@ Die App-Komponenten an den gemeinsamen Navigationskern anbinden und ihre Aktione
 | P1 | NavigationGraph, InputRouter, FocusController, Adapter, History | Kern in Arbeit, native App-Adapter offen | `NavigationCoreTest`, `InputRouterTest` |
 | P2 | Native Fokus-/Auswahl-/Zustandsdarstellung | Darstellungsvertrag geprüft, App-Anbindung offen | `FocusPresentationTest` |
 | P3 | Anker, Positionierung, Animation, Clip und Lazy-Adapter | Planer und Steuerung geprüft, App-Anbindung offen | `PositionFixtureTest` |
-| P4 | Top/Bottom, Hauptseiten, Mediathek, Genre-/Suchseiten | Graphen geprüft, Mediathek-Refresh statisch eingebunden | `TopToolbarTest`, `ToolbarRegistrationTest`, `MainContentNavigationTest`, `SearchNavigationTest`; Laufzeitprüfung und übrige App-Anbindung offen |
+| P4 | Top/Bottom, Hauptseiten, Mediathek, Genre-/Suchseiten | Graphen geprüft, Mediathek-Refresh statisch eingebunden | `TopToolbarTest`, `ToolbarRegistrationTest`, `MainContentNavigationTest`, `SearchNavigationTest`. Laufzeitprüfung und übrige App-Anbindung offen |
 | P5 | Details, Artists, Mehrzeilenlisten und Shelves | Detailgraph geprüft, App-Anbindung offen | `DetailNavigationTest` |
-| P6 | Player, Queue, Lyrics, Video, Cast, Timer | Seek-, Queue-, Video- und Lyrics-Modi auf Modellebene geprüft | `NativeEditModeTest`, `MediaInputTest`; native Medienrouten und Ausgabefunktionen offen |
-| P7 | Mediathek-/Playlistverwaltung und Downloads | Umordnungsmodus auf Modellebene geprüft | `NativeEditModeTest`; native Verwaltungsrouten offen |
-| P8 | Modals, Einstellungen, Regler, Formulare, IME | Modal- und Reglerlogik geprüft, native IME-Anforderung kompiliert | `InputRouterTest`, `NativeEditModeTest`, `NativeImeRequest`; App-Einbindung offen |
+| P6 | Player, Queue, Lyrics, Video, Cast, Timer | Seek-, Queue-, Video- und Lyrics-Modi auf Modellebene geprüft | `NativeEditModeTest`, `MediaInputTest`. Native Medienrouten und Ausgabefunktionen offen |
+| P7 | Mediathek-/Playlistverwaltung und Downloads | Umordnungsmodus auf Modellebene geprüft | `NativeEditModeTest`. Native Verwaltungsrouten offen |
+| P8 | Modals, Einstellungen, Regler, Formulare, IME | Modal- und Reglerlogik geprüft, native IME-Anforderung kompiliert | `InputRouterTest`, `NativeEditModeTest`, `NativeImeRequest`. App-Einbindung offen |
 | P9 | Sonderseiten und vollständige Routenabdeckung | Statisches Inventar, Laufzeitabdeckung offen | [Native Layouts und Handler](NATIVE_SURFACES.md) |
 | P10 | Integration, Abnahme, Gerätetest, Release | Offen | — |
 
@@ -42,7 +42,7 @@ Verbindliche Test-IDs mit exakten Kriterien im [Hauptdokument, Abschnitt 14](APP
 | N16–N18 | Eingaberoute untersucht und native IME-Anforderung kompiliert | Eingabeseite, native IME und Bestätigung im App-Prozess |
 | F01–F06 | Fokus- und Zustandsregeln in Fixtures geprüft, Android-View-Adapter kompiliert | Echte Darstellung, Recycling und Sitzabstand am Gerät |
 | M01–M07 | Eingabemodi, Modalpriorität und Abgabe an native Oberflächen in Fixtures geprüft | Originale Player-, Editier-, Share- und Betriebssystemoberflächen |
-| D01–D03 | Veraltete Fokusaufträge im Modell geprüft; unbekannte Layouts im Inventar erfasst | Native Datenaktualisierung, Nachladen, Fehlerpfade und unbekannte Typen |
+| D01–D03 | Veraltete Fokusaufträge im Modell geprüft. Unbekannte Layouts im Inventar erfasst | Native Datenaktualisierung, Nachladen, Fehlerpfade und unbekannte Typen |
 | R01–R02 | Paketidentität, Ausrichtung, Atmos-DEX und Bibliotheken statisch geprüft | Installation/Update mit vorgesehenem Schlüssel und Wiedergabe am Philips |
 
 ### Mediathek-Refresh
@@ -72,6 +72,11 @@ Status laut Spezifikation: reachable-and-tested, reachable-pending, conditional,
 - Original-Toolbar-Menüs für Zurück und zusätzliche native Actions inventarisiert, siehe Gesamtplanung Abschnitt 4.3; tatsächliche Sichtbarkeit auf dem TV und N29–N34 bleiben offen.
 - Nicht alle server-/kontobedingten UI-Routen sind bestätigt.
 - Gerätekalibrierung von Fokus-/Animationsparametern steht aus.
+- Das offizielle Google-TV-Image für API 34 deklariert ARMv7 über `libndk_translation`. Der Host hat keinen KVM-Zugriff. Zwei begrenzte Softwarestarts mit Emulator 37.3.10, darunter ein Versuch mit `-no-direct-adb`, erreichten Android-Systemprozesse. ADB blieb offline und `adbd` gestoppt. Es kam zu keinem APK-Installationsversuch.
 - Reale Signatur- und Upgrade-Kompatibilität nicht geprüft.
 - Die Umgebung hat keine autorisierte Signaturschlüssel-Bindung. Der letzte dokumentierte TV-Stand ist TV.7 (7.0.0-TV.7 / 1621). TV.8 (7.0.0-TV.8 / 1622) bleibt bis zur Prüfung des installierten Stands ein Kandidat.
+
+## Wiederaufnahme
+
+Der GitHub-Arbeitsbranch `codex/apple-music-tv-navigation` enthält die einzeln geprüften Stände für Kern (`2f5ca05`), ARMv7-Basis (`4bef090`), Top-/Seitengraphen (`847e3f4`), Eingabemodi (`27fce25`) und den Mediathek-Refresh (`aad8167`). Die Bindungspunkte der Originalkomponenten und die genaue verbleibende IME-Aufrufkette stehen in [NATIVE_SURFACES.md](NATIVE_SURFACES.md). Test- und Buildbefehle stehen in diesem Dokument und in [BASELINE.md](BASELINE.md).
 - Bei neuen fachlichen Entscheidungen Spezifikation und diesen Nachweis konsistent aktualisieren.
