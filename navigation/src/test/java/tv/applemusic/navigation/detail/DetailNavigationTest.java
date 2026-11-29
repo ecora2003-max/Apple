@@ -1,0 +1,208 @@
+package tv.applemusic.navigation.detail;
+
+import java.util.Arrays;
+import java.util.Collections;
+import java.util.List;
+import java.util.Map;
+import java.util.function.Function;
+
+import tv.applemusic.navigation.NavigationGraph;
+import tv.applemusic.navigation.NavigationGraph.Builder;
+import tv.applemusic.navigation.NavigationGraph.Destination;
+import tv.applemusic.navigation.NavigationGraph.Direction;
+import tv.applemusic.navigation.NavigationGraph.Edge;
+import tv.applemusic.navigation.NavigationGraph.Key;
+import tv.applemusic.navigation.NavigationGraph.Layout;
+import tv.applemusic.navigation.NavigationGraph.Node;
+import tv.applemusic.navigation.content.ContentSections.Anchor;
+import tv.applemusic.navigation.content.ContentSections.Block;
+import tv.applemusic.navigation.detail.DetailNavigation.Header;
+import tv.applemusic.navigation.content.ContentSections.Positioning;
+import tv.applemusic.navigation.detail.DetailNavigation.Track;
+
+public final class DetailNavigationTest {
+    private static final Function<String, Key> NO_HISTORY = group -> null;
+    private static final Node TOP = node("top", "library", "tab");
+    private static final Node BOTTOM = node("bottom", "playPause", "player");
+    private static final Node ARTIST = node("source", "artist:702", "artist");
+    private static final Node DESCRIPTION = node("description", "album-notes", "description");
+    private static final Node SHUFFLE = node("actions", "action:2", "shuffle");
+    private static final Node PLAY = node("actions", "action:8", "play");
+    private static final Node DOWNLOAD = node("actions", "action:5", "collection-state");
+    private static final Node UNAVAILABLE = new Node(key("tracks", "record:12"), "track", false);
+    private static final Node FIRST = node("tracks", "record:2", "track");
+    private static final Node SECOND = node("tracks", "record:9", "track");
+    private static final Node LAST = node("tracks", "record:19", "track");
+    private static final Node OPTIONS = node("track-actions", "record:2/overflow", "more");
+    private static final Node FULL = node("overview", "view-full-collection", "collection");
+    private static final Node HEADING = node("heading", "shelf-link:17", "shelf-title");
+    private static final Node CARD_A = node("shelf-content", "album:204", "media-card");
+    private static final Node CARD_B = node("shelf-content", "album:201", "media-card");
+    private static final Node SINGLE = node("other-shelf", "single:192", "media-card");
+
+    public static void main(String[] args) {
+        selectsPlayAndKeepsAsymmetricHeaderEdges();
+        entersTheFirstActualTrackAndReturnsToThePriorHeaderAction();
+        routesOptionsInTheirTrackContext();
+        skipsMissingActionsAndTracks();
+        sharesAVisualShelfAndEntersItsRealTitle();
+        usesDeclaredMultirowNeighborsAndRestoresStableCards();
+        System.out.println("P5 detail fixtures passed (6 scenarios, no native UI).");
+    }
+
+    private static void selectsPlayAndKeepsAsymmetricHeaderEdges() {
+        NavigationGraph graph = standard().graph;
+        Function<String, Key> previous = group -> group.equals("actions") ? DOWNLOAD.key : null;
+        target(PLAY, graph.entry(previous));
+        move(ARTIST, graph, PLAY, Direction.UP);
+        move(DESCRIPTION, graph, ARTIST, Direction.DOWN);
+        move(PLAY, graph, DESCRIPTION, Direction.DOWN);
+        move(ARTIST, graph, DESCRIPTION, Direction.UP);
+        move(SHUFFLE, graph, PLAY, Direction.LEFT);
+        move(DOWNLOAD, graph, PLAY, Direction.RIGHT);
+        move(TOP, graph, ARTIST, Direction.UP);
+        target(TOP, graph.move(SECOND.key, Direction.UP, true, NO_HISTORY).node);
+        target(BOTTOM, graph.move(SECOND.key, Direction.DOWN, true, NO_HISTORY).node);
+    }
+
+    private static void entersTheFirstActualTrackAndReturnsToThePriorHeaderAction() {
+        NavigationGraph graph = standard().graph;
+        Function<String, Key> previous = group -> group.equals("actions") ? DOWNLOAD.key : LAST.key;
+        for (Node action : Arrays.asList(SHUFFLE, PLAY, DOWNLOAD)) {
+            target(FIRST, graph.move(action.key, Direction.DOWN, false, previous).node);
+        }
+        target(DOWNLOAD, graph.move(FIRST.key, Direction.UP, false, previous).node);
+        move(PLAY, graph, FIRST, Direction.UP);
+        move(SECOND, graph, FIRST, Direction.DOWN);
+        move(LAST, graph, SECOND, Direction.DOWN);
+        move(FULL, graph, LAST, Direction.DOWN);
+        move(LAST, graph, FULL, Direction.UP);
+    }
+
+    private static void routesOptionsInTheirTrackContext() {
+        Assembly assembly = standard();
+        move(OPTIONS, assembly.graph, FIRST, Direction.RIGHT);
+        move(FIRST, assembly.graph, OPTIONS, Direction.LEFT);
+        move(SECOND, assembly.graph, OPTIONS, Direction.DOWN);
+        move(PLAY, assembly.graph, OPTIONS, Direction.UP);
+        move(null, assembly.graph, SECOND, Direction.RIGHT);
+        Positioning position = assembly.positions.get(OPTIONS.key);
+        check(position.vertical == Anchor.ROW_BOTTOM && FIRST.key.equals(position.enclosingRow));
+    }
+
+    private static void skipsMissingActionsAndTracks() {
+        Node disabledPlay = new Node(PLAY.key, PLAY.role, false);
+        Header missingPlay = new Header(null, null, Arrays.asList(disabledPlay, DOWNLOAD), PLAY.key);
+        Assembly emptyTracks = assemble(missingPlay, Collections.singletonList(new Track(UNAVAILABLE, null)),
+                null, Collections.singletonList(shelfWithTitle()));
+        target(DOWNLOAD, emptyTracks.graph.entry(NO_HISTORY));
+        move(TOP, emptyTracks.graph, DOWNLOAD, Direction.UP);
+        move(HEADING, emptyTracks.graph, DOWNLOAD, Direction.DOWN);
+
+        Header emptyHeader = new Header(null, null, Collections.emptyList(), null);
+        Assembly tracksOnly = assemble(emptyHeader, Arrays.asList(new Track(UNAVAILABLE, null), new Track(FIRST, null)),
+                null, Collections.singletonList(shelfWithTitle()));
+        target(FIRST, tracksOnly.graph.entry(NO_HISTORY));
+        move(HEADING, tracksOnly.graph, FIRST, Direction.DOWN);
+
+        Assembly noActions = assemble(emptyHeader, Collections.emptyList(), null, Collections.emptyList());
+        target(TOP, noActions.graph.entry(NO_HISTORY));
+    }
+
+    private static void sharesAVisualShelfAndEntersItsRealTitle() {
+        Assembly assembly = standard();
+        NavigationGraph graph = assembly.graph;
+        Function<String, Key> previous = group -> group.equals("shelf-content") ? CARD_B.key : null;
+        move(HEADING, graph, FULL, Direction.DOWN);
+        target(CARD_B, graph.move(HEADING.key, Direction.DOWN, false, previous).node);
+        move(HEADING, graph, CARD_B, Direction.UP);
+        move(CARD_B, graph, CARD_A, Direction.RIGHT);
+        move(SINGLE, graph, CARD_B, Direction.DOWN);
+        move(HEADING, graph, SINGLE, Direction.UP);
+        move(null, graph, SINGLE, Direction.DOWN);
+
+        Positioning title = assembly.positions.get(HEADING.key);
+        Positioning card = assembly.positions.get(CARD_B.key);
+        check(title.vertical == Anchor.VISUAL_GROUP_BOTTOM && title.sharesShelf(card));
+        check(!title.shelfLeading && card.shelfLeading);
+        check(!title.sharesShelf(assembly.positions.get(SINGLE.key)));
+    }
+
+    private static void usesDeclaredMultirowNeighborsAndRestoresStableCards() {
+        Node multiFirst = new Node(key("multi", "song:first"), "track", true, 0, 0);
+        Node multiSecond = new Node(key("multi", "song:second"), "track", true, 1, 0);
+        Node multiThird = new Node(key("multi", "song:third"), "track", true, 0, 1);
+        Node multiFourth = new Node(key("multi", "song:fourth"), "track", true, 1, 1);
+        Header header = new Header(ARTIST, DESCRIPTION, Arrays.asList(SHUFFLE, PLAY, DOWNLOAD), PLAY.key);
+        Block multi = Block.shelf("most-played", null, Layout.COLUMN_SHELF,
+                Arrays.asList(multiFirst, multiSecond, multiThird, multiFourth));
+        Assembly details = assemble(header, Collections.emptyList(), null, Arrays.asList(multi, shelfWithTitle()));
+        move(multiFirst, details.graph, PLAY, Direction.DOWN);
+        move(multiSecond, details.graph, multiFirst, Direction.DOWN);
+        move(multiFourth, details.graph, multiSecond, Direction.RIGHT);
+        move(multiThird, details.graph, multiFourth, Direction.UP);
+        move(HEADING, details.graph, multiFourth, Direction.DOWN);
+
+        NavigationGraph.Cursor origin = details.graph.cursor(CARD_B.key);
+        Block updated = Block.shelf("associated", HEADING, Layout.HORIZONTAL, Arrays.asList(CARD_B, CARD_A));
+        Assembly reordered = assemble(header, Collections.emptyList(), null, Arrays.asList(updated, multi));
+        target(CARD_B, reordered.graph.restore(origin, NO_HISTORY));
+    }
+
+    private static Assembly standard() {
+        Header header = new Header(ARTIST, DESCRIPTION, Arrays.asList(SHUFFLE, PLAY, DOWNLOAD), PLAY.key);
+        List<Track> tracks = Arrays.asList(new Track(UNAVAILABLE, null),
+                new Track(FIRST, OPTIONS), new Track(SECOND, null), new Track(LAST, null));
+        return assemble(header, tracks, FULL, Arrays.asList(shelfWithTitle(),
+                Block.shelf("similar", null, Layout.HORIZONTAL, Collections.singletonList(SINGLE))));
+    }
+
+    private static Block shelfWithTitle() {
+        return Block.shelf("associated", HEADING, Layout.HORIZONTAL, Arrays.asList(CARD_A, CARD_B));
+    }
+
+    private static Assembly assemble(Header header, List<Track> tracks, Node full, List<Block> blocks) {
+        Builder builder = new Builder("collection:456", "detail");
+        builder.group(TOP.key.group, Layout.HORIZONTAL, Collections.singletonList(TOP), TOP.key);
+        builder.group(BOTTOM.key.group, Layout.HORIZONTAL, Collections.singletonList(BOTTOM), BOTTOM.key);
+        Map<Key, Positioning> positions = DetailNavigation.register(builder, header, tracks, full, blocks,
+                Edge.to(TOP.key), Edge.to(TOP.key), Edge.to(BOTTOM.key));
+        return new Assembly(builder.build(), positions);
+    }
+
+    private static Node node(String group, String item, String role) {
+        return new Node(key(group, item), role, true);
+    }
+
+    private static Key key(String group, String item) {
+        return new Key(group, item);
+    }
+
+    private static void move(Node expected, NavigationGraph graph, Node origin, Direction direction) {
+        Destination move = graph.move(origin.key, direction, false, NO_HISTORY);
+        target(expected, move == null ? null : move.node);
+    }
+
+    private static void target(Node expected, Node actual) {
+        if (expected == null ? actual != null : actual == null || !expected.key.equals(actual.key)) {
+            throw new AssertionError("Expected " + (expected == null ? null : expected.key)
+                    + ", got " + (actual == null ? null : actual.key));
+        }
+    }
+
+    private static void check(boolean value) {
+        if (!value) {
+            throw new AssertionError("Unexpected detail positioning policy");
+        }
+    }
+
+    private static final class Assembly {
+        final NavigationGraph graph;
+        final Map<Key, Positioning> positions;
+
+        Assembly(NavigationGraph graph, Map<Key, Positioning> positions) {
+            this.graph = graph;
+            this.positions = positions;
+        }
+    }
+}

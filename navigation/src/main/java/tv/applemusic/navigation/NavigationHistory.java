@@ -34,6 +34,7 @@ public final class NavigationHistory {
     private final Deque<Frame> routes = new ArrayDeque<>();
     private final Deque<Frame> modals = new ArrayDeque<>();
     private final Map<String, Map<String, Map<String, NavigationGraph.Cursor>>> groups = new HashMap<>();
+    private final Map<String, Map<String, Map<String, Frame>>> zoneFrames = new HashMap<>();
 
     public void enterRoute(Frame origin) {
         routes.push(Objects.requireNonNull(origin));
@@ -65,14 +66,27 @@ public final class NavigationHistory {
         return node == null ? null : node.key;
     }
 
+    void captureZone(String zone, Frame frame) {
+        zoneFrames.computeIfAbsent(frame.route, route -> new HashMap<>())
+                .computeIfAbsent(frame.scope, scope -> new HashMap<>()).put(zone, frame);
+    }
+
+    Frame zoneFrame(NavigationGraph graph, String zone, NavigationGraph.Key target) {
+        Frame frame = zoneFrames.getOrDefault(graph.route, Collections.emptyMap())
+                .getOrDefault(graph.scope, Collections.emptyMap()).get(zone);
+        return frame != null && frame.focus != null && target.equals(frame.focus.key) ? frame : null;
+    }
+
     /** Release remembered state once the owning route cannot be revisited. */
     public void discardRememberedRoute(String route) {
         groups.remove(route);
+        zoneFrames.remove(route);
     }
 
     public void clear() {
         routes.clear();
         modals.clear();
         groups.clear();
+        zoneFrames.clear();
     }
 }

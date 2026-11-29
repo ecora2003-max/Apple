@@ -16,7 +16,7 @@ public final class AndroidViewFocusBinding implements NativeFocusBinding.Compone
     public interface Model {
         Flags read(Item item);
 
-        /** Update the route's confirmed native focus and refresh the affected visual group. */
+        /** Update the route's confirmed native binding and refresh the affected visual group. */
         void onNativeFocusChanged(Item item, boolean focused);
     }
 
@@ -81,6 +81,12 @@ public final class AndroidViewFocusBinding implements NativeFocusBinding.Compone
             // A RecyclerView can retain framework focus on a reused View. The new item owns it
             // only after a native focus callback or explicit confirmation by the route adapter.
             setConfirmed(previous, false);
+        } else if (confirmed) {
+            if (component.isFocused()) {
+                model.onNativeFocusChanged(next, true);
+            } else {
+                setConfirmed(previous, false);
+            }
         }
         return next;
     }
@@ -208,7 +214,11 @@ public final class AndroidViewFocusBinding implements NativeFocusBinding.Compone
             }
             ValueAnimator nextAnimation = ValueAnimator.ofFloat(factor, target);
             nextAnimation.setDuration(durationMs);
-            nextAnimation.addUpdateListener(animator -> apply((float) animator.getAnimatedValue()));
+            nextAnimation.addUpdateListener(animator -> {
+                if (animation == animator) {
+                    apply((float) animator.getAnimatedValue());
+                }
+            });
             nextAnimation.addListener(new AnimatorListenerAdapter() {
                 @Override
                 public void onAnimationEnd(Animator animator) {

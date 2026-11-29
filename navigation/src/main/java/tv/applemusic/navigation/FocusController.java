@@ -1,5 +1,7 @@
 package tv.applemusic.navigation;
 
+import java.util.Collections;
+import java.util.Map;
 import java.util.Objects;
 import java.util.function.Consumer;
 
@@ -52,6 +54,11 @@ public final class FocusController {
         boolean activate(NavigationGraph.Node node);
 
         void targetUnavailable(Request request);
+
+        /** Snapshot offsets of the data-model containers owned by this scope. */
+        default Map<String, Integer> captureScrollOffsets() {
+            return Collections.emptyMap();
+        }
     }
 
     private final NavigationHistory history;
@@ -74,7 +81,7 @@ public final class FocusController {
         Objects.requireNonNull(nextAdapter);
         boolean sameScope = graph != null && graph.route.equals(next.route) && graph.scope.equals(next.scope);
         NavigationGraph.Cursor previous = sameScope ? graph.cursor(logicalFocus()) : null;
-        NavigationGraph.Key priorConfirmed = sameScope ? confirmed : null;
+        NavigationGraph.Key priorConfirmed = sameScope && adapter == nextAdapter ? confirmed : null;
         cancelCurrent();
         graph = next;
         adapter = nextAdapter;
@@ -98,6 +105,10 @@ public final class FocusController {
         return confirmed;
     }
 
+    public boolean isBound() {
+        return graph != null;
+    }
+
     public NavigationGraph.Key logicalFocus() {
         return awaitingFocus ? current.target.key : confirmed;
     }
@@ -114,7 +125,11 @@ public final class FocusController {
         if (move == null || move.node.key.equals(logicalFocus())) {
             return false;
         }
-        request(move.node, direction, move.alignToStart, null);
+        graph.visitZonesExited(confirmed, move.node.key, zone -> history.captureZone(
+                zone, new NavigationHistory.Frame(graph, null, confirmed, adapter.captureScrollOffsets())));
+        NavigationHistory.Frame frame = move.restoreZone == null ? null
+                : history.zoneFrame(graph, move.restoreZone, move.node.key);
+        request(move.node, direction, move.alignToStart, frame);
         return true;
     }
 

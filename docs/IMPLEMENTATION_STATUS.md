@@ -10,16 +10,16 @@ Die App-Komponenten an den gemeinsamen Navigationskern anbinden und ihre Aktione
 
 | Paket | Inhalt | Status | Nachweis |
 |---|---|---|---|
-| P0 | Originalbasis und Entfernung alter Navigation | Statischer Teil geprüft, Laufzeitprüfung offen | Paket, Version, Split-Zuordnung, ARMv7-ELF, Ausrichtung, Zertifikate und Atmos-DEX-Diff verifiziert |
+| P0 | Originalbasis und Entfernung alter Navigation | Statischer Teil und Kompatibilitätsbuild geprüft, Laufzeit offen | Commit `4bef090`, siehe [BASELINE.md](BASELINE.md) |
 | P1 | NavigationGraph, InputRouter, FocusController, Adapter, History | Kern in Arbeit, native App-Adapter offen | `NavigationCoreTest`, `InputRouterTest` |
 | P2 | Native Fokus-/Auswahl-/Zustandsdarstellung | Darstellungsvertrag geprüft, App-Anbindung offen | `FocusPresentationTest` |
 | P3 | Anker, Positionierung, Animation, Clip und Lazy-Adapter | Planer und Steuerung geprüft, App-Anbindung offen | `PositionFixtureTest` |
-| P4 | Top/Bottom, Hauptseiten, Mediathek, Genre-/Suchseiten | Offen | — |
-| P5 | Details, Artists, Mehrzeilenlisten und Shelves | Offen | — |
+| P4 | Top/Bottom, Hauptseiten, Mediathek, Genre-/Suchseiten | Graphen für Top, Hauptseiten und Suche geprüft, App-Anbindung offen | `TopToolbarTest`, `ToolbarRegistrationTest`, `MainContentNavigationTest`, `SearchNavigationTest` |
+| P5 | Details, Artists, Mehrzeilenlisten und Shelves | Detailgraph geprüft, App-Anbindung offen | `DetailNavigationTest` |
 | P6 | Player, Queue, Lyrics, Video, Cast, Timer | Offen | — |
 | P7 | Mediathek-/Playlistverwaltung und Downloads | Offen | — |
 | P8 | Modals, Einstellungen, Regler, Formulare, IME | Offen | — |
-| P9 | Sonderseiten und vollständige Routenabdeckung | Offen | — |
+| P9 | Sonderseiten und vollständige Routenabdeckung | Statisches Inventar, Laufzeitabdeckung offen | [Native Layouts und Handler](NATIVE_SURFACES.md) |
 | P10 | Integration, Abnahme, Gerätetest, Release | Offen | — |
 
 Statuswerte: offen, in Arbeit, teilweise vorbereitet, blockiert, implementiert (Nachweis ausstehend), abgenommen. Ein Paket ist erst abgenommen, wenn seine notwendigen Tests tatsächlich bestanden sind. Tests, die wegen Gerätemangel nicht möglich sind, bleiben ausdrücklich offen.
@@ -31,6 +31,17 @@ Verbindliche Test-IDs mit exakten Kriterien im [Hauptdokument, Abschnitt 14](APP
 | Datum | Paket / Test-ID | Ergebnis | Befehl / Commit / Geräte- oder anderer Nachweis | Offene Abweichung |
 |---|---|---|---|---|
 | 29.11.2026 | P1–P3 | JVM-Tests bestanden | `tools/test-navigation.sh` | Die Tests verwenden kontrollierte Modelle und ersetzen keinen Nachweis am tatsächlichen Android-Layout. |
+| 29.11.2026 | P4–P5 | JVM-Tests bestanden | `tools/test-navigation.sh` | Einschließlich seitlicher Toolbar-Aktionen, Rückkehr aus Top und natürlicher Rastergrenze. Sichtbarkeit, Maße und native Callbacks im App-Prozess offen. |
+| 29.11.2026 | P1–P5 | Android-Kompilierung und DEX-Konvertierung bestanden | `tools/check-navigation-android.sh "$ANDROID_JAR" "$ANDROID_BUILD_TOOLS"` | Android SDK 35 und D8 für API 30. |
+
+| Abnahmetest-IDs | Belegter Anteil | Ausstehender Nachweis |
+|---|---|---|
+| N01–N11, N13–N15, N19–N34 | Modellprüfungen zu Graph, Eingabe, Darstellung, Toolbar, Suche und Positionsankern | Live-Layouts und Benutzerinteraktion für sämtliche IDs |
+| N12, N16–N18 | Originalhandler und Routen statisch untersucht | Mediathek-Refresh mit Zustandsprüfung, Eingabeseite und native IME |
+| F01–F06 | Fokus- und Zustandsregeln in Fixtures geprüft, Android-View-Adapter kompiliert | Echte Darstellung, Recycling und Sitzabstand am Gerät |
+| M01–M07 | Eingabemodi, Modalpriorität und Abgabe an native Oberflächen in Fixtures geprüft | Originale Player-, Editier-, Share- und Betriebssystemoberflächen |
+| D01–D03 | Veraltete Fokusaufträge im Modell geprüft; unbekannte Layouts im Inventar erfasst | Native Datenaktualisierung, Nachladen, Fehlerpfade und unbekannte Typen |
+| R01–R02 | Paketidentität, Ausrichtung, Atmos-DEX und Bibliotheken statisch geprüft | Installation/Update mit vorgesehenem Schlüssel und Wiedergabe am Philips |
 
 ## Abdeckungskatalog
 
@@ -38,7 +49,7 @@ Nach P0 die realen Routen und Originalkomponenten inventarisieren. Keine aus Kla
 
 | Route / Scope | Original-Komponente / Rolle | Layouttyp / Anker | Status | Nachweis / Bedingung |
 |---|---|---|---|---|
-| Noch zu ermitteln | — | — | Nicht inventarisiert | P0 erforderlich |
+| Hauptseiten, Suche, Detail, Player, Verwaltung, Einstellungen und Sonderseiten | Siehe [statisches Inventar](NATIVE_SURFACES.md) | View, Epoxy/RecyclerView, Compose und Systemoberflächen | Laufzeitprüfung offen | Referenzen aus Layout-, Navigations- und Bytecodeanalyse der ARMv7-Basis |
 
 Status laut Spezifikation: reachable-and-tested, reachable-pending, conditional, native-external, not-applicable (begründet), unsupported.
 
@@ -49,4 +60,5 @@ Status laut Spezifikation: reachable-and-tested, reachable-pending, conditional,
 - Nicht alle server-/kontobedingten UI-Routen sind bestätigt.
 - Gerätekalibrierung von Fokus-/Animationsparametern steht aus.
 - Reale Signatur- und Upgrade-Kompatibilität nicht geprüft.
+- Die Umgebung hat keine autorisierte Signaturschlüssel-Bindung. Der letzte dokumentierte TV-Stand ist TV.7 (7.0.0-TV.7 / 1621). TV.8 (7.0.0-TV.8 / 1622) bleibt bis zur Prüfung des installierten Stands ein Kandidat.
 - Bei neuen fachlichen Entscheidungen Spezifikation und diesen Nachweis konsistent aktualisieren.

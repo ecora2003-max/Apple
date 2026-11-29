@@ -79,6 +79,7 @@ public final class NavigationCoreTest {
         equal(SIDE, controller.confirmedFocus());
         controller.move(DOWN, false);
         equal(SECOND, controller.confirmedFocus());
+        equal(Integer.valueOf(62), adapter.positioned.restoreFrame.scrollOffsets.get("grid"));
     }
 
     private static void onlyFocusConfirmedNativeBindings() {
@@ -266,6 +267,11 @@ public final class NavigationCoreTest {
         public boolean activate(NavigationGraph.Node node) {
             events.add("activate:" + node.key.item);
             return true;
+        }
+
+        @Override
+        public Map<String, Integer> captureScrollOffsets() {
+            return Collections.singletonMap("grid", 62);
         }
 
         @Override

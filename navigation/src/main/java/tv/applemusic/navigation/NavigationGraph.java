@@ -12,6 +12,7 @@ import java.util.NavigableMap;
 import java.util.Objects;
 import java.util.Set;
 import java.util.TreeMap;
+import java.util.function.Consumer;
 import java.util.function.Function;
 
 /** Immutable data-model snapshot for one route and its currently active input scope. */
@@ -75,10 +76,16 @@ public final class NavigationGraph {
     public static final class Destination {
         public final Node node;
         public final boolean alignToStart;
+        final String restoreZone;
 
         private Destination(Node node, boolean alignToStart) {
+            this(node, alignToStart, null);
+        }
+
+        private Destination(Node node, boolean alignToStart, String restoreZone) {
             this.node = node;
             this.alignToStart = alignToStart;
+            this.restoreZone = restoreZone;
         }
     }
 
@@ -469,15 +476,21 @@ public final class NavigationGraph {
         if (target == null) {
             target = edge.group == null ? available(edge.key) : groupEntry(edge.group, remembered);
         }
-        return target == null ? null : new Destination(target, edge.alignToStart);
+        return target == null ? null : new Destination(target, edge.alignToStart, edge.zone);
     }
 
-    void visitZones(Key key, java.util.function.Consumer<String> visit) {
-        zones.forEach((zone, members) -> {
-            if (members.contains(key.group)) {
-                visit.accept(zone);
-            }
-        });
+    void visitZonesExited(Key from, Key to, Consumer<String> visit) {
+        if (from != null) {
+            zones.forEach((zone, members) -> {
+                if (members.contains(from.group) && (to == null || !members.contains(to.group))) {
+                    visit.accept(zone);
+                }
+            });
+        }
+    }
+
+    void visitZones(Key key, Consumer<String> visit) {
+        visitZonesExited(key, null, visit);
     }
 
     public Cursor cursor(Key key) {

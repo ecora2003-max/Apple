@@ -2,7 +2,7 @@
 
 Ziel dieses Projekts ist eine nachvollziehbare, layoutbasierte TV-Bedienung der vorhandenen Apple Music Android-App für Google TV (insbesondere Philips 55OLED708/12). Die neue Navigation soll den früheren geometrischen Fokus- und Suchscroll-Ansatz vollständig ersetzen. Echte Komponentenaktionen und native Fokuszustände werden von der logischen Navigation und animierten Scrollposition getrennt.
 
-**Status:** Spezifikation abgeschlossen; Implementierung und Gerätetests stehen aus. Dieses Repository startet neu, nicht als Kopie der alten modifizierten APK.
+**Status:** Der Navigationskern und Modelltests liegen vor. Der Build der unsignierten, statisch geprüften ARMv7-TV-Basis ist reproduzierbar. Die Abnahme im laufenden Apple Music steht aus. Details stehen im [Implementierungsstand](docs/IMPLEMENTATION_STATUS.md).
 
 ## Verbindliche Dokumentation
 
