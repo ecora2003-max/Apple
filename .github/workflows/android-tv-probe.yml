@@ -11,6 +11,8 @@ on:
       - 'tools/test_android_tv_harness.py'
       - 'tools/android_tv_visual.py'
       - 'tools/test_android_tv_visual.py'
+      - 'tools/export_synthetic_visual.py'
+      - 'tools/test_export_synthetic_visual.py'
       - 'tools/android_tv_visual_fixture/**'
   workflow_dispatch:
 
@@ -45,7 +47,9 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y libpulse0 libnss3 libx11-6 libx11-xcb1 libxcb1 libxkbcommon0 libgl1 libegl1 ffmpeg python3-numpy
       - name: Check video analysis with deterministic frames
-        run: python3 -B tools/test_android_tv_visual.py
+        run: |
+          python3 -B tools/test_android_tv_visual.py
+          python3 -B tools/test_export_synthetic_visual.py
       - name: Enable emulator KVM
         run: |
           test -c /dev/kvm
@@ -74,3 +78,23 @@ jobs:
             cat "$RUNNER_TEMP/tv-probe-results/result.json"
           fi
           exit "${result:-0}"
+      - name: Export only reviewed synthetic landmark masks
+        run: |
+          python3 -B tools/export_synthetic_visual.py \
+            --evidence "$RUNNER_TEMP/tv-probe-results" --out "$RUNNER_TEMP/tv-masked-review" \
+            --fixture-apk "$RUNNER_TEMP/tv-visual.apk" --aapt "$ANDROID_HOME/build-tools/35.0.0/aapt" \
+            --commit "$GITHUB_SHA"
+      - name: Publish synthetic-only review evidence
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: synthetic-tv-visual-review
+          path: |
+            ${{ runner.temp }}/tv-masked-review/visual-positive-001-masked.mp4
+            ${{ runner.temp }}/tv-masked-review/visual-negative-001-masked.mp4
+            ${{ runner.temp }}/tv-masked-review/visual-rapid-001-masked.mp4
+            ${{ runner.temp }}/tv-masked-review/visual-positive-001-timing.json
+            ${{ runner.temp }}/tv-masked-review/visual-negative-001-timing.json
+            ${{ runner.temp }}/tv-masked-review/visual-rapid-001-timing.json
+            ${{ runner.temp }}/tv-masked-review/provenance.json
+          if-no-files-found: error
+          retention-days: 7

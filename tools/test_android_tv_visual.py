@@ -2,13 +2,14 @@
 """Test video decoding/analysis and recording evidence contracts on the host."""
 
 from copy import deepcopy
+from contextlib import nullcontext
 import json
 from pathlib import Path
 import struct
 import tempfile
 from types import SimpleNamespace
 import unittest
-from unittest.mock import MagicMock
+from unittest.mock import MagicMock, patch
 
 import numpy as np
 
@@ -157,6 +158,17 @@ class VisualHarnessTest(unittest.TestCase):
                 self.assertEqual(set(values.values()), {"1.0"})
                 raise RuntimeError("capture failed")
         self.assertEqual(list(values.values()), ["null", "0", "0.5"])
+
+    def test_warmup_uses_no_navigation_key_and_rejects_private_mode(self):
+        tv = SimpleNamespace(report={"app_kind": "synthetic-visual"}, shell=MagicMock())
+        with patch.object(visual, "screenrecord", return_value=nullcontext((Path("warmup.mp4"), lambda: True))) as recorder:
+            visual.warm_up_synthetic(tv)
+            self.assertEqual(tv.report["synthetic_recorder_warmup"], "completed")
+            tv.shell.assert_any_call("input", "keyevent", "KEYCODE_UNKNOWN", timeout=5)
+            tv.report["app_kind"] = "private-apple-music"
+            with self.assertRaisesRegex(visual.VisualError, "restricted to the synthetic fixture"):
+                visual.warm_up_synthetic(tv)
+            recorder.assert_called_once_with(tv, "synthetic-warmup", time_limit=10)
 
     def test_native_deadlines_are_separate_from_capture_spacing(self):
         stats = """---PROFILEDATA---

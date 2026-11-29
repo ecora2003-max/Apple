@@ -481,8 +481,10 @@ class Tv:
         require(bool(poll(15, lambda: self.shell("pidof", package, check=False))),
                 "Fixture process did not stay up after launch")
         self.report["app_launch"] = "passed"
+        synthetic = package == SYNTHETIC_VISUAL
+        if synthetic:
+            visual.warm_up_synthetic(self)
         for case in cases:
-            synthetic = package == SYNTHETIC_VISUAL
             result = self.run_case(case, SYNTHETIC_VIOLATIONS if synthetic else None)
             self.report["cases"].append(result)
             # The synthetic cases share a TV session. New guards remain mandatory, but a

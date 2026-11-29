@@ -584,6 +584,16 @@ def record_video(tv, label, keys, long_press, spec):
     return video, brackets
 
 
+def warm_up_synthetic(tv):
+    need(tv.report.get("app_kind") == "synthetic-visual", "Recorder warmup is restricted to the synthetic fixture")
+    with screenrecord(tv, "synthetic-warmup", time_limit=10) as (_video, active):
+        need(active(), "Synthetic recorder stopped before its warmup")
+        # Prime the same shell/input path without moving the synthetic fixture's initial focus.
+        tv.shell("input", "keyevent", "KEYCODE_UNKNOWN", timeout=5)
+        tv.shell("sleep", "2", timeout=6)
+    tv.report["synthetic_recorder_warmup"] = "completed"
+
+
 def inspect_case_video(video, start_ns, end_ns, inputs, command):
     times, pts, size, drift = read_video(video, "ffprobe", command, timeout=120)
     video.with_suffix(".frames.jsonl").write_text("".join(
