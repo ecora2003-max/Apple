@@ -92,12 +92,13 @@ def source_payload(splits, build_tools):
     return dex_hashes, patched_dex, libraries, retained, resource_configurations
 
 
-def replace_payload(merged_path, output_path, replacements, dex_hashes, libraries):
+def replace_payload(merged_path, output_path, replacements, dex_hashes, libraries, additions=None):
     with zipfile.ZipFile(merged_path) as merged:
         require(payload_hashes(merged, DEX_ENTRY.fullmatch) == dex_hashes, "Split merger modified the DEX payload")
         require(payload_hashes(merged, native_library) == libraries, "Split merger modified the native libraries")
         require(len(merged.namelist()) == len(set(merged.namelist())), "Split merger emitted duplicate entries")
         require(replacements.keys() <= set(merged.namelist()), "Split merger omitted a required input")
+        require(not additions or additions.keys().isdisjoint(merged.namelist()), "An added ZIP entry already exists")
         with zipfile.ZipFile(output_path, "w") as output:
             for entry in merged.infolist():
                 name = entry.filename
@@ -108,6 +109,8 @@ def replace_payload(merged_path, output_path, replacements, dex_hashes, librarie
                 else:
                     with merged.open(entry) as original, output.open(copy(entry), "w") as target:
                         shutil.copyfileobj(original, target)
+            for name, payload in (additions or {}).items():
+                output.writestr(name, payload, compress_type=zipfile.ZIP_DEFLATED)
 
 
 def verify_output(path, build_tools, dex_hashes, libraries, retained, resource_configurations):

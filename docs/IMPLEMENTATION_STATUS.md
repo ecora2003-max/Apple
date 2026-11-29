@@ -14,7 +14,7 @@ Die App-Komponenten an den gemeinsamen Navigationskern anbinden und ihre Aktione
 | P1 | NavigationGraph, InputRouter, FocusController, Adapter, History | Kern in Arbeit, native App-Adapter offen | `NavigationCoreTest`, `InputRouterTest` |
 | P2 | Native Fokus-/Auswahl-/Zustandsdarstellung | Darstellungsvertrag geprüft, App-Anbindung offen | `FocusPresentationTest` |
 | P3 | Anker, Positionierung, Animation, Clip und Lazy-Adapter | Planer und Steuerung geprüft, App-Anbindung offen | `PositionFixtureTest` |
-| P4 | Top/Bottom, Hauptseiten, Mediathek, Genre-/Suchseiten | Graphen für Top, Hauptseiten und Suche geprüft, App-Anbindung offen | `TopToolbarTest`, `ToolbarRegistrationTest`, `MainContentNavigationTest`, `SearchNavigationTest` |
+| P4 | Top/Bottom, Hauptseiten, Mediathek, Genre-/Suchseiten | Graphen geprüft, Mediathek-Refresh statisch eingebunden | `TopToolbarTest`, `ToolbarRegistrationTest`, `MainContentNavigationTest`, `SearchNavigationTest`; Laufzeitprüfung und übrige App-Anbindung offen |
 | P5 | Details, Artists, Mehrzeilenlisten und Shelves | Detailgraph geprüft, App-Anbindung offen | `DetailNavigationTest` |
 | P6 | Player, Queue, Lyrics, Video, Cast, Timer | Seek-, Queue-, Video- und Lyrics-Modi auf Modellebene geprüft | `NativeEditModeTest`, `MediaInputTest`; native Medienrouten und Ausgabefunktionen offen |
 | P7 | Mediathek-/Playlistverwaltung und Downloads | Umordnungsmodus auf Modellebene geprüft | `NativeEditModeTest`; native Verwaltungsrouten offen |
@@ -38,11 +38,23 @@ Verbindliche Test-IDs mit exakten Kriterien im [Hauptdokument, Abschnitt 14](APP
 | Abnahmetest-IDs | Belegter Anteil | Ausstehender Nachweis |
 |---|---|---|
 | N01–N11, N13–N15, N19–N34 | Modellprüfungen zu Graph, Eingabe, Darstellung, Toolbar, Suche und Positionsankern | Live-Layouts und Benutzerinteraktion für sämtliche IDs |
-| N12, N16–N18 | Originalhandler und Routen statisch untersucht | Mediathek-Refresh mit Zustandsprüfung, Eingabeseite und native IME |
+| N12 | Statische Einbindung in den nativen Mediathek-Overflow verifiziert | Sichtbarkeit, Einzelaufruf, Erfolg/Fehler, Fokus und TV-Gesten im App-Prozess |
+| N16–N18 | Eingaberoute untersucht und native IME-Anforderung kompiliert | Eingabeseite, native IME und Bestätigung im App-Prozess |
 | F01–F06 | Fokus- und Zustandsregeln in Fixtures geprüft, Android-View-Adapter kompiliert | Echte Darstellung, Recycling und Sitzabstand am Gerät |
 | M01–M07 | Eingabemodi, Modalpriorität und Abgabe an native Oberflächen in Fixtures geprüft | Originale Player-, Editier-, Share- und Betriebssystemoberflächen |
 | D01–D03 | Veraltete Fokusaufträge im Modell geprüft; unbekannte Layouts im Inventar erfasst | Native Datenaktualisierung, Nachladen, Fehlerpfade und unbekannte Typen |
 | R01–R02 | Paketidentität, Ausrichtung, Atmos-DEX und Bibliotheken statisch geprüft | Installation/Update mit vorgesehenem Schlüssel und Wiedergabe am Philips |
+
+### Mediathek-Refresh
+
+Der versionsgebundene Eingriff ergänzt im Original-Overflow einen Eintrag „Neu laden“ (Englisch „Reload“ als Rückfalltext). Er ruft den vorhandenen Aktualisierungs-Handler auf und liest dessen laufenden Status vor einem erneuten Aufruf. Der buildseitige Nachweis umfasst Original-Methodensignaturen, den Hook an der ursprünglichen Menülistenübergabe und die Ressourcen-ID.
+
+```sh
+python3 -B tools/build_refresh_fixture.py "$ATMOS_APKM" "$UNSIGNED_REFRESH_APK" \
+  --apkeditor "$APKEDITOR_JAR" --build-tools "$ANDROID_BUILD_TOOLS" --android-jar "$ANDROID_JAR"
+```
+
+Der unsignierte Testbuild wurde am 29.11.2026 erstellt. SHA-256: `2b8e8bd0b4620012bb385dc46ccfc9d3da99e05be81aba5fee8b6dda01b2e0e3`. Gegenüber dem TV-Kompatibilitätsbuild ändern sich im APK-Payload nur `classes2.dex` und die neue `classes5.dex`. Der native Menüaufruf und die unveränderte Atmos-DEX-Datei sind statisch belegt. N12 bleibt bis zum Laufzeittest offen.
 
 ## Abdeckungskatalog
 
