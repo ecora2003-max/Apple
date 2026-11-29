@@ -1,10 +1,26 @@
 # Implementierungsstand
 
-**Stand 29.11.2026:** Die Atmos-ARMv7-Arbeitsbasis und das Vergleichsoriginal wurden in der aktuellen Umgebung verifiziert. 77 JVM-Modellszenarien und der SDK-/DEX-Build bestanden. Der Mediathek-Refresh ist statisch in den Original-Overflow eingebunden. Die übrige App-Anbindung und die Geräteabnahme sind offen.
+**Stand 29.11.2026 – Fortsetzungsphase 1 abgeschlossen:** Der Codex-Arbeitsstand `443289f` wurde übernommen; die lokal vorhandenen, gepinnten APKM-Archive wurden erneut verifiziert. 77 JVM-Modellszenarien, Android-SDK-Kompilierung, D8 und die statischen Basis-/Refresh-Builds sind erneut bestanden. Der bisherige TV-Signaturschlüssel ist in der Fortsetzungsumgebung lokal verfügbar und durch eine Signaturprobe bestätigt. Die übrige native App-Anbindung und die Geräteabnahme bleiben offen.
 
 ## Aktueller nächster Schritt
 
 Die App-Komponenten an den gemeinsamen Navigationskern anbinden und ihre Aktionen, Layoutmodelle und Fokusereignisse im laufenden Paket prüfen. Die Laufzeitprüfung von P0 benötigt ein per ADB erreichbares Gerät mit ARMv7-Unterstützung. Der physische Philips war in der Umgebung nicht verbunden. Prüfsummen und erwartetes Zertifikat stehen in [BASELINE.md](BASELINE.md).
+
+## Fortsetzungsphase 1 – Arbeitsumgebung und Wiederholungsnachweis
+
+| Kontrolle | Nachweis vom 29.11.2026 |
+|---|---|
+| Übernommener Stand | `443289f0c821d780aeded29cb1dc9e9cddb6b9fe`, Branch `codex/apple-music-tv-navigation`, unveränderte Implementierung übernommen |
+| Original und Atmos-APKM | Beide Dateien im privaten Drive-Ordner identifiziert; lokal bereits vorhanden. SHA-256 beider Archive stimmt mit BASELINE.md überein. `tools/verify_baseline.py` vollständig bestanden: 12 Original-/9 Arbeitsbasis-Splits (darunter 25 ARMv7-ELF-Bibliotheken), Paket/Version, Signer, Alignment, exakt erwarteter Atmos-Patch und kein alter `TvControls`-Hook in der gepinnten Arbeitsbasis. |
+| Toolchain | Java 21 mit `jdk.compiler`, Python 3, Android SDK 35, Build Tools 35.0.0, APKEditor 1.4.9 mit exakt gepinntem SHA-256, ADB 37.0.3 bereitgestellt. |
+| JVM-Regression | `bash tools/test-navigation.sh`: alle 11 Testsuiten, insgesamt 77 Modellszenarien bestanden. |
+| Android und DEX | `bash tools/check-navigation-android.sh "$ANDROID_JAR" "$ANDROID_BUILD_TOOLS"`: Kompilierung und D8 für API 30 bestanden. |
+| Basis-Build | Im Refresh-Fixture-Build erneut komplett erstellt und statisch geprüft, SHA-256 `beb02ab1a479f5ad06f29e268f3a0740dfbf42815e7a07d488b548bf584c2905` (bytegleich zum Codex-Nachweis). |
+| Mediathek-Refresh | `tools/build_refresh_fixture.py` erneut vollständig bestanden; unsignierter lokaler Fixture SHA-256 `111e125ecdbf15347619a3c2d5e45051a5d31c3934b7e83b9113e9ba01c25989`. Die DEX-/Payload-Prüfungen bestanden; der APK-Gesamthash unterscheidet sich vom früheren Fixture (kein Nachweis für byteidentischen ZIP-Build). N12 bleibt ohne Gerätetest offen. |
+| Signierung | Autorisierter alter Schlüssel lokal aufgefunden, Schlüsselzugriff durch temporäre Signaturprobe getestet; Zertifikat `75e7f7ec88f61c0b35114ec6c63f1c45d20fb7ca733c4a6abb481ad7d72d6ff7` stimmt mit TV.7 überein. Kein Release signiert. |
+| Gerät | `adb devices -l` leer, kein `/dev/kvm` vorhanden. Alle echten Laufzeit-/Geräteabnahmen bleiben offen. |
+
+Die Fortsetzungsphase 1 ist eine Arbeitsumgebungs-Wiederherstellung und **nicht die Abnahme von P0 oder P1–P10**. Nächster Schritt ist Fortsetzungsphase 2: native App-Anbindung (NavigationGraph/InputRouter/FocusController, Adapter für Views/Recycler/Epoxy und Compose, echte Fokusbestätigung und gezielte Positionssteuerung). Die Arbeitsbasis, Tools, Key-Datei und Build-Artefakte bleiben außerhalb des öffentlichen Repositorys. Die vollständige App-Integration, Signierung einer Release-APK und TV-Tests sind nicht durchgeführt.
 
 ## Arbeitspakete
 
@@ -74,7 +90,7 @@ Status laut Spezifikation: reachable-and-tested, reachable-pending, conditional,
 - Gerätekalibrierung von Fokus-/Animationsparametern steht aus.
 - Das offizielle Google-TV-Image für API 34 deklariert ARMv7 über `libndk_translation`. Der Host hat keinen KVM-Zugriff. Zwei begrenzte Softwarestarts mit Emulator 37.3.10, darunter ein Versuch mit `-no-direct-adb`, erreichten Android-Systemprozesse. ADB blieb offline und `adbd` gestoppt. Es kam zu keinem APK-Installationsversuch.
 - Reale Signatur- und Upgrade-Kompatibilität nicht geprüft.
-- Die Umgebung hat keine autorisierte Signaturschlüssel-Bindung. Der letzte dokumentierte TV-Stand ist TV.7 (7.0.0-TV.7 / 1621). TV.8 (7.0.0-TV.8 / 1622) bleibt bis zur Prüfung des installierten Stands ein Kandidat.
+- Der frühere Signaturschlüssel-Blocker ist in der Fortsetzungsumgebung behoben: Ein lokaler autorisierter PrivateKeyEntry konnte einen temporären Split signieren; `apksigner verify` bestätigte dasselbe Zertifikat wie beim lokal vorhandenen TV.7 (7.0.0-TV.7 / 1621). Keine Geheimnisse, Schlüssel oder signierten Outputs werden versioniert. Die tatsächliche auf dem Philips installierte Version und Upgrade-Kompatibilität bleiben ungeprüft. TV.8 (7.0.0-TV.8 / 1622) bleibt bis dahin ein Kandidat.
 
 ## Wiederaufnahme
 
