@@ -203,7 +203,11 @@ def inject(tv, keys, long_press, delays):
 def screenrecord(tv, name):
     remote = f"/data/local/tmp/tv-visual-{uuid.uuid4().hex}"
     video = tv.out / f"{name}.mp4"
-    start = f"echo $$ > {remote}.pid; exec screenrecord --verbose --size 1280x720 --time-limit 40 {remote}.mp4"
+    synthetic = tv.report.get("app_kind") == "synthetic-visual"
+    size = "640x360" if synthetic else "1280x720"
+    bitrate = 4_000_000 if synthetic else 20_000_000
+    start = (f"echo $$ > {remote}.pid; exec screenrecord --verbose --size {size} "
+             f"--bit-rate {bitrate} --time-limit 40 {remote}.mp4")
     # A unique file name also identifies the recorder when signaling it on a shared ADB server.
     stop = (f"pid=$(cat {remote}.pid 2>/dev/null) && "
             f"grep -aqF {remote}.mp4 /proc/$pid/cmdline && kill -INT $pid")
@@ -509,8 +513,9 @@ def analyze_video(video, spec, brackets, screen_size, command, ffmpeg="ffmpeg", 
     start_index = next((index for index in range(len(times) - 1, -1, -1) if times[index] <= baseline), None)
     end_index = next((index for index, stamp in enumerate(times) if stamp >= finish), None)
     need(start_index is not None and end_index is not None and end_index > start_index,
-         f"Recording does not frame the complete input and observation window ({len(times)} frames; "
-         f"lead {(baseline - times[0]) / NS_PER_MS:.1f} ms; tail {(times[-1] - finish) / NS_PER_MS:.1f} ms)")
+         f"Recording does not frame the complete input and observation window ({len(times)} frames across "
+         f"{(times[-1] - times[0]) / NS_PER_MS:.1f} ms; lead {(baseline - times[0]) / NS_PER_MS:.1f} ms; "
+         f"tail {(times[-1] - finish) / NS_PER_MS:.1f} ms; input span {(brackets[-1][1] - brackets[0][0]) / NS_PER_MS:.1f} ms)")
     need(times[start_index + 1] < brackets[0][0], "Recording has fewer than two pre-input frames")
     maximum_gap = max(times[index] - times[index - 1] for index in range(start_index + 1, end_index + 1)) / NS_PER_MS
     input_bracket = max(end - start for start, end in brackets) / NS_PER_MS
@@ -571,7 +576,8 @@ def record_video(tv, label, keys, long_press, spec):
         brackets = inject(tv, keys, long_press, spec.get("inter_key_ms", []))
         # Let the emulator clock, rather than a potentially differently scheduled host, advance
         # beyond the analyzed window. Keep reserve for encoder buffering on a busy runner.
-        tail_s = (spec["watch_ms"] + 1000) / 1000
+        reserve = 4000 if tv.report.get("app_kind") == "synthetic-visual" else 1000
+        tail_s = (spec["watch_ms"] + reserve) / 1000
         tv.shell("sleep", f"{tail_s:.3f}", timeout=tail_s + 5)
     tv.record("video.saved", name=label)
     return video, brackets

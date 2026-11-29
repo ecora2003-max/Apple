@@ -30,6 +30,8 @@ from verify_library_list_owner import verify_library_list_owner
 from verify_queue_panel_owner import verify_queue_panel_owner
 from verify_search_result_categories import verify_search_result_categories
 from verify_radio_schedule_owner import verify_radio_schedule_owner
+from verify_radio_featured_owner import verify_radio_featured_owner
+from verify_new_editorial_owner import verify_new_editorial_owner
 
 ROOT = Path(__file__).resolve().parent.parent
 BRIDGE = "Ltv/applemusic/navigation/host/AndroidWindowNavigation;"
@@ -308,10 +310,16 @@ def patch_fixture(fixture, output, apkeditor, build_tools, android_jar, java, wo
     schedule_one, schedule_three = work / "radio-schedule-1.dex", work / "radio-schedule-3.dex"
     execute_patcher("PatchRadioScheduleOwner", final_one, schedule_one, categories_three, schedule_three)
     verify_radio_schedule_owner(build_tools, final_one, schedule_one, categories_three, schedule_three)
-    verify_atmos_preserved(build_tools, original_search, schedule_three)
-    verify_modal_window_contract(build_tools, schedule_one, queue_two, material_four)
-    replacements = {"classes.dex": schedule_one.read_bytes(), "classes2.dex": queue_two.read_bytes(),
-                    "classes3.dex": schedule_three.read_bytes()}
+    featured_three = work / "radio-featured.dex"
+    execute_patcher("PatchRadioFeaturedOwner", schedule_three, featured_three)
+    verify_radio_featured_owner(build_tools, schedule_three, featured_three)
+    new_two, new_three = work / "new-editorial-2.dex", work / "new-editorial-3.dex"
+    execute_patcher("PatchNewEditorialOwner", queue_two, new_two, featured_three, new_three)
+    verify_new_editorial_owner(build_tools, queue_two, new_two, featured_three, new_three)
+    verify_atmos_preserved(build_tools, original_search, new_three)
+    verify_modal_window_contract(build_tools, schedule_one, new_two, material_four)
+    replacements = {"classes.dex": schedule_one.read_bytes(), "classes2.dex": new_two.read_bytes(),
+                    "classes3.dex": new_three.read_bytes()}
     references = set()
     for payload in replacements.values():
         references.update(bridge_references(payload))

@@ -116,6 +116,10 @@ Die Anhänge erfassen die Änderungen nach `4a8b3f8`. Ihr Prüfstand bezieht sic
 | NAV-030 | Einspaltiger echter Radio-Sendeplan mit Lazy-State und verifiziertem Lockup-Callback. | [P4 Feed](docs/decision-notes/p4-feed.md); DEX, weitere Layouts und Laufzeit offen. |
 | NAV-031 | Abnahme-Inventar mit 52 Spezifikations-IDs; bestanden nur mit nach Art differenziertem tatsächlichen Nachweis. | [Statusmatrix](docs/acceptance-status.json), `python3 tools/check_acceptance_coverage.py`; aktuell kein tatsächlicher Apple-Music-/Philips-Pass. |
 
+| NAV-032 | Normale Radio-CTA-Spalte und Neu-Regale mit einem tatsächlichen Pager-Item pro Seite. | [P4 Feed](docs/decision-notes/p4-feed.md); SDK/DEX geprüft. **Bekannter offener Übergang:** isolierte Section kann an nicht gebundenen Nachbarn Richtungen blockieren. Folgestufe muss exakte Grenzdelegation oder vollständigen Nachbargraph ergänzen. |
+| NAV-033 | Native Kurz-/Lang-OK-Sequenz nur für explizit registrierte, real bestätigte CombinedClickable-Keys; ausstehende Realisierung verbraucht OK ohne Aktion. | [Window-Vertrag](docs/decision-notes/route-coordinator.md), 12 Cross-Region-Regressionen bestanden. |
+| NAV-034 | Lifecycle-/Holder-Recovery in Mediathek: echter resumed/visible Scope, vorhandener Holder via N(View)/J(index) und aktuelle Modell-ID statt Zielsuche. | [P7 Listen](docs/decision-notes/p7-library-lists.md); SDK/JVM geprüft, Gerät offen. |
+
 ## Pflege
 
 Die [Arbeitsanweisung](AGENTS.md#5-entscheidungsregister-und-parallele-änderungen) regelt die Integration. Ein neuer Eintrag erhält eine fortlaufende `NAV-xxx`-ID und einen Indexeintrag. Status, Bezugsstand, Codepfade und Methoden, Begründung und verworfene Optionen, Abhängigkeiten, Sonderfälle sowie konkrete Nachweise sind Pflicht. Bei Ablösung bleiben beide IDs auffindbar und verweisen aufeinander. Für Änderungen am selben Beschluss werden der bestehende Eintrag und sein Bezugsstand aktualisiert, solange die Entscheidung weitergilt.

@@ -6,6 +6,7 @@ import android.graphics.Canvas;
 import android.graphics.Color;
 import android.graphics.Paint;
 import android.os.Bundle;
+import android.view.Choreographer;
 import android.view.Gravity;
 import android.view.KeyEvent;
 import android.view.View;
@@ -66,7 +67,9 @@ public final class VisualFixture extends Activity {
 
     private final class FixtureView extends View {
         private final Paint paint = new Paint();
-        private boolean heartbeat;
+        private final Choreographer.FrameCallback heartbeat = this::pulse;
+        private long lastPulse;
+        private int pulseColor;
         private boolean overlap;
         private float position = 0.25f;
         private ValueAnimator motion;
@@ -74,6 +77,26 @@ public final class VisualFixture extends Activity {
         FixtureView() {
             super(VisualFixture.this);
             setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        }
+
+        @Override protected void onAttachedToWindow() {
+            super.onAttachedToWindow();
+            Choreographer.getInstance().postFrameCallback(heartbeat);
+        }
+
+        @Override protected void onDetachedFromWindow() {
+            Choreographer.getInstance().removeFrameCallback(heartbeat);
+            super.onDetachedFromWindow();
+        }
+
+        private void pulse(long timeNs) {
+            long nextPulse = timeNs / 33_333_333L;
+            if (nextPulse != lastPulse) {
+                lastPulse = nextPulse;
+                pulseColor = (pulseColor + 1) % 3;
+                invalidate();
+            }
+            Choreographer.getInstance().postFrameCallback(heartbeat);
         }
 
         void moveTo(float target, boolean intentionalOverlap) {
@@ -100,11 +123,10 @@ public final class VisualFixture extends Activity {
             float y = overlap ? 0.12f : 0.45f;
             canvas.drawRect(getWidth() * (position - 0.04f), getHeight() * (y - 0.04f),
                     getWidth() * (position + 0.04f), getHeight() * (y + 0.04f), paint);
-            // A tiny isolated clock pixel patch ensures static scenes still exercise recorder cadence.
-            heartbeat = !heartbeat;
-            paint.setColor(heartbeat ? Color.WHITE : Color.BLACK);
-            canvas.drawRect(0, getHeight() - 20, 20, getHeight(), paint);
-            postInvalidateOnAnimation();
+            // An isolated pulse keeps the capture surface changing outside all measurement regions.
+            int gray = pulseColor * 110;
+            paint.setColor(Color.rgb(gray, gray, gray));
+            canvas.drawRect(0, getHeight() * 0.94f, getWidth() * 0.035f, getHeight(), paint);
         }
     }
 }

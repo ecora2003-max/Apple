@@ -155,7 +155,8 @@ public final class LibraryListOwner {
             adapter = new RegisteredComponentAdapter(window.session().focus(), new PositionController());
             axis = new Axis(recycler);
             gap = recycler.getResources().getDimensionPixelSize(GAP);
-            container = new IndexedContainer(new PinnedRecyclerLayout(recycler, this::scrollOffset, this));
+            container = new IndexedContainer(new RecoverableLayout(
+                    new PinnedRecyclerLayout(recycler, this::scrollOffset, this)));
             adapter.registerContainer(LibraryListLayout.LIST, container);
             presentation.context(true, true, !ValueAnimator.areAnimatorsEnabled());
         }
@@ -228,6 +229,10 @@ public final class LibraryListOwner {
                 return;
             }
             try {
+                if (!Boolean.TRUE.equals(get(fragment, "isResumed")) || Boolean.TRUE.equals(get(fragment, "isHidden"))) {
+                    removeHandle();
+                    return;
+                }
                 Object newSource = value(original, "d");
                 Object newLayout = api.layoutManager.invoke(recycler);
                 int newColumns = api.columns(newLayout);
@@ -246,13 +251,14 @@ public final class LibraryListOwner {
                 }
                 if (handle == null) publish();
                 else for (Row row : new ArrayList<>(rows.values())) row.reconcile();
+                recoverNativeFocus();
                 regionsReconcile();
-                if (handle != null && !entered && mounted()) {
-                    if (nativeSearchOwnsFocus()) entered = true;
+                if (handle != null && !entered) {
+                    if (adapter.nativeFocusedKey() != null || nativeSearchOwnsFocus()) entered = true;
                     else entered = regions.requestEntry(handle);
                 }
             } catch (ReflectiveOperationException | RuntimeException failure) {
-                removeHandle();
+                disable();
                 Log.w(TAG, "Native Library list layout unavailable", failure);
             }
         }
@@ -318,9 +324,55 @@ public final class LibraryListOwner {
             }
         }
 
-        boolean mounted() {
-            for (Row row : rows.values()) if (row.control != null && row.control.usable()) return true;
-            return false;
+        private void recoverNativeFocus() throws ReflectiveOperationException {
+            View nativeFocus = recycler.findFocus();
+            if (nativeFocus != null && nativeFocus.getParent() == recycler) {
+                Object holder = api.holderForRoot.invoke(recycler, nativeFocus);
+                if (holder != null) recover(holder, (Integer) api.position.invoke(holder));
+            }
+        }
+
+        private Row recover(Object holder, int index) throws ReflectiveOperationException {
+            if (holder == null || index < 0 || (Integer) api.position.invoke(holder) != index) return null;
+            View root = (View) value(holder, "a");
+            if (root == null || root.getParent() != recycler || !root.isAttachedToWindow()) return null;
+            if (!rows.containsKey(holder)) bound(holder, index);
+            Row row = rows.get(holder);
+            if (row != null) row.reconcile();
+            return row;
+        }
+
+        private final class RecoverableLayout implements IndexedContainer.NativeLayout {
+            final PinnedRecyclerLayout nativeLayout;
+
+            RecoverableLayout(PinnedRecyclerLayout nativeLayout) { this.nativeLayout = nativeLayout; }
+
+            @Override public void realizeIndex(int index, FocusController.Request request) {
+                try {
+                    Object holder = api.holderAtIndex.invoke(recycler, index);
+                    if (holder != null) {
+                        Row row = recover(holder, index);
+                        if (row != null && row.control != null && request.target.key.equals(row.key)) return;
+                        // This item is already mounted, but it has no current actionable control.
+                        throw new IndexedContainer.NativeUnavailable();
+                    }
+                } catch (ReflectiveOperationException error) {
+                    Log.w(TAG, "Native Library holder index unavailable", error);
+                    throw new IndexedContainer.NativeUnavailable();
+                }
+                nativeLayout.realizeIndex(index, request);
+            }
+
+            @Override public PositionController.Motion scheduleRealizationTimeout(Runnable timeout) {
+                return nativeLayout.scheduleRealizationTimeout(timeout);
+            }
+
+            @Override public void plan(Control control, FocusController.Request request, Consumer<Plan> ready) {
+                nativeLayout.plan(control, request, ready);
+            }
+
+            @Override public void cancel(FocusController.Request request) { nativeLayout.cancel(request); }
+            @Override public int offset() { return nativeLayout.offset(); }
         }
 
         boolean nativeSearchOwnsFocus() throws ReflectiveOperationException {
@@ -452,8 +504,10 @@ public final class LibraryListOwner {
         }
 
         boolean activate() {
-            if (owner.rows.get(holder) != this || !actionable(item) || !item.isFocused()) return false;
+            if (owner.dirty || owner.rows.get(holder) != this || !actionable(item) || !item.isFocused()) return false;
             try {
+                if (value(owner.original, "d") != owner.source
+                        || owner.api.currentData(owner.source) != owner.data) return false;
                 int index = (Integer) owner.api.position.invoke(holder);
                 LibraryListLayout.Item current = owner.model == null ? null : owner.model.byIndex.get(index);
                 return current != null && current.key.equals(key)
@@ -534,6 +588,7 @@ public final class LibraryListOwner {
     private static final class Api {
         final Class<?> itemType, gridType, linearType;
         final Method count, item, bulkIds, persistentId, layoutManager, spanSize, position, offset;
+        final Method holderAtIndex, holderForRoot;
 
         Api(ClassLoader loader) throws ReflectiveOperationException {
             Class<?> data = Class.forName("Z6.f", false, loader);
@@ -552,6 +607,8 @@ public final class LibraryListOwner {
             spanSize = lookup.getMethod("f", int.class);
             position = holder.getMethod("c");
             offset = recycler.getMethod("computeVerticalScrollOffset");
+            holderAtIndex = recycler.getMethod("J", int.class);
+            holderForRoot = recycler.getMethod("N", View.class);
         }
 
         int columns(Object layout) throws ReflectiveOperationException {

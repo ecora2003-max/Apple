@@ -25,7 +25,7 @@ public final class WindowRouteCoordinator {
     private static final String CONTENT_ZONE = "__window_content__";
 
     public static final class Exits {
-        final Set<Key> shortUp, shortDown;
+        final Set<Key> shortUp, shortDown, nativeOkKeys;
         final Set<String> heldUp, heldDown;
         final Key activeTabDown;
         public Exits(Collection<Key> shortUp, Collection<String> heldUpGroups,
@@ -34,11 +34,19 @@ public final class WindowRouteCoordinator {
         }
         public Exits(Collection<Key> shortUp, Collection<String> heldUpGroups,
                 Collection<Key> shortDown, Collection<String> heldDownGroups, Key activeTabDown) {
+            this(shortUp, heldUpGroups, shortDown, heldDownGroups, activeTabDown, Collections.emptySet());
+        }
+        /** Native combined-click actions keep the original short/long OK sequence.
+         * Only explicitly identified, confirmed action keys may delegate it. */
+        public Exits(Collection<Key> shortUp, Collection<String> heldUpGroups,
+                Collection<Key> shortDown, Collection<String> heldDownGroups, Key activeTabDown,
+                Collection<Key> nativeOkKeys) {
             this.shortUp = immutable(shortUp);
             this.shortDown = immutable(shortDown);
             this.heldUp = immutable(heldUpGroups);
             this.heldDown = immutable(heldDownGroups);
             this.activeTabDown = activeTabDown;
+            this.nativeOkKeys = immutable(nativeOkKeys);
         }
         public static Exits none() {
             return new Exits(Collections.emptySet(), Collections.emptySet(),
@@ -49,6 +57,7 @@ public final class WindowRouteCoordinator {
         }
         private void validate(NavigationGraph graph) {
             if (!graph.regionKeys().containsAll(shortUp) || !graph.regionKeys().containsAll(shortDown)
+                    || !graph.regionKeys().containsAll(nativeOkKeys)
                     || !graph.regionGroups().containsAll(heldUp) || !graph.regionGroups().containsAll(heldDown)
                     || activeTabDown != null && graph.available(activeTabDown) == null) {
                 throw new IllegalArgumentException("Cross-zone origin is not in the local model");
@@ -479,6 +488,13 @@ public final class WindowRouteCoordinator {
                 // Until a native region is implemented, only its explicit transition
                 // boundary delegates to the original host. No fallback target search.
                 if (current != null) {
+                    if (key == InputRouter.Key.OK && main != null
+                            && main.exits.nativeOkKeys.contains(current)) {
+                        return !session.focus().hasPendingFocus()
+                                && current.equals(session.focus().confirmedFocus())
+                                && current.equals(adapter.nativeFocusedKey())
+                                ? InputRouter.Policy.DELEGATE : InputRouter.Policy.CONSUME;
+                    }
                     if (key == InputRouter.Key.UP && top == null && main != null
                             && main.exits.shortUp.contains(current)) return InputRouter.Policy.DELEGATE;
                     if (key == InputRouter.Key.DOWN && main == null && top != null

@@ -1,6 +1,13 @@
 # Implementierungsstand
 
-**Stand 29.11.2026 – kombinierte dritte Integrationswelle: statisch geprüft, Laufzeitabnahme der echten App offen.** Die TV-/ARMv7-Laufzeitsonde auf GitHub ist erfolgreich. Die neu integrierten Teilowner sind nicht mit vollständiger Routenabdeckung oder Freigabe gleichzusetzen.
+**Stand 29.11.2026 – kombinierte vierte Integrationswelle: statisch geprüft, Laufzeitabnahme der echten App offen.** Die TV-/ARMv7-Laufzeitsonde auf GitHub ist erfolgreich. Die neu integrierten Teilowner sind nicht mit vollständiger Routenabdeckung oder Freigabe gleichzusetzen.
+
+## Vierte Integrationswelle (P4/NAV-Core/P7)
+
+- Native Radio-Erfolgsansicht (tatsächliche CTA-Spalte) und eine echte Neu-Pager-Variante (eine Karte pro Seite); weitere Feed-Varianten und ihre gemeinsamen vertikalen Kanten offen. Bekannter Integrationsbefund: Isolierte Teilowner können Richtungen an ungebundenen Nachbarn konsumieren. Notwendige explizite, nur unbelegte Grenzen betreffende Korrektur wird separat geprüft; keinesfalls freigeben. [NAV-032](../DECISIONS.md).
+- Wiederherstellung bereits gebundener Mediathek-Unterseiten-Holder per Originalindex bzw. direkt fokussiertem Holder; Native-CombinedClickable-OK nur auf bestätigtem Fokus. [NAV-033/034](../DECISIONS.md).
+- **27 JVM-Suiten (12 Cross-Region-Szenarien), SDK/D8, kombinierte DEX-Stufen, 83 exakte Bridge-Deskriptoren, finale Atmos-Methode, alle 25 ARMv7-Bibliotheken und ZIP/Alignment bestanden.** Privates unsigniertes Fixture SHA-256 `b3cd79e8203b4dd5c44f3573c9d2ec2d6826827e3055d0b122cba99006ee4c8f`. Keine Laufzeitabnahme, kein Release.
+- Synthetischer Recording-Lauf 46316953762 erreichte Fokusguard und Videozeitbasis, aber Zeitfenster unvollständig. Folgelauf 46317480179: 16 aufgezeichnete Frames, 2515,9 ms fehlende Nachlaufabdeckung; 115 HWUI-Zeilen, 61 mit Deadline-Verfehlung. Kein visueller Pass. Reduzierte synthetische Capture-Last/Encoderdrain (private Auflösung unverändert), ohne Messkriterien zu lockern. Der [Abnahme-Inventar-CI-Lauf 46317340641](https://github.com/ecora2003-max/Apple/actions/runs/46317340641) war erfolgreich.
 
 ## Dritte Integrationswelle (Teile P4, P6, P7)
 

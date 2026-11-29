@@ -11,6 +11,7 @@ import tv.applemusic.navigation.NavigationGraph.Key;
 import tv.applemusic.navigation.NavigationGraph.Layout;
 import tv.applemusic.navigation.NavigationGraph.Node;
 import tv.applemusic.navigation.position.PositionController;
+import tv.applemusic.navigation.input.InputRouter;
 
 /** Model-only integration of real adapter contracts; no Android-runtime claim. */
 public final class WindowRouteCoordinatorTest {
@@ -24,6 +25,7 @@ public final class WindowRouteCoordinatorTest {
     private static final class Control implements RegisteredComponentAdapter.Control {
         final Window window;
         boolean available = true;
+        boolean pending;
         int clicks;
         int requests;
         Control(Window window) { this.window = window; }
@@ -31,6 +33,7 @@ public final class WindowRouteCoordinatorTest {
         @Override public boolean focused() { return window.focused == this; }
         @Override public FocusController.FocusResult requestFocus(FocusController.Request request) {
             requests++;
+            if (pending) return FocusController.FocusResult.PENDING_NATIVE;
             window.focus(this);
             return FocusController.FocusResult.CONFIRMED;
         }
@@ -106,7 +109,8 @@ public final class WindowRouteCoordinatorTest {
         panelNativeHandoffReplacementAndReturn();
         panelAcquisitionNeverResumesOldGraph();
         duplicateRegionCannotCorruptLiveOwner();
-        System.out.println("WindowRouteCoordinatorTest: 11 cross-region model scenarios passed");
+        nativeCombinedClickOnlyAtConfirmedKey();
+        System.out.println("WindowRouteCoordinatorTest: 12 cross-region model scenarios passed");
     }
 
     private static WindowRouteCoordinator.Exits exits(Region main, Key fixedDown) {
@@ -340,6 +344,38 @@ public final class WindowRouteCoordinatorTest {
                 invalidTop.key("one")); } catch (IllegalArgumentException expected) { rejected = true; }
         check(rejected && w.regions.isRegistered(t), "failed registration may not replace the live toolbar");
         move(w, Direction.UP, false, realTop.key("library"));
+    }
+
+    private static void nativeCombinedClickOnlyAtConfirmedKey() {
+        Window w = new Window();
+        Region main = new Region(w, "artist", "songs", "simple", "long-click");
+        WindowRouteCoordinator.Exits boundaries = new WindowRouteCoordinator.Exits(
+                Collections.emptySet(), Collections.emptySet(), Collections.emptySet(),
+                Collections.emptySet(), null, Collections.singleton(main.key("long-click")));
+        WindowRouteCoordinator.Handle h = w.regions.registerContent(
+                main.graph(Layout.VERTICAL, "simple"), main.adapter, main.key("simple"), boundaries);
+        main.nativeFocus("simple", h);
+        InputRouter input = w.session.router();
+        check(input.handle(InputRouter.Key.OK, InputRouter.Phase.DOWN, 0), "normal click remains owned");
+        check(input.handle(InputRouter.Key.OK, InputRouter.Phase.UP, 50), "normal release remains owned");
+        check(main.controls.get(main.key("simple")).clicks == 1, "normal action once");
+        main.nativeFocus("long-click", h);
+        check(!input.handle(InputRouter.Key.OK, InputRouter.Phase.DOWN, 100), "native combined click initial down");
+        check(!input.handle(InputRouter.Key.OK, InputRouter.Phase.REPEAT, 800), "native combined click repeat");
+        check(!input.handle(InputRouter.Key.OK, InputRouter.Phase.UP, 850), "native combined click release");
+        check(main.controls.get(main.key("long-click")).clicks == 0, "no duplicate bridge click");
+        w.focus(null);
+        check(input.handle(InputRouter.Key.OK, InputRouter.Phase.DOWN, 900), "stale focus never delegates OK");
+        check(input.handle(InputRouter.Key.OK, InputRouter.Phase.UP, 950), "stale sequence release suppressed");
+        check(main.controls.get(main.key("long-click")).clicks == 0, "stale focus never invokes old target");
+        main.nativeFocus("simple", h);
+        main.controls.get(main.key("long-click")).pending = true;
+        check(w.session.focus().move(Direction.DOWN, false) && w.session.focus().hasPendingFocus(),
+                "native realization still pending");
+        check(input.handle(InputRouter.Key.OK, InputRouter.Phase.DOWN, 1000),
+                "pending destination cannot activate previous native target");
+        check(input.handle(InputRouter.Key.OK, InputRouter.Phase.UP, 1050), "pending release suppressed");
+        check(main.controls.get(main.key("simple")).clicks == 1, "old target never activated");
     }
 
     private static void independentNativeFocusCapturesContentOrigin() {
