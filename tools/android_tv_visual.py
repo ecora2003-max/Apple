@@ -200,14 +200,14 @@ def inject(tv, keys, long_press, delays):
 
 
 @contextmanager
-def screenrecord(tv, name):
+def screenrecord(tv, name, time_limit=40):
     remote = f"/data/local/tmp/tv-visual-{uuid.uuid4().hex}"
     video = tv.out / f"{name}.mp4"
     synthetic = tv.report.get("app_kind") == "synthetic-visual"
     size = "640x360" if synthetic else "1280x720"
     bitrate = 4_000_000 if synthetic else 20_000_000
     start = (f"echo $$ > {remote}.pid; exec screenrecord --verbose --size {size} "
-             f"--bit-rate {bitrate} --time-limit 40 {remote}.mp4")
+             f"--bit-rate {bitrate} --time-limit {time_limit} {remote}.mp4")
     # A unique file name also identifies the recorder when signaling it on a shared ADB server.
     stop = (f"pid=$(cat {remote}.pid 2>/dev/null) && "
             f"grep -aqF {remote}.mp4 /proc/$pid/cmdline && kill -INT $pid")
@@ -222,7 +222,7 @@ def screenrecord(tv, name):
                 time.sleep(0.1)
             # The MP4 header can appear before the encoder delivers its first samples.
             tv.shell("sleep", "1", timeout=5)
-            yield video
+            yield video, lambda: proc.poll() is None
         finally:
             try:
                 if proc.poll() is None:
@@ -258,10 +258,10 @@ def elapsed_timestamps(data, count):
     raise VisualError("Screenrecord did not embed Winscope timestamps; cannot synchronize this recording")
 
 
-def read_video(video, ffprobe, command):
+def read_video(video, ffprobe, command, timeout=30):
     result = command([ffprobe, "-v", "error", "-select_streams", "v:0", "-show_frames", "-show_streams",
                       "-show_entries", "frame=best_effort_timestamp_time:stream=width,height", "-of", "json", str(video)],
-                     timeout=30)
+                     timeout=timeout)
     metadata = json.loads(result.stdout)
     need(len(metadata.get("streams", [])) == 1, "Video stream missing")
     stream = metadata["streams"][0]
@@ -572,7 +572,7 @@ def analyze_video(video, spec, brackets, screen_size, command, ffmpeg="ffmpeg", 
 
 
 def record_video(tv, label, keys, long_press, spec):
-    with screenrecord(tv, label) as video:
+    with screenrecord(tv, label) as (video, _active):
         tv.record("video.started", name=label)
         brackets = inject(tv, keys, long_press, spec.get("inter_key_ms", []))
         # Let the emulator clock, rather than a potentially differently scheduled host, advance
@@ -582,3 +582,31 @@ def record_video(tv, label, keys, long_press, spec):
         tv.shell("sleep", f"{tail_s:.3f}", timeout=tail_s + 5)
     tv.record("video.saved", name=label)
     return video, brackets
+
+
+def inspect_case_video(video, start_ns, end_ns, inputs, command):
+    times, pts, size, drift = read_video(video, "ffprobe", command, timeout=120)
+    video.with_suffix(".frames.jsonl").write_text("".join(
+        json.dumps({"frame": index, "elapsed_realtime_ns": stamp, "video_pts_ns": pts[index]}) + "\n"
+        for index, stamp in enumerate(times)
+    ), encoding="utf-8")
+    complete = times[0] <= start_ns < end_ns <= times[-1] and all(
+        start_ns <= lo <= hi <= end_ns for event in inputs for lo, hi in event["device_brackets_ns"]
+    )
+    return {"status": "recorded" if complete else "inconclusive", "scope": "continuous-context",
+            "file": video.name, "case_start_elapsed_ns": start_ns, "case_end_elapsed_ns": end_ns,
+            "inputs": inputs, "resolution": size, "frame_count": len(times),
+            "frame_endpoints_ns": [times[0], times[-1]], "max_pts_alignment_error_ms": round(drift / NS_PER_MS, 3),
+            "max_frame_gap_ms": round(max(second - first for first, second in zip(times, times[1:])) / NS_PER_MS, 2)}
+
+
+def record_full_case(tv, label, run_steps):
+    inputs = []
+    with screenrecord(tv, label, time_limit=180) as (video, active):
+        start_ns = clock_ns(tv.shell("cat", "/proc/uptime"))
+        tv.record("case-video.start", name=label, elapsed_realtime_ns=start_ns)
+        result = run_steps(inputs, active)
+        end_ns = clock_ns(tv.shell("cat", "/proc/uptime")) + 10 * NS_PER_MS
+        tv.record("case-video.end", name=label, elapsed_realtime_ns=end_ns)
+        tv.shell("sleep", "1.250", timeout=6)
+    return result, video, start_ns, end_ns, inputs

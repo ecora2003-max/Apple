@@ -9,7 +9,7 @@ import unittest
 from unittest.mock import patch
 import xml.etree.ElementTree as ET
 
-from test_android_tv import CheckError, PACKAGE, Tv, crash_signals, leanback_component, load_scenarios, matches
+from test_android_tv import CheckError, PACKAGE, Tv, crash_signals, leanback_component, load_scenarios, matches, visual
 
 SCREEN = ET.fromstring("""
 <hierarchy>
@@ -74,6 +74,35 @@ class HarnessTest(unittest.TestCase):
         self.assertEqual(leanback_component(badging, "com.example.tv"), "com.example.tv/com.example.tv.Television")
         with self.assertRaisesRegex(CheckError, "Leanback launchable"):
             leanback_component("launchable-activity: name='com.example.tv.Phone'", "com.example.tv")
+
+    def test_full_case_records_guarded_steps_without_isolated_recordings(self):
+        with tempfile.TemporaryDirectory() as directory:
+            tv = Tv(SimpleNamespace(full_case_video=True), Path(directory), {})
+            steps = [{"keys": [key], "before": [GUARD], "expect": [GUARD], "visual": {"watch_ms": 300}}
+                     for key in ("RIGHT", "LEFT")]
+            case = {"id": "N04", "preconditions": [GUARD], "steps": steps}
+
+            def record(_tv, label, run_steps):
+                inputs = []
+                outcome = run_steps(inputs, lambda: True)
+                return outcome, Path(label + ".mp4"), 0, 500, inputs
+
+            def inspect(_video, _start, _end, inputs, _command):
+                self.assertEqual([item["keys"] for item in inputs], [["RIGHT"], ["LEFT"]])
+                return {"status": "recorded"}
+
+            with (patch.object(tv, "wait_ui", return_value=(True, (SCREEN, b"xml"))),
+                  patch.object(tv, "capture", return_value=(1920, 1080)),
+                  patch.object(visual, "record_full_case", side_effect=record) as capture,
+                  patch.object(visual, "record_video") as isolated,
+                  patch.object(visual, "inject", return_value=[[100, 200]]),
+                  patch.object(visual, "inspect_case_video", side_effect=inspect)):
+                outcome = tv.run_case(case)
+            self.assertEqual(outcome["status"], "passed")
+            self.assertEqual(outcome["visual"], [])
+            self.assertEqual(outcome["full_case_video"]["status"], "recorded")
+            capture.assert_called_once()
+            isolated.assert_not_called()
 
     def test_probe_requires_instrumentation_native_result(self):
         with tempfile.TemporaryDirectory() as directory:

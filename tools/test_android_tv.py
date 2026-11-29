@@ -374,12 +374,30 @@ class Tv:
     def run_case(self, case, expected_violations=None):
         case_id = case["id"]
         self.record("case.start", case=case_id)
-        visual_results = []
         ok, initial = self.wait_ui(case["preconditions"], 8)
         if not ok:
             self.capture(f"{case_id}-precondition", initial)
             return {"id": case_id, "status": "skipped", "reason": "starting UI was not verified"}
-        self.capture(f"{case_id}-start", initial, screenshot=False)
+        full_video = getattr(self.args, "full_case_video", False)
+        self.capture(f"{case_id}-start", initial, screenshot=full_video)
+        if not full_video:
+            return self.run_case_steps(case, expected_violations)
+        outcome, video, start_ns, end_ns, events = visual.record_full_case(
+            self, f"{case_id}-full", lambda inputs, active: self.run_case_steps(case, full_capture=(inputs, active)))
+        try:
+            recording = visual.inspect_case_video(video, start_ns, end_ns, events, command)
+        except (CheckError, OSError, ValueError) as exc:
+            recording = {"status": "inconclusive", "scope": "continuous-context", "file": video.name,
+                         "case_start_elapsed_ns": start_ns, "case_end_elapsed_ns": end_ns, "inputs": events,
+                         "error": str(exc)}
+        outcome["full_case_video"] = recording
+        if outcome["status"] == "passed" and recording["status"] != "recorded":
+            outcome.update(status="failed", reason="continuous video did not cover the guarded case")
+        return outcome
+
+    def run_case_steps(self, case, expected_violations=None, full_capture=None):
+        case_id = case["id"]
+        visual_results = []
         for index, step in enumerate(case["steps"], 1):
             label = f"{case_id}-{index:03d}"
             timeout = step.get("timeout_s", 8)
@@ -389,25 +407,33 @@ class Tv:
                 self.capture(f"{label}-before-failed", before)
                 return {"id": case_id, "status": "failed", "step": index, "reason": "step guard failed"}
             spec = step.get("visual")
-            before_size = self.capture(f"{label}-before", before, screenshot=bool(spec))
+            isolated = spec is not None and full_capture is None
+            before_size = self.capture(f"{label}-before", before, screenshot=isolated)
             if step.get("keys"):
                 keys = [KEYS[key] for key in step["keys"]]
                 long_press = ["--longpress"] if step.get("long_press") else []
+                if full_capture is not None and not full_capture[1]():
+                    return {"id": case_id, "status": "failed", "step": index, "reason": "continuous recorder stopped"}
                 # Capture correlation includes wall duration of the input call, not hardware latency.
                 self.record("input.send", case=case_id, step=index, keys=step["keys"],
                             long_press=bool(long_press))
-                if spec:
+                if isolated:
                     require(before_size and all(before_size), "Before screenshot missing for recorded step")
                     reset = self.adb("shell", "dumpsys", "gfxinfo", self.installed_app, "reset", check=False)
                     video, brackets = visual.record_video(self, label, keys, bool(long_press), spec)
                     gfx = self.adb("shell", "dumpsys", "gfxinfo", self.installed_app, "framestats", check=False)
                     (self.out / f"{label}-gfxinfo.txt").write_bytes(gfx.stdout)
+                elif full_capture is not None:
+                    pauses = spec.get("inter_key_ms", []) if spec is not None else [0] * (len(keys) - 1)
+                    brackets = visual.inject(self, keys, bool(long_press), pauses)
+                    full_capture[0].append({"step": index, "keys": step["keys"], "device_brackets_ns": brackets})
                 else:
                     self.shell("input", "keyevent", *long_press, *keys, timeout=20)
                 self.record("input.return", case=case_id, step=index)
             ok, after = self.wait_ui(step["expect"], timeout, before[0])
-            after_size = self.capture(f"{label}-after", after, screenshot=bool(spec) or step.get("capture", False) or not ok)
-            if spec:
+            after_size = self.capture(f"{label}-after", after,
+                                      screenshot=isolated or full_capture is not None or step.get("capture", False) or not ok)
+            if isolated:
                 try:
                     require(after_size == before_size, "After screenshot missing or display changed during recording")
                     result = visual.analyze_video(video, spec, brackets, before_size, command)
@@ -425,7 +451,7 @@ class Tv:
             if not ok:
                 return {"id": case_id, "status": "failed", "step": index, "reason": "expected UI absent",
                         "visual": visual_results}
-            if spec and result["status"] not in ("passed", "detected"):
+            if isolated and result["status"] not in ("passed", "detected"):
                 return {"id": case_id, "status": "failed", "step": index, "reason": "visual evidence failed",
                         "visual": visual_results}
         return {"id": case_id, "status": "passed", "steps": len(case["steps"]), "visual": visual_results}
@@ -517,6 +543,8 @@ def main():
     parser.add_argument("--apk", type=Path, help="Authorized signed private Apple Music fixture")
     parser.add_argument("--synthetic-visual-apk", type=Path, help="Signed repository-owned visual fixture for public CI")
     parser.add_argument("--scenario", type=Path, help="Private declarative scenario JSON")
+    parser.add_argument("--full-case-video", action="store_true",
+                        help="Record each complete private multi-step case in a separate contextual pass")
     parser.add_argument("--avd", help="Launch and wipe a dedicated, disposable test AVD")
     parser.add_argument("--serial", default="emulator-5554", help="ADB emulator serial")
     parser.add_argument("--out", type=Path, help="New private evidence directory outside the repository")
@@ -535,6 +563,8 @@ def main():
         require(args.out and args.probe_apk, "--out and --probe-apk are required")
         require(args.scenario is None or args.apk is not None, "--scenario requires --apk")
         require(not (args.apk and args.synthetic_visual_apk), "Select one app fixture per runtime test")
+        require(not args.full_case_video or (args.apk is not None and args.scenario is not None),
+                "--full-case-video requires --apk and --scenario")
         require(1 <= args.boot_timeout <= 900, "--boot-timeout must be 1–900 seconds")
         require(re.fullmatch(r"emulator-[0-9]{4}", args.serial) and
                 int(args.serial[9:]) in range(5554, 5684, 2), "Use an even emulator port from 5554 to 5682")
@@ -543,7 +573,7 @@ def main():
         require(repo != out and repo not in out.parents, "Evidence directory must be outside the repository")
         scenario = SYNTHETIC_SCENARIO if args.synthetic_visual_apk else args.scenario
         cases = load_scenarios(scenario) if scenario else []
-        recording = any("visual" in step for case in cases for step in case["steps"])
+        recording = args.full_case_video or any("visual" in step for case in cases for step in case["steps"])
         out.mkdir(mode=0o700)
     except (CheckError, OSError, ValueError) as exc:
         print(f"TV harness configuration error: {exc}", file=sys.stderr)
@@ -553,6 +583,7 @@ def main():
         "started_utc": datetime.now(timezone.utc).isoformat(), "serial": args.serial,
         "status": "failed", "armv7_jni": "not-run", "app_launch": "not-run", "cases": [],
         "app_kind": "synthetic-visual" if args.synthetic_visual_apk else "private-apple-music" if args.apk else "none",
+        "evidence_mode": "full-case-video" if args.full_case_video else "isolated-steps" if recording else "functional",
         "requested_cases": [case["id"] for case in cases],
     }
     tv = Tv(args, out, report)

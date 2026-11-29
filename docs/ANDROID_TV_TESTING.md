@@ -88,6 +88,18 @@ Der Harness gleicht die MP4-Zeitstempel mit den Gerätezeitstempeln aus den Wins
 
 Private Szenarien zunächst mit der tatsächlich erreichbaren UI kalibrieren. Für N14 z. B. Header stationär messen, Genres oberhalb der Clip-Grenze ausschließen und Gap/Endposition prüfen. Für N16 das alte Suchfeld im Startbereich bei Editorwechsel ausschließen und die Position des neuen Felds sowie die sichtbare IME-Reihenfolge prüfen. Für N19 explizit die dritte Zeile als Endposition und den natürlichen Anschlag der letzten Zeile prüfen. Für N24/N26 Positionsspur, Header und Playerleiste, die Fokus-vor-Scroll-Reihenfolge und den gemeinsamen Gap zwischen Shelf-Überschrift und Karte messen. Alle visuellen Messungen beobachten den Lauf; die App bestimmt Fokus und Ziel.
 
+### Vollständige Bedienfolge am Stück aufnehmen
+
+Für eine private Kontextaufnahme `--full-case-video` setzen. Pro Fall läuft nach bestätigtem Startzustand genau ein Recorder über alle Schritt-Guards, Eingaben und Endkontrollpunkte. Das Video enthält die gesamte Bedienfolge bis zum bestätigten Endzustand. `result.json`, `timeline.jsonl` und das zugehörige `*-full.frames.jsonl` enthalten Beginn, Ende, Gerätezeitintervalle pro Taste und Frame-Zeiten. Der Harness prüft, dass die Bildzeitachse alle Eingaben und beide Grenzen umfasst. Der Recorder stoppt spätestens nach der Android-Grenze von 180 s. Ein früherer Stopp oder eine abgeschnittene Bildzeitachse führen zu einem Fehler.
+
+```bash
+python3 -B tools/test_android_tv.py --avd apple-tv-probe \
+  --probe-apk "$tv_test_dir/arm-probe.apk" --apk "$AUTHORIZED_SIGNED_FIXTURE" \
+  --scenario "$PRIVATE_SCENARIO" --full-case-video --out "$tv_test_dir/results-full"
+```
+
+Dieser separate Lauf prüft dieselben Hierarchie- und Fokusbedingungen. Er zeichnet keine parallelen Kurzclips auf und berichtet die Aufnahme als `continuous-context`. Zeitlich isolierte `visual`-Assertions laufen im normalen Aufruf ohne `--full-case-video`; bei einem zusätzlichen Lauf den definierten Startzustand wiederherstellen. Lücken im Kontextvideo sind messbar. Die zeitliche Abnahmedichte wird in den isolierten Schritten geprüft. Der vollständige Modus wurde mit Testvideos und nachgebildeten Guards auf dem Host geprüft; Apple-Music-Laufzeit bleibt offen.
+
 ## Grenzen und bisherige Nachweise
 
 - Im Apple-Music-Repository ist bis `443289f` nur der dokumentierte Offline-Befund auffindbar. Das API-34-TV-Image meldete ARMv7 über `libndk_translation`; zwei Starts ohne KVM erreichten Systemprozesse. ADB blieb offline, daher folgte keine APK-Installation. Die bisherigen Apple-Music-Phasen belegen Modelle und statische Builds.

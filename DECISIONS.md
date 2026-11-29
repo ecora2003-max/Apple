@@ -131,6 +131,8 @@ Die Anhänge erfassen die Änderungen nach `4a8b3f8`. Ihr Prüfstand bezieht sic
 | NAV-042 | Original-Artist-Header und tatsächliche Top-Songs-Modellzeilen/Spalten mit gebundenen nativen Klickaktionen. | [P5 Artist](docs/decision-notes/p5-compose-artist.md); JVM/SDK/DEX, weitere Compose-Detailvarianten und Laufzeit offen. |
 | NAV-043 | Sleep-Timer im echten modalen Scope mit Originalmodell und Bestätigungsaktion; keine fingierten Timerzustände. | [P6 Player](docs/decision-notes/p6-player.md); JVM/SDK/DEX, echte Laufzeit offen. |
 
+| NAV-044 | Vollständiger privater Bedienablauf per separatem durchgehendem Screenrecord (180-s-Grenze), Guard- und Input-Zeitbezug; isolierte visuelle Assertions bleiben eigenständig. | [Android-TV-Harness](docs/ANDROID_TV_TESTING.md#vollständige-bedienfolge-am-stück-aufnehmen); Hosttests, echter privater Videolauf offen. |
+
 ## Pflege
 
 Die [Arbeitsanweisung](AGENTS.md#5-entscheidungsregister-und-parallele-änderungen) regelt die Integration. Ein neuer Eintrag erhält eine fortlaufende `NAV-xxx`-ID und einen Indexeintrag. Status, Bezugsstand, Codepfade und Methoden, Begründung und verworfene Optionen, Abhängigkeiten, Sonderfälle sowie konkrete Nachweise sind Pflicht. Bei Ablösung bleiben beide IDs auffindbar und verweisen aufeinander. Für Änderungen am selben Beschluss werden der bestehende Eintrag und sein Bezugsstand aktualisiert, solange die Entscheidung weitergilt.

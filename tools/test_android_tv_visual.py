@@ -88,6 +88,20 @@ class VisualHarnessTest(unittest.TestCase):
             with self.assertRaisesRegex(visual.VisualError, "PTS disagree"):
                 visual.analyze_video(path, self.spec, self.brackets, (1920, 1080), command)
 
+    def test_continuous_case_reports_one_video_and_all_key_brackets(self):
+        with tempfile.TemporaryDirectory() as temp:
+            path = Path(temp) / "full.mp4"
+            self.make_video(path)
+            inputs = [{"step": 1, "keys": ["RIGHT"], "device_brackets_ns": self.brackets},
+                      {"step": 2, "keys": ["LEFT"], "device_brackets_ns": [[self.epoch + 700_000_000, self.epoch + 750_000_000]]}]
+            result = visual.inspect_case_video(path, self.epoch + 50_000_000, self.epoch + 1_200_000_000, inputs, command)
+            self.assertEqual(result["status"], "recorded")
+            self.assertEqual(result["scope"], "continuous-context")
+            self.assertEqual(result["inputs"], inputs)
+            self.assertEqual(len(path.with_suffix(".frames.jsonl").read_text().splitlines()), 40)
+            too_short = visual.inspect_case_video(path, self.epoch + 50_000_000, self.epoch + 1_500_000_000, inputs, command)
+            self.assertEqual(too_short["status"], "inconclusive")
+
     def test_return_motion_rejects_late_stale_redirect(self):
         spec = load_scenarios(SYNTHETIC_SCENARIO)[2]["steps"][0]["visual"]
         check = next(check for check in spec["checks"] if check["kind"] == "motion")
