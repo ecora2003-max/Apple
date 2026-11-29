@@ -1,6 +1,13 @@
 # Implementierungsstand
 
-**Stand 29.11.2026 – kombinierte siebte Integrationswelle: statisch geprüft, Laufzeitabnahme der echten App offen.** Die TV-/ARMv7-Laufzeitsonde auf GitHub ist erfolgreich. Die neu integrierten Teilowner sind nicht mit vollständiger Routenabdeckung oder Freigabe gleichzusetzen.
+**Stand 29.11.2026 – kombinierte achte Integrationswelle: statisch geprüft, Laufzeitabnahme der echten App offen.** Die TV-/ARMv7-Laufzeitsonde auf GitHub ist erfolgreich. Die neu integrierten Teilowner sind nicht mit vollständiger Routenabdeckung oder Freigabe gleichzusetzen.
+
+## Achte Integrationswelle (P4, P6, P7, P8)
+
+- [NAV-052–056](../DECISIONS.md): Radio-Breitraster und tatsächliche CTA-Nachbarschaften, fünf Original-Video-Controls/Reveal, nativer Downloadstatus-Dialog (Pause/Resume, Cancel-All), Crossfade-Dauer im abgegrenzten Modus. Chart/Room- und Kontoformular-Audits trennen Originalaktionen von offenen Varianten.
+- **42 JVM-Suiten, 13 Cross-Region-Szenarien, 20 Toolbar-Assertions, SDK/D8, 146 exakte Bridge-Deskriptoren, DEX-Stufenvergleiche, unveränderte Atmos-Methode/25 ARMv7-Libs und ZIP/16-KiB-Alignment bestanden.** Privates unsigniertes Fixture SHA-256 `4791f8bbc6d9e9a391c02002cfbba02a5dd0dad1a987bd0eec2ae7aac631b640`.
+- Private Videoabnahme blockiert: kein ADB-Gerät und kein lokales KVM. [Private CI-Vorlage](../tools/private-tv-ci/README.md) ist vorbereitet und noch nicht privat ausgeführt. Nur synthetische Videoaufnahmen und ARMv7-Laufzeit auf öffentlichem Runner nachgewiesen (siehe Welle 7).
+- Weitere Teilowner für Compose-Album/Paging, native Kontolisten, tatsächliche Speicherverwaltung, Videofortschritt und Sonderseiten in Arbeit. Freigabe und aktuelle TV.8-Veröffentlichung ausdrücklich offen.
 
 ## Siebte Integrationswelle (P4, P7, P8)
 

@@ -22,6 +22,7 @@ import java.util.EnumSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.WeakHashMap;
 import java.util.function.Consumer;
 
@@ -34,6 +35,7 @@ import tv.applemusic.navigation.WindowRouteCoordinator;
 import tv.applemusic.navigation.host.AndroidWindowNavigation;
 import tv.applemusic.navigation.host.NativeComposeControl;
 import tv.applemusic.navigation.host.PinnedComposeRequester;
+import tv.applemusic.navigation.mode.NativeEditMode;
 import tv.applemusic.navigation.position.IndexedContainer;
 import tv.applemusic.navigation.position.PositionController;
 import tv.applemusic.navigation.position.PositionPlanner;
@@ -58,6 +60,7 @@ public final class SettingsListOwner implements InvocationHandler {
     private final LazyState lazy;
     private final Object observer;
     private final Map<Object, Key> keys = new IdentityHashMap<>();
+    private final Map<Key, Object> nativeRows = new LinkedHashMap<>();
     private final Map<Key, Entry> live = new LinkedHashMap<>();
     private Map<Key, Integer> indices = Collections.emptyMap();
     private Map<Key, Integer> published = Collections.emptyMap();
@@ -132,7 +135,8 @@ public final class SettingsListOwner implements InvocationHandler {
 
     /** Install native focus/placement modifiers ahead of the original row control. */
     public static Object decorate(Object modifier, Object model, Object composer) {
-        if (api == null || model == null || Looper.myLooper() != Looper.getMainLooper()) return modifier;
+        if (api == null || model == null || Looper.myLooper() != Looper.getMainLooper()
+                || (MODEL + "$b$h").equals(model.getClass().getName())) return modifier;
         try {
             Object view = api.consume.invoke(composer, api.localView);
             for (SettingsListOwner owner : OWNERS.values()) {
@@ -144,6 +148,27 @@ public final class SettingsListOwner implements InvocationHandler {
         }
         return modifier;
     }
+
+    /** Install the real slider focus modifier at the component that owns the native input. */
+    public static Object decorateSlider(Object modifier, Object nativeCallback, Object composer) {
+        if (api == null || nativeCallback == null || Looper.myLooper() != Looper.getMainLooper()
+                || !CrossfadeDurationBinding.CALLBACK.equals(nativeCallback.getClass().getName())) return modifier;
+        try {
+            Object view = api.consume.invoke(composer, api.localView);
+            for (SettingsListOwner owner : OWNERS.values()) {
+                Key key = owner.sliderKey();
+                Object model = owner.nativeRows.get(key);
+                if (model != null && owner.view == view && nativeCallback.equals(field(model, "k"))) {
+                    return owner.decorateRow(modifier, model, composer, key);
+                }
+            }
+        } catch (ReflectiveOperationException | RuntimeException error) {
+            Log.w(TAG, "Native Crossfade slider unavailable", error);
+        }
+        return modifier;
+    }
+
+    private Key sliderKey() { return new Key(route, CrossfadeDurationBinding.ID); }
 
     private Object decorateRow(Object modifier, Object model, Object composer, Key key)
             throws ReflectiveOperationException {
@@ -164,7 +189,9 @@ public final class SettingsListOwner implements InvocationHandler {
             Object observed = api.focusModifier.invoke(null, requested, entry.focusCallback);
             Object placed = api.placementModifier.invoke(null, observed, entry.placedCallback);
             if (Boolean.TRUE.equals(api.getState.invoke(entry.tint)) && !view.isInTouchMode()) {
-                return api.background.invoke(null, placed, 0x90a7a7aa00000000L, api.rounded);
+                boolean editing = Boolean.TRUE.equals(api.getState.invoke(entry.editingTint));
+                long color = editing ? 0xb890baf500000000L : 0x90a7a7aa00000000L;
+                return api.background.invoke(null, placed, color, api.rounded);
             }
             return placed;
         } finally { api.end.invoke(composer); }
@@ -188,10 +215,13 @@ public final class SettingsListOwner implements InvocationHandler {
         Map<Key, Integer> observed = new LinkedHashMap<>();
         Map<Key, Integer> gaps = new LinkedHashMap<>();
         keys.clear();
+        nativeRows.clear();
         for (SettingsListOrder.Row row : SettingsListOrder.actions(field(builder, "a") != null,
                 field(builder, "b") != null, groups)) {
             Key key = new Key(route, row.identity);
-            keys.put(actions.get(row.identity), key);
+            Object action = actions.get(row.identity);
+            keys.put(action, key);
+            nativeRows.put(key, action);
             observed.put(key, row.index);
             gaps.put(key, row.precedingBarriers);
         }
@@ -220,7 +250,11 @@ public final class SettingsListOwner implements InvocationHandler {
                 callback = field(row, "f");
                 break;
             case 'd': return bool(row, "e") ? SettingsListOrder.UNBOUND_ACTION : null;
-            case 'h': return bool(row, "d") ? SettingsListOrder.UNBOUND_ACTION : null;
+            case 'h':
+                if (!bool(row, "d")) return null;
+                Object slider = field(row, "k");
+                return slider != null && CrossfadeDurationBinding.CALLBACK.equals(slider.getClass().getName())
+                        ? CrossfadeDurationBinding.ID : SettingsListOrder.UNBOUND_ACTION;
             case 'f':
             case 'j': return null;
             default: return SettingsListOrder.UNBOUND_ACTION;
@@ -270,12 +304,18 @@ public final class SettingsListOwner implements InvocationHandler {
                 continue;
             }
             entry.bind();
+            entry.reconcileEditing();
             indexed.onItemBound(entry.key, index);
         }
         if (changed) {
             List<NavigationGraph.Node> nodes = new ArrayList<>();
             Map<Key, EnumSet<Direction>> nativeBoundaries = new LinkedHashMap<>();
-            for (Key key : indices.keySet()) nodes.add(new NavigationGraph.Node(key, "PREFERENCE", true));
+            List<Key> nativeOk = new ArrayList<>();
+            for (Key key : indices.keySet()) {
+                boolean slider = key.equals(sliderKey());
+                nodes.add(new NavigationGraph.Node(key, slider ? "RANGE" : "PREFERENCE", true));
+                if (!slider) nativeOk.add(key);
+            }
             Key first = nodes.get(0).key;
             Key last = nodes.get(nodes.size() - 1).key;
             NavigationGraph.Builder graph = new NavigationGraph.Builder(route, route)
@@ -297,7 +337,7 @@ public final class SettingsListOwner implements InvocationHandler {
             WindowRouteCoordinator.Exits exits = new WindowRouteCoordinator.Exits(
                     firstBeforeBarrier ? Collections.singleton(first) : Collections.emptySet(),
                     Collections.emptySet(), Collections.emptySet(), Collections.emptySet(), null,
-                    indices.keySet(), nativeBoundaries);
+                    nativeOk, nativeBoundaries);
             NavigationGraph layout = graph.build();
             if (!regions.updateContent(handle, layout, first, exits))
                 handle = regions.registerContent(layout, adapter, first, exits);
@@ -361,7 +401,9 @@ public final class SettingsListOwner implements InvocationHandler {
     private static final class Entry implements InvocationHandler {
         final SettingsListOwner owner;
         final Key key;
-        final Object observer, requester, focusCallback, placedCallback, tint;
+        final Object observer, requester, focusCallback, placedCallback, tint, editingTint;
+        final NativeEditMode editMode;
+        WindowRouteCoordinator.Handle editPanel;
         NativeComposeControl control;
         Object model, coordinates;
         boolean attached, focused;
@@ -371,6 +413,8 @@ public final class SettingsListOwner implements InvocationHandler {
             this.key = key;
             requester = api.requester.getConstructor().newInstance();
             tint = api.newState.invoke(null, false);
+            editingTint = api.newState.invoke(null, false);
+            editMode = key.equals(owner.sliderKey()) ? new NativeEditMode() : null;
             observer = api.observer(this);
             focusCallback = api.callback((proxy, method, args) -> {
                 focused = args[0] == api.active || args[0] == api.captured;
@@ -401,7 +445,7 @@ public final class SettingsListOwner implements InvocationHandler {
         }
 
         boolean usable() {
-            if (!attached || !key.equals(owner.keys.get(model)) || coordinates == null) return false;
+            if (!attached || !Objects.equals(owner.nativeRows.get(key), model) || coordinates == null) return false;
             try { return Boolean.TRUE.equals(api.coordinatesAttached.invoke(coordinates)); }
             catch (ReflectiveOperationException error) { return false; }
         }
@@ -409,11 +453,46 @@ public final class SettingsListOwner implements InvocationHandler {
         void bind() {
             if (control != null) return;
             control = new NativeComposeControl(owner.adapter, key, owner.route, owner.route, this::usable,
-                    () -> false, new PinnedComposeRequester(requester));
+                    this::activate, new PinnedComposeRequester(requester));
             if (focused) control.onFocusChanged(true);
         }
 
+        private boolean activate() {
+            if (editMode == null || !focused || !usable() || !owner.view.hasWindowFocus()
+                    || !owner.regions.ownsInput(owner.handle) || !owner.regions.canRegisterPanel()) return false;
+            try {
+                CrossfadeDurationBinding binding = new CrossfadeDurationBinding(owner.route, field(model, "k"),
+                        field(model, "f"), () -> focused && usable() && owner.view.hasWindowFocus(), this::editing);
+                if (!editMode.begin(binding, binding.rules())) return false;
+                NavigationGraph graph = new NavigationGraph.Builder(owner.route + "/duration", owner.route + "/duration")
+                        .group(owner.route, NavigationGraph.Layout.EXPLICIT,
+                                Collections.singletonList(new NavigationGraph.Node(key, "RANGE", true)), key)
+                        .entryItem(key).build();
+                editPanel = owner.regions.registerPanel(graph, owner.adapter, key, editMode);
+                return true;
+            } catch (ReflectiveOperationException | RuntimeException error) {
+                editMode.invalidate();
+                Log.w(TAG, "Native Crossfade duration editing unavailable", error);
+                return false;
+            }
+        }
+
+        void reconcileEditing() {
+            if (editMode != null) editMode.modelChanged();
+        }
+
+        private void editing(boolean active) {
+            try { api.setState.invoke(editingTint, active); }
+            catch (ReflectiveOperationException error) { Log.w(TAG, "Crossfade edit indication unavailable", error); }
+            if (!active && editPanel != null) {
+                WindowRouteCoordinator.Handle panel = editPanel;
+                editPanel = null;
+                owner.regions.remove(panel);
+            }
+        }
+
         void close() {
+            if (editMode != null) editMode.invalidate();
             if (control != null) control.close();
             control = null;
         }

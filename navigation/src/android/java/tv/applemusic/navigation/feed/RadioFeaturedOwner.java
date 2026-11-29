@@ -37,8 +37,8 @@ import tv.applemusic.navigation.position.PositionController;
 /** A fully composed editorial menu column in the actual Radio feed. */
 public final class RadioFeaturedOwner {
     private static final String LOG = "TVRadioFeatured";
-    private static final String ROUTE = "radio:featured-actions";
-    private static final String SCOPE = "editorial-menu";
+    static final String ROUTE = "radio:featured-actions";
+    static final String SCOPE = "editorial-menu";
     private static final int REMEMBER_GROUP = 0x6e02ad8c;
     private static final List<Tag> ACTIONS = new ArrayList<>();
     private static final Map<Activity, Owner> OWNERS = new WeakHashMap<>();
@@ -66,7 +66,7 @@ public final class RadioFeaturedOwner {
                 Object current = it.next().action.get();
                 if (current == null || current == action) it.remove();
             }
-            ACTIONS.add(new Tag(action, (String) key, (String) id, index));
+            ACTIONS.add(new Tag(action, renderer, links, (String) key, (String) id, index));
         } catch (ReflectiveOperationException | RuntimeException error) {
             Log.w(LOG, "Native Radio featured model unavailable", error);
         }
@@ -94,14 +94,16 @@ public final class RadioFeaturedOwner {
                 owner = new Owner(window);
                 OWNERS.put(window, owner);
             }
-            return install(owner, tag, view, modifier, nativeClick, composer);
+            RadioFeedActions page = RadioFeedActions.forColumn(tag.renderer.get(), tag.key, tag.index, window, view);
+            return install(owner, page, tag, view, modifier, nativeClick, composer);
         } catch (ReflectiveOperationException | RuntimeException error) {
             Log.w(LOG, "Native Radio featured action unavailable", error);
             return modifier;
         }
     }
 
-    private static Object install(Owner owner, Tag tag, View view, Object modifier, Object click, Object composer)
+    private static Object install(Owner owner, RadioFeedActions page, Tag tag, View view, Object modifier,
+            Object click, Object composer)
             throws ReflectiveOperationException {
         api.start.invoke(composer, REMEMBER_GROUP);
         try {
@@ -111,8 +113,9 @@ public final class RadioFeaturedOwner {
                 InvocationHandler previous = Proxy.getInvocationHandler(stored);
                 if (previous instanceof Entry) entry = (Entry) previous;
             }
-            if (entry == null || entry.owner != owner || !entry.tag.key.equals(tag.key) || entry.tag.index != tag.index) {
-                entry = new Entry(owner, tag, view, click);
+            if (entry == null || entry.owner != owner || entry.page != page || !entry.tag.key.equals(tag.key)
+                    || entry.tag.index != tag.index || entry.tag.renderer.get() != tag.renderer.get()) {
+                entry = new Entry(owner, page, tag, view, click);
                 api.remember.invoke(composer, entry.observer);
             } else {
                 entry.click = click;
@@ -145,20 +148,23 @@ public final class RadioFeaturedOwner {
         return receiver.getClass().getField(field).get(receiver);
     }
 
-    private static final class Tag {
-        final WeakReference<Object> action;
+    static final class Tag {
+        final WeakReference<Object> action, renderer, links;
         final NavigationGraph.Key key;
         final int index;
 
-        Tag(Object action, String shelfId, String itemId, int index) {
+        Tag(Object action, Object renderer, Object links, String shelfId, String itemId, int index) {
             this.action = new WeakReference<>(action);
+            this.renderer = new WeakReference<>(renderer);
+            this.links = new WeakReference<>(links);
             key = new NavigationGraph.Key(ROUTE + ":" + shelfId, itemId);
             this.index = index;
         }
     }
 
-    private static final class Entry implements InvocationHandler {
+    static final class Entry implements InvocationHandler {
         final Owner owner;
+        final RadioFeedActions page;
         final Tag tag;
         final WeakReference<View> view;
         final Object observer, requester, focus, tint;
@@ -166,8 +172,9 @@ public final class RadioFeaturedOwner {
         boolean attached, focused;
         NativeComposeControl control;
 
-        Entry(Owner owner, Tag tag, View view, Object click) throws ReflectiveOperationException {
+        Entry(Owner owner, RadioFeedActions page, Tag tag, View view, Object click) throws ReflectiveOperationException {
             this.owner = owner;
+            this.page = page;
             this.tag = tag;
             this.view = new WeakReference<>(view);
             this.click = click;
@@ -178,7 +185,8 @@ public final class RadioFeaturedOwner {
                 focused = args[0] == api.active || args[0] == api.captured;
                 if (control != null) control.onFocusChanged(focused);
                 api.setState.invoke(tint, focused);
-                owner.post();
+                if (page != null) page.post();
+                else owner.post();
                 return api.unit;
             });
         }
@@ -188,13 +196,16 @@ public final class RadioFeaturedOwner {
                 case "hashCode": return System.identityHashCode(proxy);
                 case "equals": return proxy == args[0];
                 case "toString": return "NativeRadioFeaturedAction";
-                case "d": attached = true; owner.entries.add(this); owner.post(); return null;
+                case "d":
+                    attached = true;
+                    if (page != null) page.attach(this);
+                    else { owner.entries.add(this); owner.post(); }
+                    return null;
                 case "e":
                 case "f":
                     attached = false;
-                    owner.entries.remove(this);
-                    close();
-                    owner.post();
+                    if (page != null) page.detach(this);
+                    else { owner.entries.remove(this); close(); owner.post(); }
                     return null;
                 default: throw new IllegalStateException("Unexpected featured action lifecycle callback");
             }
@@ -205,8 +216,16 @@ public final class RadioFeaturedOwner {
             return attached && surface != null && surface.isAttachedToWindow() && surface.isShown();
         }
 
+        void bind(RegisteredComponentAdapter adapter) {
+            control = new NativeComposeControl(adapter, tag.key, ROUTE, SCOPE,
+                    this::available, this::activate, new PinnedComposeRequester(requester));
+            control.onFocusChanged(focused);
+        }
+
+        boolean available() { return page == null ? usable() : page.available(this); }
+
         boolean activate() {
-            if (!usable() || !focused) return false;
+            if (!available() || !focused) return false;
             try { api.action.invoke(click); return true; }
             catch (ReflectiveOperationException | RuntimeException error) {
                 Log.w(LOG, "Native Radio featured click failed", error);
@@ -293,11 +312,7 @@ public final class RadioFeaturedOwner {
             }
             adapter.setModel(slots);
             bound = local;
-            for (Entry entry : local) {
-                entry.control = new NativeComposeControl(adapter, entry.tag.key, ROUTE, SCOPE,
-                        entry::usable, entry::activate, new PinnedComposeRequester(entry.requester));
-                entry.control.onFocusChanged(entry.focused);
-            }
+            for (Entry entry : local) entry.bind(adapter);
             NavigationGraph graph = new NavigationGraph.Builder(ROUTE, SCOPE)
                     .group(group, NavigationGraph.Layout.VERTICAL, nodes, focused.tag.key)
                     .entryItem(focused.tag.key).build();

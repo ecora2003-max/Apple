@@ -23,13 +23,20 @@ public final class SettingsListOrderTest {
         assertAction(crossfade, 1, "manual", 3, 0);
         assertAction(crossfade, 2, "automatic", 5, 1);
 
+        List<SettingsListOrder.Row> boundRange = SettingsListOrder.actions(true, false,
+                Collections.singletonList(new SettingsListOrder.Slot(true, false,
+                        Arrays.asList("off", "manual", "duration", "automatic"))));
+        assert boundRange.size() == 4;
+        assertAction(boundRange, 2, "duration", 4, 0);
+        assertAction(boundRange, 3, "automatic", 5, 0);
+
         List<SettingsListOrder.Row> duplicate = SettingsListOrder.actions(false, false,
                 Collections.singletonList(new SettingsListOrder.Slot(true, false,
                         Arrays.asList("similar", "unambiguous", "similar", "last"))));
         assert duplicate.size() == 2;
         assertAction(duplicate, 0, "unambiguous", 2, 1);
         assertAction(duplicate, 1, "last", 4, 2);
-        System.out.println("SettingsListOrderTest passed (3 native order scenarios)");
+        System.out.println("SettingsListOrderTest passed (4 native order scenarios)");
     }
 
     private static void assertAction(List<SettingsListOrder.Row> rows, int ordinal, String key, int index, int barriers) {

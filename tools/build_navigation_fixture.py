@@ -47,6 +47,11 @@ from verify_new_editorial_heading import verify_new_editorial_heading
 from verify_select_playlist_owner import verify_select_playlist_owner
 from verify_settings_list_owner import verify_settings_list_owner
 from verify_atmos_preference_owner import verify_atmos_preference_owner
+from verify_radio_feed_actions import verify_radio_feed_actions
+from verify_radio_schedule_grid import verify_radio_schedule_grid
+from verify_crossfade_duration_owner import verify_crossfade_duration_owner
+from verify_video_panel_owner import verify_video_panel_owner
+from verify_downloading_owner import verify_downloading_owner
 
 ROOT = Path(__file__).resolve().parent.parent
 BRIDGE = "Ltv/applemusic/navigation/host/AndroidWindowNavigation;"
@@ -373,10 +378,22 @@ def patch_fixture(fixture, output, apkeditor, build_tools, android_jar, java, wo
     verify_settings_list_owner(build_tools, heading_three, settings_three)
     execute_patcher("PatchAtmosPreferenceOwner", settings_three, atmos_three)
     verify_atmos_preference_owner(build_tools, settings_three, atmos_three)
-    verify_atmos_preserved(build_tools, original_search, atmos_three)
-    verify_modal_window_contract(build_tools, schedule_one, picker_two, material_four)
-    replacements = {"classes.dex": schedule_one.read_bytes(), "classes2.dex": picker_two.read_bytes(),
-                    "classes3.dex": atmos_three.read_bytes()}
+    video_two, download_two = work / "video-panel.dex", work / "downloading.dex"
+    execute_patcher("PatchVideoPanelOwner", picker_two, video_two)
+    verify_video_panel_owner(build_tools, picker_two, video_two)
+    execute_patcher("PatchDownloadingOwner", video_two, download_two)
+    verify_downloading_owner(build_tools, video_two, download_two)
+    radio_three, grid_three, crossfade_three = (work / "radio-actions.dex", work / "radio-grid.dex", work / "crossfade-duration.dex")
+    execute_patcher("PatchRadioFeedActions", atmos_three, radio_three)
+    verify_radio_feed_actions(build_tools, atmos_three, radio_three)
+    execute_patcher("PatchRadioScheduleGrid", radio_three, grid_three)
+    verify_radio_schedule_grid(build_tools, radio_three, grid_three)
+    execute_patcher("PatchCrossfadeDurationOwner", grid_three, crossfade_three)
+    verify_crossfade_duration_owner(build_tools, grid_three, crossfade_three)
+    verify_atmos_preserved(build_tools, original_search, crossfade_three)
+    verify_modal_window_contract(build_tools, schedule_one, download_two, material_four)
+    replacements = {"classes.dex": schedule_one.read_bytes(), "classes2.dex": download_two.read_bytes(),
+                    "classes3.dex": crossfade_three.read_bytes()}
     references = set()
     for payload in replacements.values():
         references.update(bridge_references(payload))
