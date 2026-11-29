@@ -28,8 +28,10 @@ public final class BoundNavigationSession {
     private final FocusController focus = new FocusController(history);
     private final InputRouter router;
     private final Consumer<InputRouter.Context> inputContext;
+    private InputRouter.Context appliedInput = InputRouter.Context.nativeSurface();
     private Scope active;
-    private boolean suspended;
+    private boolean windowSuspended;
+    private Scope nativeScope;
     private boolean closed;
 
     public BoundNavigationSession() {
@@ -40,6 +42,7 @@ public final class BoundNavigationSession {
     public BoundNavigationSession(InputRouter router, Consumer<InputRouter.Context> context) {
         this.router = Objects.requireNonNull(router);
         inputContext = context == null ? router::setContext : context;
+        focus.setNativeFocusObserver(this::cancelInputForNativeFocusChange);
     }
 
     public InputRouter router() { return router; }
@@ -58,13 +61,16 @@ public final class BoundNavigationSession {
         Scope next = new Scope(graph, adapter, new InputRouter.Context(
                 new InputRouter.Scope(new NavigationInputTarget(focus, scopedBack), mode), null));
         active = next;
-        if (suspended) {
+        // An old owner cannot suspend the newly entered scope.
+        nativeScope = null;
+        focus.setNativeAdoptionEnabled(!isSuspended());
+        if (isSuspended()) {
             next.deferred = true;
             next.deferredRestore = restore;
         } else {
             focus.bind(graph, adapter, restore);
-            if (active == next) {
-                inputContext.accept(next.input);
+            if (isInputOwned(next)) {
+                applyInput(next.input);
             }
         }
         return next;
@@ -79,12 +85,12 @@ public final class BoundNavigationSession {
         }
         setNativeInput();
         scope.graph = graph;
-        if (suspended) {
+        if (isSuspended()) {
             scope.deferred = true;
         } else {
             focus.bind(graph, scope.adapter, null);
-            if (isActive(scope)) {
-                inputContext.accept(scope.input);
+            if (isInputOwned(scope)) {
+                applyInput(scope.input);
             }
         }
         return true;
@@ -94,8 +100,18 @@ public final class BoundNavigationSession {
         return !closed && scope != null && scope == active;
     }
 
+    /** Includes scopes staged while the native window has input. */
+    public boolean hasActiveScope() {
+        return !closed && active != null;
+    }
+
+    /** Whether this exact scope still owns the window's navigation input. */
+    public boolean isInputOwned(Scope scope) {
+        return isActive(scope) && !isSuspended() && focus.isBound();
+    }
+
     public void nativeFocus(Scope scope, NavigationGraph.Key key) {
-        if (isActive(scope)) {
+        if (isInputOwned(scope)) {
             focus.adoptNativeFocus(scope.graph.route, scope.graph.scope, key);
         }
     }
@@ -105,15 +121,46 @@ public final class BoundNavigationSession {
                 focus.confirmedFocus(), scope.adapter.captureScrollOffsets()) : null;
     }
 
-    /** Retain the scope identity while IME, a different window or a native surface owns input. */
+    /** Window lifecycle suspension; separate from native input owned by one route. */
     public void suspend() {
-        suspended = true;
-        setNativeInput();
-        focus.cancelPendingWork();
+        if (closed || windowSuspended) return;
+        boolean wasSuspended = isSuspended();
+        windowSuspended = true;
+        if (!wasSuspended) suspendOwnership();
     }
 
     public void resume() {
-        suspended = false;
+        if (closed || !windowSuspended) return;
+        windowSuspended = false;
+        if (!isSuspended()) resumeOwnership();
+    }
+
+    /**
+     * Scoped IME/edit/modal handoff. A stale owner can neither steal input from a
+     * replacement scope nor release a native handoff initiated by a different owner.
+     */
+    public boolean setNativeInput(Scope scope, boolean nativeInput) {
+        if (!isActive(scope)) return false;
+        boolean wasSuspended = isSuspended();
+        nativeScope = nativeInput ? scope : null;
+        boolean nowSuspended = isSuspended();
+        if (!wasSuspended && nowSuspended) suspendOwnership();
+        else if (wasSuspended && !nowSuspended) resumeOwnership();
+        return true;
+    }
+
+    private boolean isSuspended() {
+        return windowSuspended || nativeScope != null;
+    }
+
+    private void suspendOwnership() {
+        setNativeInput();
+        focus.setNativeAdoptionEnabled(false);
+        focus.cancelPendingWork();
+    }
+
+    private void resumeOwnership() {
+        focus.setNativeAdoptionEnabled(true);
         Scope scope = active;
         if (scope != null && !closed) {
             if (scope.deferred) {
@@ -121,9 +168,11 @@ public final class BoundNavigationSession {
                 scope.deferred = false;
                 scope.deferredRestore = null;
                 focus.bind(scope.graph, scope.adapter, restore);
+            } else {
+                focus.reconcileNativeFocus();
             }
-            if (isActive(scope) && !suspended) {
-                inputContext.accept(scope.input);
+            if (isInputOwned(scope)) {
+                applyInput(scope.input);
             }
         }
     }
@@ -134,7 +183,9 @@ public final class BoundNavigationSession {
         }
         setNativeInput();
         active = null;
+        nativeScope = null;
         focus.unbind();
+        focus.setNativeAdoptionEnabled(false);
     }
 
     public void close() {
@@ -145,6 +196,18 @@ public final class BoundNavigationSession {
     }
 
     private void setNativeInput() {
-        inputContext.accept(InputRouter.Context.nativeSurface());
+        applyInput(InputRouter.Context.nativeSurface());
+    }
+
+    private void applyInput(InputRouter.Context context) {
+        appliedInput = context;
+        inputContext.accept(context);
+    }
+
+    private void cancelInputForNativeFocusChange() {
+        router.cancelActivePresses();
+        // Keep the current ownership unchanged; the Android dispatcher also
+        // invalidates its scheduled hold token when the context is reapplied.
+        inputContext.accept(appliedInput);
     }
 }

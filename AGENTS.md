@@ -11,6 +11,8 @@ Implementiere die neue TV-Navigation schrittweise als tatsächliches, getestetes
 
 Die Spezifikation ist die fachliche Quelle der Wahrheit; die Kurzfassung in diesem Dokument ersetzt sie nicht. Bei explizit neueren Nutzerentscheidungen ändere die betroffenen Spezifikationsstellen nachvollziehbar. Keine stillschweigende Umdeutung von Anforderungen.
 
+Lies vor jeder Änderung den Index und die betroffenen Einträge in [`DECISIONS.md`](DECISIONS.md). Prüfe ihre Gültigkeit am aktuellen Code und in den referenzierten Tests. Bei Android-Ownern oder Build-Patches sind auch `docs/NATIVE_BINDING_CONTRACT.md` und der jeweilige Abschnitt in `docs/NATIVE_SURFACES.md` heranzuziehen.
+
 ## 2. Vorgehen und Gates
 
 - Prüfe zuerst den Repository-/Branch-/Workspace-Zustand, vorhandene weitere AGENTS.md und bestehende Arbeiten; fremde Änderungen nicht überschreiben.
@@ -39,3 +41,9 @@ Die Spezifikation ist die fachliche Quelle der Wahrheit; die Kurzfassung in dies
 - Dieser Codebestand ist öffentlich. Committe keine Original-APKs/Splits/Dex, extrahierte proprietäre App-Dateien, Schlüssel, Kennwörter, private Drive-URLs, private Kontodaten oder signierte Outputs. Nur eigene Anpassungen, Dokumentation, Test-Fixtures ohne private Inhalte und geeignete Reproduktionswerkzeuge. `.gitignore` ist zusätzlicher Schutz, kein Ersatz für Prüfung des Git-Diffs.
 - Erforderliche Signierung nur mit autorisiert bereitgestelltem, sicher verwaltetem Schlüssel außerhalb des Repositorys; Zertifikat zum installierten TV-Build verifizieren. Nicht automatisch mit einem anderen Schlüssel eine angeblich updatekompatible APK erzeugen.
 - Jede geprüfte spätere TV-APK separat im autorisierten privaten Apple-Music-Drive-Ordner hinzufügen. Bestehende Dateien nicht ersetzen. Name nur Apple Music plus TV-Version, z. B. `Apple Music TV.8.apk` nur falls tatsächlich nächste verifizierte TV-Version. Keine Datei oder URL erfinden.
+
+## 5. Entscheidungsregister und parallele Änderungen
+
+- Jeder Agent hält die eigenen wesentlichen Entscheidungen und kleinen, verhaltensrelevanten Besonderheiten unmittelbar fest, solange Code und Begründung präsent sind. Erfasse Geltungsbereich und Status, Dateipfade und betroffene Klassen/Methoden, Grund und verworfene Optionen, Abhängigkeiten und Sonderfälle. Belege kritisches Verhalten mit konkreten Tests oder benenne die ausstehende Prüfung. Verweise auf Sollregeln und Testprotokolle. Widersprüche und bewusst ersetzte Entscheidungen mit IDs verknüpfen. Die Schutzregeln aus Abschnitt 4 gelten auch für Arbeitsnotizen.
+- Bei paralleler Arbeit schreibt jeder Agent ausschließlich in die zugewiesene Datei `docs/decision-notes/<aufgabe>.md` oder liefert denselben Eintrag strukturiert an den Hauptagenten, falls kein Dateiauftrag vorliegt. Gemeinsame Register und Statusdateien bearbeitet währenddessen nur der Hauptagent. Kandidaten bis zur Konsolidierung mit Aufgabennamen und bestehende Entscheidungen mit ihren unveränderten IDs referenzieren.
+- Bei der Integration gleicht der Hauptagent die Notizen mit den tatsächlichen Änderungen, Tests und Referenzdokumenten ab und übernimmt belastbare Entscheidungen nach `DECISIONS.md`. Er vergibt neue fortlaufende IDs, markiert ersetzte Einträge mit der Nachfolge-ID, aktualisiert Index und betroffene Statusverweise und kennzeichnet offene oder nur statisch belegte Punkte. Verlinke Notizen als Anhänge, solange sie eigenständige Details enthalten. Kritische Verhaltensinvarianten und Fehlerkorrekturen werden soweit möglich mit gezielten Regressionstests abgesichert; fehlende Laufzeitnachweise bleiben explizit offen. Erst nach diesem Abgleich gilt die Dokumentation als vollständig.

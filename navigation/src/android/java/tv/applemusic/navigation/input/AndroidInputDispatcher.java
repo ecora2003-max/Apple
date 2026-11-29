@@ -27,6 +27,12 @@ public final class AndroidInputDispatcher {
      * Returns false for native events so the owning activity or dialog can dispatch them
      * through its original implementation. The host chooses the context from its own lifecycle.
      */
+    /** Other system/media key events must bypass the TV bridge entirely. */
+    public static boolean isNavigationEvent(KeyEvent event) {
+        return key(event.getKeyCode()) != InputRouter.Key.OTHER
+                && (event.getAction() == KeyEvent.ACTION_DOWN || event.getAction() == KeyEvent.ACTION_UP);
+    }
+
     public boolean dispatch(KeyEvent event) {
         InputRouter.Key key = key(event.getKeyCode());
         if (key == InputRouter.Key.OTHER) {

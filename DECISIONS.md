@@ -1,0 +1,100 @@
+# Entscheidungsregister
+
+Das Register erklärt konkrete Implementierungsentscheidungen. Die [Spezifikation](docs/APPLE-MUSIC-TV-SPEZIFIKATION.md) definiert das Soll, der [Implementierungsstand](docs/IMPLEMENTATION_STATUS.md) dokumentiert ausgeführte Prüfungen und Abnahmen. [Native Verträge](docs/NATIVE_BINDING_CONTRACT.md), [Original-Owner](docs/NATIVE_SURFACES.md) und [Ausgangsbasis](docs/BASELINE.md) liefern die Integrationsdetails.
+
+NAV-001 bis NAV-009 beziehen sich auf den geprüften Commit `4a8b3f8`. **Modellgeprüft** und **statisch geprüft** benennen den jeweiligen Nachweis im Implementierungsstand. Die Geräteabnahme bleibt offen. Nachfolgende Änderungen sind unter [Fortsetzungsphase 2](#fortsetzungsphase-2) mit ihrem eigenen Prüfstand verlinkt.
+
+| ID | Einstieg | Suchbegriffe |
+|---|---|---|
+| [NAV-001](#nav-001--modellreihenfolge-und-rückkehr) | Graph und Wiederherstellung | Stable ID, Cursor, Grid, Column Shelf, Main-Rückkehr |
+| [NAV-002](#nav-002--tastenbesitz-und-fenstergrenze) | Dispatch und Lifecycle | Press, Hold, Back, Repeat, Modal, IME, AndroidWindowNavigation |
+| [NAV-003](#nav-003--bestätigter-fokus-und-versionsgebundene-bindung) | Komponenten und Materialisierung | Binding, RecyclerView, FocusRequester, Modellindex, Generation |
+| [NAV-004](#nav-004--fokusdarstellung-und-originalzustand) | Darstellung und Auswahl | Scale, Dimming, Playback, Pressed, Blue Tab, Focus Bubble |
+| [NAV-005](#nav-005--viewport-anker-und-bewegung) | Position und Clipping | Safe Area, Genre Clip, Shelf, RTL, Reduced Motion |
+| [NAV-006](#nav-006--obere-navigation-und-toolbar) | Hauptleiste und Seitenaktionen | Back, Overflow, TopBar, Such-Tab, lokale Toolbar |
+| [NAV-007](#nav-007--seitenübergänge-und-visuelle-shelves) | Mediathek, Feed und Details | erste Trackzeile, Play, Kontext, Shelf-Überschrift |
+| [NAV-008](#nav-008--suchübersicht-verlauf-und-ime) | Suche | Epoxy, Clear, Embedded Back, SearchAutoComplete, Submit |
+| [NAV-009](#nav-009--native-bearbeitungs--und-medienmodi) | Regler, Queue, Video, Lyrics | Preview, Rollback, Reorder, Reveal, Auto-Scroll |
+
+### NAV-001 · Modellreihenfolge und Rückkehr
+
+**Modellgeprüft.** `NavigationGraph.Key` identifiziert eine Instanz durch Gruppe und Item im Route-/Scope-Graphen. `move` löst bei kurzer Eingabe zuerst die Item-Kante, dann den Layoutnachbarn, dann die Gruppengrenze auf. Hold-Kanten werden separat und nur bei gültigem Ziel aufgelöst. `Group.grid` bleibt horizontal in der Zeile und wählt vertikal die nächste belegte Zeile mit der nächstliegenden **logischen** Spalte, bei Gleichstand die niedrigere. `columnShelf` verwendet vertikal dieselbe Spalte und horizontal dieselbe Zeile. Damit bleiben Ergebnisse bei anderem Viewport und lokalisierten Labels stabil. Pixelranking, Scrollsuche und persistente Positionsnummern wurden verworfen.
+
+`NavigationGraph.restore` verwendet die exakte ID, dann den ersten überlebenden Nachfolger beziehungsweise Vorgänger aus der vorigen Gruppenordnung, dann einen gültigen Gruppen-/Seiteneintritt. `NavigationHistory.Frame.matches` begrenzt Frames auf Route und Scope. `FocusController.move` speichert beim Zonenwechsel bestätigte ID und Container-Offsets für `Edge.returnTo`. Leere Gruppen erzeugen kein Phantomziel. Abhängigkeiten [NAV-003](#nav-003--bestätigter-fokus-und-versionsgebundene-bindung) und [NAV-005](#nav-005--viewport-anker-und-bewegung).
+
+**Nachweis** `NavigationCoreTest.useDeclaredOrderingAndExplicitEdges`, `retainStableIdentityAndChooseLogicalFallback`, `returnFromTopToExactContentAcrossGroups`, `restoreMatchingRouteAndNestedModalHistory`. Soll §§ 2, 12 und D01–D03.
+
+### NAV-002 · Tastenbesitz und Fenstergrenze
+
+**Modellgeprüft und statisch geprüft.** `InputRouter.begin`, `release` und `onHoldDeadline` trennen Kurzdruck beim Loslassen und reservierten Hold (Startwert 500 ms). Ein neuer beanspruchter Druck ersetzt den offenen Hold. Bestätigung und Back dispatchen einmal. `setContext` und `cancelActivePresses` entwerten Aktionen und Timer, während der Router die bereits übernommenen Repeat-/Up-Ereignisse bis zum Ende behält. Der oberste Modal-Scope und sein Modus haben Vorrang. Native Oberfläche und nicht beanspruchte Events behalten den Originalpfad. Ein frühzeitiger Kurzschritt für reservierte Richtungen wurde verworfen, weil er den Grenzsprung doppelt bewegen würde.
+
+`tools/PatchNavigationDispatch.java` setzt einen Opt-in-Präfix in die finale Methode `Lk/d;->dispatchKeyEvent(Landroid/view/KeyEvent;)Z` in `classes.dex`. Ein Activity-Override ist dort technisch ausgeschlossen. `AndroidWindowNavigation.dispatch/forActivity/updateOwnership` teilt die Session je Aktivitätsfenster. Decor-Detach beendet sie. TV-Modus, angehängtes und fokussiertes Fenster, Aktivitätslifecycle, Touch Exploration und nativer Handoff begrenzen die Übernahme. `BoundNavigationSession.enter/update/leave` verwenden Scope-Identität, `suspend/resume` verschieben den Fokusaufbau während eines Handoffs. Unregistrierte Routen beanspruchen keine neue Sequenz.
+
+**Nachweis** `InputRouterTest.shortReleaseAndHoldTimerAreExclusive`, `contextChangeAndFocusLossInvalidateClaimedSequences`, `onlyTheTopModalAndItsOwnModeReceiveInput`, `BindingIntegrationTest.stageNewScopeDuringNativeHandoff`, `tools/build_navigation_fixture.py`. Soll §§ 4.1–4.2, M01 und M07.
+
+### NAV-003 · Bestätigter Fokus und versionsgebundene Bindung
+
+**Modellgeprüft und statisch geprüft.** `FocusController.request` versucht zunächst Fokus auf dem aktuellen Control. `NOT_REALIZED` löst eine Indexmaterialisierung aus, `PENDING_NATIVE` wartet auf echte Bestätigung. `finishFocus` positioniert erst nach bestätigtem Fokus. Schnelle Eingaben rechnen von `logicalFocus()` weiter. `activate()` verlangt dagegen einen bestätigten, weiterhin verfügbaren Knoten. `RegisteredComponentAdapter.setModel/bind/isCurrent/completeFocus/activate` verbindet stabile IDs mit `Slot(container,index)` und einer eindeutigen Holder-Bindung. `IndexedContainer.onItemBound` schließt nur den passenden Key/Index ab. UI-Thread, Model- und Scope-Lifecycle begrenzen verspätete Callbacks. Klick, visueller Fokus und Erfolg eines bloßen Request-Aufrufs sind kein Fokusnachweis.
+
+`PinnedRecyclerLayout.realizeIndex/cancel` bindet die verifizierten RecyclerView-Methoden `q0(int)` und `y0()`. `PinnedComposeRequester` bindet `T0.A.a(T0.A):boolean`. `NativeComposeControl.onFocusChanged` und der registrierte Requester gehören zum selben nativen Modifier. Pending-Fokus hat ein einmaliges Timeout. Holder-Rebind oder Compose-Disposal schließen die alte Control-Identität. Polling und Koordinatensuche würden alte Holder oder falsche Ziele bestätigen und sind ausgeschlossen. Die gepinnten Signaturen gelten für 7.0.0/1614, die konkreten Originallayout-Owner und Lazy-Operationen sind in diesem Stand offen.
+
+**Nachweis** `BindingIntegrationTest.directModelIndexAndPositionAfterFocus`, `staleBindingCannotActivateRecycledItem`, `stalePlanDoesNotAnimate`, `wrongIndexCannotCompleteRealization`, `asyncNativeRejectionDoesNotPosition`, `tools/build_navigation_fixture.py`. Soll § 2.4, F04 und D01–D02.
+
+### NAV-004 · Fokusdarstellung und Originalzustand
+
+**Modellgeprüft.** `FocusStyle.resolve` erzeugt für normale fokussierte Komponenten formgerechte Graufüllung. `PRIMARY_FILLED` und `MEDIA` skalieren im Zeichenlayer auf 1,07. Der Helligkeitsfaktor 0,8 wirkt nur auf die berechtigten Peers der aktuellen Gruppe. `NativeFocusBinding.present` liest ursprüngliche Zustände und prüft Binding-/Gruppenidentität. `FocusPresentationGroup.onNativeFocusChanged/refreshItem` reagieren auf realen Fokus und separate Modelländerungen. Die Originalfüllung einer Primäraktion sowie ausgewählte, aktive, gedrückte, deaktivierte und laufende Zustände bleiben als eigene Signale verfügbar. Statische Elemente und Placeholder haben keine Fokusrolle. Overlay und `setSelected` als Fokus-Ersatz wurden verworfen, weil sie Komponenten- und Auswahlzustand entkoppeln würden.
+
+`TopTabBubble.resolve` verwendet nativen Tabfokus für deutliche und bestätigte Tab-Auswahl für gedämpfte Hervorhebung, wenn der Fokus die Tabs verlässt. `Frame.interpolate` unterstützt eine Neuausrichtung aus der aktuellen Animationsposition. Blaue Tab-Auswahl folgt ausschließlich dem Modell. Die tatsächlichen Compose-Zeichenlayer und die TV-Kalibrierung sind für diesen Stand offen.
+
+**Nachweis** `FocusPresentationTest.keepsOriginalStateWhileFocusMoves`, `dimsOnlyTheAffectedNativeGroup`, `showsBubbleFromNativeTabState`, `retargetsBubbleFromItsCurrentFrame`, `FocusPresentationGroupTest`. Soll §§ 3.1–3.4 und F01–F06.
+
+### NAV-005 · Viewport, Anker und Bewegung
+
+**Modellgeprüft, Android-Port statisch geprüft.** `PositionPlanner.contentViewport/genreClip` schneiden den gemessenen Safe-Area-Bereich an stationären Header-/Footer-Kanten, Genres zusätzlich ab Suchfeld-Unterkante plus echtem Grid-Gap. `artworkCenter` zentriert das Artwork im nutzbaren Raum. `rowBottom/visualGroupBottom` berücksichtigen den unteren Gap, bei zu großer Shelf-Einheit genügt das sichtbare Fokusziel. `shelfLeading` arbeitet in Lesereihenfolge, die der RTL-Adapter liefern muss. `recentThird` lässt die ersten drei Zeilen am natürlichen Start, soweit sie passen, und bewegt die letzte nur zur Sichtbarkeit. Alle Kandidaten werden auf den natürlichen Scrollbereich begrenzt. Fixe Bildschirmkoordinaten, künstliches Nachlauf-Padding und skalierte Ankermaße wurden verworfen.
+
+`RegisteredComponentAdapter.position` übergibt den Plan nach bestätigtem Fokus an `PositionController.begin/position/cancel`. Je Revision ist ein Plan zulässig. Nur betroffene Achsen bewegen sich, identische laufende Ziele werden beibehalten, reduzierte Bewegung setzt direkt. `NativeScrollAxis` nutzt einen nativen animierten Offset. Owner müssen Auto-Scroll koordinieren sowie Offset, Clip, Gap und scrollbare Grenzen aus dem echten Layout liefern. Der Planer darf daraus keine Navigationsnachbarn ableiten.
+
+**Nachweis** `PositionFixtureTest.usesMeasuredViewportAndGenreClip`, `anchorsShelfHeaderAndContentsAsOneGroup`, `usesTheThirdHistoryRowAndNaturalEnd`, `replacesAndCancelsNativeMoves`, `keepsUnchangedTargetsAndUnaffectedAxes`. Soll §§ 5, 6.3–6.4 und N27.
+
+### NAV-006 · Obere Navigation und Toolbar
+
+**Modellgeprüft.** `TopToolbar.shared/focusOrder` bildet eine horizontale Gruppe aus tatsächlichen führenden Aktionen, Back direkt an der mittig bleibenden Hauptleiste, Originalmenü/Tabs, nachfolgenden Aktionen und zuletzt nativem Overflow. Suche wird bei sichtbarem Such-Tab dedupliziert. Versteckte oder nicht bedienbare Actions fehlen in der Fokusfolge. `place` misst gemeinsamen Gap, Durchmesser und Mittelachse. Bei zu wenig Raum fordert es eine neue native Responsive-/Overflow-Entscheidung an. Synthetische Back-Slots, verschobene Hauptleistenmitte und eigene Buttons für Menüeinträge wurden verworfen.
+
+`ToolbarRegistration.registerShared` liefert den echten aktiven Tab als Top-Eintritt. Down kehrt über den Main-Frame zurück, mit der expliziten Ausnahme aktiver Such-Tab ↔ vorhandenes Übersichts-Suchfeld. `registerLocal` hält einsame Toolbar-Ziele im lokalen Scope. `MusicContentFragment.h1/f1/g1` und `Aa.C.a` sind die identifizierten nativen Renderpfade. Reale Seitenaktionen und gemeinsames Layout brauchen einen Owner-Nachweis. Abhängigkeiten [NAV-001](#nav-001--modellreihenfolge-und-rückkehr), [NAV-004](#nav-004--fokusdarstellung-und-originalzustand), [NAV-008](#nav-008--suchübersicht-verlauf-und-ime).
+
+**Nachweis** `TopToolbarTest.detailActionsShareOneRow`, `conditionalActionsUseActualBindings`, `layoutAcceptsNativeOverflowResolution`, `ToolbarRegistrationTest.enterAtSelectedTabAndRestoreFromEachSide`, `connectOnlyTheActiveSearchTab`. Soll § 4.3 und N29–N34.
+
+### NAV-007 · Seitenübergänge und visuelle Shelves
+
+**Modellgeprüft.** `MainContentNavigation.registerLibrary` registriert optionalen festen Header, Kategorien und Cover in Originalreihenfolge. Up am oberen Grid-Rand verwendet `Edge.toStart` zur letzten verfügbaren Kategorie. `registerFeed` übernimmt die Blockreihenfolge und nutzt `ContentSections` für getrennte anklickbare Shelf-Überschrift und Karten mit gemeinsamer vertikaler Positionierung. Statischer Titel bleibt Teil der visuellen Einheit. `DetailNavigation.register/registerOptions` setzt Play als bevorzugten Einstieg, hält Track-Optionen im zugehörigen Zeilenkontext und unterstützt explizite asymmetrische Kanten zwischen Aktionen und Tracks. Fehlende native Aktionen oder Gruppen werden übersprungen. Geometrisches Kopplungsraten und künstliche Aktionen auf statischen Titeln wurden verworfen. Abhängigkeiten [NAV-001](#nav-001--modellreihenfolge-und-rückkehr) und [NAV-005](#nav-005--viewport-anker-und-bewegung).
+
+**Nachweis** `MainContentNavigationTest.crossesTheLibraryGridBoundaryOnce`, `navigatesFeedHeadingsShelvesAndOptionalGroups`, `DetailNavigationTest.selectsPlayAndKeepsAsymmetricHeaderEdges`, `routesOptionsInTheirTrackContext`, `sharesAVisualShelfAndEntersItsRealTitle`. Soll §§ 6.1–6.2, 7 und N27–N28.
+
+### NAV-008 · Suchübersicht, Verlauf und IME
+
+**Übersicht/Verlauf modellgeprüft, IME-Bindungspunkt statisch identifiziert.** `SearchNavigation.registerOverview` trennt das feste Suchfeld und das Raster; der Owner liefert echte Modellzeilen/-spalten. `registerRecent/registerTitleActions` halten eingebetteten Back, optionalen Clear-Header und Titel-Kontextaktionen in ihren nativen Gruppen. Kein Clear-Ziel ohne tatsächlich vorhandene Aktion. Der Fokus nach Entfernen von Einträgen nutzt die stabile Wiederherstellung. Die eigenständige Eingaberoute und die Übersicht dürfen trotz ähnlicher Feldansicht keine IDs und Aktionen vermischen.
+
+`NativeImeRequest.openWhenReady` ist ein Lebenszyklus-Port. Der identifizierte Aufruf in `SearchActivityBaseFragment$a.onLayoutChange` expandiert über `SearchView.setIconified(false)`, fordert Editorfokus und öffnet die IME. Ein späterer Hook muss Expansion und Editorfokus erhalten und darf nur die automatische IME-Anforderung im übernommenen TV-Zweig zeitlich verschieben. Native Submit- und Pre-IME-Back-Pfade bleiben maßgeblich. Der Hook in `classes3.dex` ist im Bezugsstand offen; bei Änderungen muss die Atmos-Zielmethode erneut statisch verglichen werden. Exakte Signaturen und Auditbefunde stehen unter [Suchfeld, IME und Zurück](docs/NATIVE_SURFACES.md#suchfeld-ime-und-zurück).
+
+**Nachweis** `SearchNavigationTest.searchTabAndEverySideActionUseTheirOwnDownEdge`, `walksTheRecentTitlesBeforeClearAndField`, `skipsAnUnavailableClearAndRestoresFieldAfterRemoval`. Soll §§ 6.3–6.5, 10.3 und M07. Geräte-Nachweise insbesondere Headerlage, IME-Fokus, Submit und Back.
+
+### NAV-009 · Native Bearbeitungs- und Medienmodi
+
+**Modellgeprüft.** `NativeEditMode.begin/move/finish` verlangt explizite Aktivierung und arbeitet auf stabiler nativer Ziel-ID mit Modellrevision, Clamp und modusspezifischer Repeat-Kadenz. Ein sofort angewandter nativer Wert bleibt nach Back bestehen. Rollback und Commit gelten nur bei echter nativer Vorschau. `VideoControlsInput.revealControls/revealReady` verbraucht die erste Richtung auf versteckter Leiste für die Anzeige, fasst offene Reveal-Anfragen zusammen und restauriert nach Bestätigung den Control-Fokus. `LyricsScrollMode` steuert die manuelle Nachführung unabhängig vom Wiedergabestatus. Implizite Änderung durch Pfeiltasten im normalen Fokusmodus oder ein fingiertes Undo wurden verworfen.
+
+**Nachweis** `NativeEditModeTest.immediateChangesStayAppliedAfterBack`, `reorderTracksStableTargetAcrossOwnUpdates`, `missedModelCallbackCannotApplyStaleWrite`, `MediaInputTest.videoFirstPressOnlyRevealsAndRestores`, `lyricPauseDoesNotChangePlaybackState`. Soll §§ 8–10 und M02–M06.
+
+## Fortsetzungsphase 2
+
+Die Anhänge erfassen die Änderungen nach `4a8b3f8`. Ihr Prüfstand bezieht sich jeweils auf den beschriebenen Teil. Der kombinierte Fixture-Build und der Gerätebefund gehören in den Implementierungsstand.
+
+| ID | Entscheidung und Abhängigkeit | Prüfstand und Detailnachweis |
+|---|---|---|
+| NAV-010 | Fenster-/Scope-Besitz, nativer Fokusverlust, Modellwechsel und verzögerte Platzierung präzisieren NAV-002, NAV-003 und NAV-005. | Modellgeprüft. [Kern und Lifecycle](docs/decision-notes/core.md) |
+| NAV-011 | Der gepinnte Compose-Pilot bindet die tatsächlich gerenderten Menü-/Tab-Aktionen. NAV-006 bleibt Soll für die vollständige obere Navigation. | Modellgeprüft und Hook statisch geprüft. [Compose-Pilot](docs/decision-notes/compose.md) |
+| NAV-012 | Suchübersicht an Original-Header, Epoxy-Modell und aktive Holder binden. Abhängigkeiten NAV-003, NAV-005 und NAV-008. | Modellgeprüft und Hook statisch geprüft. [Genre-Owner](docs/decision-notes/genres.md), [Such-Audit](docs/decision-notes/search-audit.md) |
+| NAV-013 | Gepinnte Dispatch-, Refresh- und Owner-Patches komponieren. Neue Such-Lifecycle-Hooks ändern `classes3.dex`; die Atmos-Zielmethode wird weiterhin separat verglichen. | Owner-Patches einschließlich Negativkontrollen statisch geprüft. [Patch-Komposition](docs/decision-notes/integration.md), [DEX-Prüfung](docs/decision-notes/dex-verification.md) |
+
+## Pflege
+
+Die [Arbeitsanweisung](AGENTS.md#5-entscheidungsregister-und-parallele-änderungen) regelt die Integration. Ein neuer Eintrag erhält eine fortlaufende `NAV-xxx`-ID und einen Indexeintrag. Status, Bezugsstand, Codepfade und Methoden, Begründung und verworfene Optionen, Abhängigkeiten, Sonderfälle sowie konkrete Nachweise sind Pflicht. Bei Ablösung bleiben beide IDs auffindbar und verweisen aufeinander. Für Änderungen am selben Beschluss werden der bestehende Eintrag und sein Bezugsstand aktualisiert, solange die Entscheidung weitergilt.

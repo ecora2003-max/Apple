@@ -89,6 +89,7 @@ public final class NativeComposeControl implements RegisteredComponentAdapter.Co
         if (!closed) {
             requester.nativeFocusChanged(hasFocus);
             if (hasFocus) adapter.nativeFocused(binding, route, scope);
+            else adapter.nativeFocusLost(binding);
         }
     }
 
@@ -97,6 +98,7 @@ public final class NativeComposeControl implements RegisteredComponentAdapter.Co
         cancelExpiry();
         // Bounded failure, never a polling or retry loop. Success must be native-confirmed.
         Runnable timeout = () -> {
+            if (pendingRequest != request) return;
             pendingRequest = null;
             expiry = null;
             requester.cancel(request);
@@ -123,12 +125,12 @@ public final class NativeComposeControl implements RegisteredComponentAdapter.Co
     }
 
     private void cancelExpiry() {
-        if (pendingRequest != null) requester.cancel(pendingRequest);
+        FocusController.Request previous = pendingRequest;
+        Runnable oldExpiry = expiry;
         pendingRequest = null;
-        if (expiry != null) {
-            handler.removeCallbacks(expiry);
-            expiry = null;
-        }
+        expiry = null;
+        if (oldExpiry != null) handler.removeCallbacks(oldExpiry);
+        if (previous != null) requester.cancel(previous);
     }
 
     @Override public void close() {

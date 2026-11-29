@@ -1,12 +1,12 @@
 # Implementierungsstand
 
-**Stand 29.11.2026 – Fortsetzungsphase 2 teilweise umgesetzt; native Seitenowner und Laufzeitabnahme offen.** Die gemeinsame Android-Integrationsschicht und der tatsächliche opt-in Eingabeeinstieg sind statisch eingebunden.
+**Stand 29.11.2026 – Fortsetzungsphase 2: zentrale Integration mit nativen Pilotownern umgesetzt und statisch geprüft; Laufzeitabnahme offen.** Die gemeinsame Android-Integrationsschicht, der opt-in Eingabeeinstieg, der SearchLanding-Owner und die Compose-Tabzeile sind miteinander eingebunden.
 
 **Fortsetzungsphase 1 abgeschlossen:** Der Codex-Arbeitsstand `443289f` wurde übernommen; die lokal vorhandenen, gepinnten APKM-Archive wurden erneut verifiziert. 77 JVM-Modellszenarien, Android-SDK-Kompilierung, D8 und die statischen Basis-/Refresh-Builds sind erneut bestanden. Der bisherige TV-Signaturschlüssel ist in der Fortsetzungsumgebung lokal verfügbar und durch eine Signaturprobe bestätigt. Die übrige native App-Anbindung und die Geräteabnahme bleiben offen.
 
 ## Aktueller nächster Schritt
 
-Die tatsächlichen Render-/Holder-Owner je Route an die gemeinsame Integrationsschicht anschließen, beginnend mit Hauptleiste/seitlichen Aktionen, Mediathek und Suchseiten. Dazu die Übergabe der Originalmodell-IDs, Originalaktionen, nativen FocusRequester, Holder-Callbacks und Positionsanker im laufenden Paket prüfen. Siehe [Native Bindungsschicht](NATIVE_BINDING_CONTRACT.md). Die Laufzeitprüfung von P0 benötigt ein per ADB erreichbares Gerät mit ARMv7-Unterstützung. Der physische Philips war in der Umgebung nicht verbunden. Prüfsummen und erwartetes Zertifikat stehen in [BASELINE.md](BASELINE.md).
+Fortsetzungsphase 3 (P4): die Pilotowner für Hauptleiste und Suchübersicht ausbauen, seitliche Aktionen, Mediathek, Suchverlauf und IME anschließen; die übrigen Render-/Holder-Owner danach nach den gemeinsamen Verträgen integrieren. Dazu die Übergabe der Originalmodell-IDs, Originalaktionen, nativen FocusRequester, Holder-Callbacks und Positionsanker im laufenden Paket prüfen. Siehe [Native Bindungsschicht](NATIVE_BINDING_CONTRACT.md). Die Laufzeitprüfung von P0 benötigt ein per ADB erreichbares Gerät mit ARMv7-Unterstützung. Der physische Philips war in der Umgebung nicht verbunden. Prüfsummen und erwartetes Zertifikat stehen in [BASELINE.md](BASELINE.md).
 
 ## Fortsetzungsphase 1 – Arbeitsumgebung und Wiederholungsnachweis
 
@@ -26,6 +26,8 @@ Die Fortsetzungsphase 1 ist eine Arbeitsumgebungs-Wiederherstellung und **nicht 
 
 ## Fortsetzungsphase 2 – gemeinsame native Integrationsschicht
 
+Zwischenstand des Commit `4a8b3f8` (vor den Pilotownern):
+
 | Kontrolle | Ergebnis vom 29.11.2026 |
 |---|---|
 | Fenster-/Scope-Vertrag | `BoundNavigationSession` mit tokenbasierter Route, InputRouter, History, Suspend-/Resume-Handoff; `AndroidWindowNavigation` mit nativem Fensterlifecycle, bewusstem Opt-in und Originaldispatch für noch nicht registrierte Routen. |
@@ -36,6 +38,20 @@ Die Fortsetzungsphase 1 ist eine Arbeitsumgebungs-Wiederherstellung und **nicht 
 | Privater Integrationsbuild | `tools/build_navigation_fixture.py`, unsignierter Fixture SHA-256 `5a26e0f36f5567d239fd7eb81d3c6c13ee9ccfb302a067402f98992df7494e76`. Gegenüber dem bereits geprüften Refresh-Build ausschließlich `classes.dex` und `classes5.dex` geändert; ZIP-Prüfung/16-KiB-Alignment und native API-Verträge bestanden. `classes3.dex` (Atmos) SHA-256 `3db9d6910041c0feccfeef32dec84fcc94a2e424aadd63a9f813ac09ef1189df` und alle 25 ARMv7-Bibliotheken bytegenau erhalten. Mediathek-Refresh enthalten. |
 | Abnahme / verbleibende Integration | Keine native Routenregistrierung an den Original-Render-/Holder-Ownern aktiviert. Neuer Dispatcher beansprucht noch keine Bediensequenzen für solche Routen; TV-Basis startet nicht nachweislich, da kein ADB-Gerät erreichbar. **Nicht als fertig integrierte TV-Version oder P1–P3-Abnahme behandeln.** Alle 52 Laufzeitabnahmen offen. Kein Release und kein Drive-Upload. |
 
+### Ergänzung: Pilotowner und Integration nach `4a8b3f8`
+
+| Kontrolle | Ergebnis |
+|---|---|
+| Core / Lifecycle | Scope-basierter Handoff, Wiederabgleich des tatsächlichen nativen Fokus nach Suspendierung, Abbruch alter Requests/Armed-Holds/Scrollanimationen, einmaliger Recycler-Timeout, aktuelle Control-Identität und Peers bei geänderter Fokusberechtigung. [NAV-010](../DECISIONS.md#fortsetzungsphase-2). |
+| Recycler/Epoxy | `SearchLandingOwner` nutzt echte native Headeraktion, deklarierte Y0-Modellids/-Indizes und tatsächlich montierte Holder. Ältere Modellviews werden nur bei identisch belegter Tile-ID/Zeile/Spalte akzeptiert. Direkte native Indexmaterialisierung und Clip-/Artwork-Positionierung, keine Koordinaten-Zielsuche. [NAV-012](../DECISIONS.md#fortsetzungsphase-2). |
+| Compose | `PinnedTopComposeOwner` ergänzt die echten Compose-Modifier um FocusRequester/onFocusChanged und RememberObserver-Lifecycle; Originalaktionen und Tabzustand bleiben erhalten. Modellreihenfolge der nativen Menü-/Tabzeile. Seitliche Aktionen, visuelle Tabblase sowie explizite Content-/Top-Kanten noch P4. [NAV-011](../DECISIONS.md#fortsetzungsphase-2). |
+| Tests | Alle 16 JVM-Testsuiten bestanden, darunter 24 Binding-Integration-Szenarien, 5 Fokusgruppen-Szenarien, 9 Compose-Tab-Assertions und separate Genre-Modell-/Holder-Identitätsfixtures. Android-SDK-Kompilierung und D8 API 30 bestanden. |
+| Build-Gates | Search-Hooks an `onViewCreated/onDestroyView` und Compose-Hooks an fünf tatsächlichen Render-/Modellmethoden; geprüfte Instruktionsfolge, Branchziele, unveränderte übrige Disassembly und kontrollierte Negativfälle. Die neue Search-Anbindung ändert `classes3.dex`; Atmos-Zielmethode statisch unverändert, alle 25 Bibliotheken byteidentisch. [NAV-013](../DECISIONS.md#fortsetzungsphase-2). |
+| Finaler privater Integrationsbuild | SHA-256 `20a752c4062e9b37e4eb85969bedd495127bc2ec300d826230cd46c2d5a868ac`; erneuter `patch_fixture`-Lauf mit bereits verifiziertem Refresh-Fixture und finalem Quellcode bestanden. Der vollständige APKM-Builder wurde vor dem letzten Pilot-Quellcode-Fix ebenfalls erfolgreich ausgeführt. Ausschließlich classes.dex/classes2.dex/classes3.dex/classes5.dex gegenüber Refresh-Fixture ersetzt; DEX-Header, exakte Companion-Methoden, ZIP und 16-KiB-Alignment geprüft. |
+| Freigabegrenze | Die gemeinsame Integrationsschicht ist für weitere Owner vorbereitet. Die Pilotowner sind kein abgeschlossener P4; tatsächliche Route-/Holder-Callbacks, Maße, Fokusdarstellung und Laufzeitabläufe müssen am Gerät bestätigt werden. Alle 52 Laufzeitabnahmen verbleiben offen. Keine signierte Release-APK/kein Drive-Upload. |
+
+Die Entscheidungsdetails sind im [persistenten Entscheidungsregister](../DECISIONS.md) und dessen Detailnotizen festgehalten. Das Register ersetzt weder Soll-Spezifikation noch Abnahmeprotokoll.
+
 Detaillierter Wiederaufnahmevertrag und native APIs: [NATIVE_BINDING_CONTRACT.md](NATIVE_BINDING_CONTRACT.md). Fortschrittscommit erfolgt auf dem bestehenden Arbeitsbranch. Das private APK-Integrationsfixture bleibt außerhalb des Repositorys.
 
 ## Arbeitspakete
@@ -43,10 +59,10 @@ Detaillierter Wiederaufnahmevertrag und native APIs: [NATIVE_BINDING_CONTRACT.md
 | Paket | Inhalt | Status | Nachweis |
 |---|---|---|---|
 | P0 | Originalbasis und Entfernung alter Navigation | Statischer Teil und Kompatibilitätsbuild geprüft, Laufzeit offen | Commit `4bef090`, siehe [BASELINE.md](BASELINE.md) |
-| P1 | NavigationGraph, InputRouter, FocusController, Adapter, History | Kern und gemeinsame native Ports/Dispatch statisch eingebunden, konkrete Route-Owner offen | `BindingIntegrationTest`, `NavigationCoreTest`, `InputRouterTest` |
-| P2 | Native Fokus-/Auswahl-/Zustandsdarstellung | Darstellungsvertrag + native Gruppenports geprüft, Originalrenderer offen | `FocusPresentationTest`, `FocusPresentationGroupTest` |
-| P3 | Anker, Positionierung, Animation, Clip und Lazy-Adapter | Planer, Steuerung und native gesicherte Index-/Scrollports geprüft, exakte Route-Layoutintegration offen | `PositionFixtureTest`, `BindingIntegrationTest` |
-| P4 | Top/Bottom, Hauptseiten, Mediathek, Genre-/Suchseiten | Graphen geprüft, Mediathek-Refresh statisch eingebunden | `TopToolbarTest`, `ToolbarRegistrationTest`, `MainContentNavigationTest`, `SearchNavigationTest`. Laufzeitprüfung und übrige App-Anbindung offen |
+| P1 | NavigationGraph, InputRouter, FocusController, Adapter, History | Kern und gemeinsame native Ports/Dispatch sowie erste Route-Owner statisch eingebunden; Laufzeit offen | `BindingIntegrationTest`, `NavigationCoreTest`, `InputRouterTest` |
+| P2 | Native Fokus-/Auswahl-/Zustandsdarstellung | Darstellungsvertrag + native Gruppenports, Genre-View-Pilot geprüft; weitere Originalrenderer (inkl. Compose-Darstellung) offen | `FocusPresentationTest`, `FocusPresentationGroupTest` |
+| P3 | Anker, Positionierung, Animation, Clip und Lazy-Adapter | Planer, Steuerung, native Index-/Scrollports und Genre-Pilot statisch geprüft; exakte Route-Layoutintegration und Laufzeit offen | `PositionFixtureTest`, `BindingIntegrationTest` |
+| P4 | Top/Bottom, Hauptseiten, Mediathek, Genre-/Suchseiten | Graphen geprüft, Mediathek-Refresh und Suche/Top-Pilotowner statisch eingebunden | `TopToolbarTest`, `ToolbarRegistrationTest`, `MainContentNavigationTest`, `SearchNavigationTest`. Laufzeitprüfung und übrige App-Anbindung offen |
 | P5 | Details, Artists, Mehrzeilenlisten und Shelves | Detailgraph geprüft, App-Anbindung offen | `DetailNavigationTest` |
 | P6 | Player, Queue, Lyrics, Video, Cast, Timer | Seek-, Queue-, Video- und Lyrics-Modi auf Modellebene geprüft | `NativeEditModeTest`, `MediaInputTest`. Native Medienrouten und Ausgabefunktionen offen |
 | P7 | Mediathek-/Playlistverwaltung und Downloads | Umordnungsmodus auf Modellebene geprüft | `NativeEditModeTest`. Native Verwaltungsrouten offen |
@@ -62,7 +78,7 @@ Verbindliche Test-IDs mit exakten Kriterien im [Hauptdokument, Abschnitt 14](APP
 
 | Datum | Paket / Test-ID | Ergebnis | Befehl / Commit / Geräte- oder anderer Nachweis | Offene Abweichung |
 |---|---|---|---|---|
-| 29.11.2026 | P1–P3, Fortsetzungsphase 2 | 90 Modelltests, native SDK-Kompilierung, D8 und statischer Integrationsbuild bestanden | `BindingIntegrationTest`, `FocusPresentationGroupTest`, `tools/build_navigation_fixture.py` | Konkrete Original-Owner und Laufzeit offen; keine Abnahme. |
+| 29.11.2026 | P1–P3, Fortsetzungsphase 2 | 90 Modelltests, native SDK-Kompilierung, D8 und statischer Integrationsbuild bestanden | `BindingIntegrationTest`, `FocusPresentationGroupTest`, `tools/build_navigation_fixture.py` | Zwischenstand vor Pilotownern; Laufzeit offen, keine Abnahme. |
 | 29.11.2026 | P1–P3 | JVM-Tests bestanden | `tools/test-navigation.sh` | Die Tests verwenden kontrollierte Modelle und ersetzen keinen Nachweis am tatsächlichen Android-Layout. |
 | 29.11.2026 | P4–P5 | JVM-Tests bestanden | `tools/test-navigation.sh` | Einschließlich seitlicher Toolbar-Aktionen, Rückkehr aus Top und natürlicher Rastergrenze. Sichtbarkeit, Maße und native Callbacks im App-Prozess offen. |
 | 29.11.2026 | P6–P8 | JVM-Tests bestanden | `NativeEditModeTest`, `MediaInputTest` | Bestätigen, Abbrechen, Umordnen, verdeckte Videoelemente und manuelle Liedtextnavigation mit kontrollierten nativen Schnittstellen. |

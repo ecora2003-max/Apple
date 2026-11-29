@@ -76,6 +76,7 @@ public final class AndroidWindowNavigation implements AutoCloseable,
 
     /** Statically inserted at the native activity dispatch boundary. No callback proxy. */
     public static boolean dispatch(Activity activity, KeyEvent event) {
+        if (!AndroidInputDispatcher.isNavigationEvent(event)) return false;
         AndroidWindowNavigation window = WINDOWS.get(activity);
         if (window == null && isTelevision(activity)
                 && !activity.isFinishing() && !activity.isDestroyed()
@@ -93,10 +94,16 @@ public final class AndroidWindowNavigation implements AutoCloseable,
 
     public BoundNavigationSession session() { return session; }
 
-    /** IME/editing, native modal or external handoff explicitly declared by the route owner. */
+    /** Window-wide native handoff. Route owners should use the scoped overload instead. */
     public void setNativeInput(boolean nativeInput) {
         this.nativeInput = nativeInput;
         updateOwnership();
+    }
+
+    /** Native handoff declared by the exact live route owner, not a stale callback. */
+    public boolean setNativeInput(BoundNavigationSession.Scope scope, boolean nativeInput) {
+        updateOwnership();
+        return session.setNativeInput(scope, nativeInput);
     }
 
     private void updateOwnership() {

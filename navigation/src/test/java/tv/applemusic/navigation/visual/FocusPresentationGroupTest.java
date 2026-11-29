@@ -12,6 +12,12 @@ public final class FocusPresentationGroupTest {
         group.onNativeFocusChanged(a.item, true);
         equal(FocusStyle.FOCUSED_SCALE, a.presentation.visualScale);
         equal(FocusStyle.DIMMED_BRIGHTNESS, b.presentation.contentBrightness);
+        a.enabled = false;
+        group.refreshItem(a.item);
+        equal(1.0, b.presentation.contentBrightness);
+        a.enabled = true;
+        group.refreshItem(a.item);
+        equal(FocusStyle.DIMMED_BRIGHTNESS, b.presentation.contentBrightness);
         a.focused = false;
         b.focused = true;
         group.onNativeFocusChanged(b.item, true);
@@ -29,7 +35,19 @@ public final class FocusPresentationGroupTest {
         group.context(false, true, false);
         equal(1.0, a.presentation.visualScale);
         equal(1.0, a.presentation.contentBrightness);
-        System.out.println("FocusPresentationGroupTest: 3 native-state group model scenarios passed");
+        // Some frameworks retain real focus across temporary disabled state.
+        a.focused = false;
+        group.onNativeFocusChanged(a.item, false);
+        Item c = new Item("c", group);
+        group.context(true, true, false);
+        a.enabled = false;
+        a.focused = true;
+        group.onNativeFocusChanged(a.item, true);
+        equal(1.0, c.presentation.contentBrightness);
+        a.enabled = true;
+        group.refreshItem(a.item);
+        equal(FocusStyle.DIMMED_BRIGHTNESS, c.presentation.contentBrightness);
+        System.out.println("FocusPresentationGroupTest: 5 native-state group model scenarios passed");
     }
 
     private static final class Item implements NativeFocusBinding.Component {
@@ -37,6 +55,7 @@ public final class FocusPresentationGroupTest {
         final NativeFocusBinding.Item item;
         FocusStyle.Presentation presentation;
         boolean focused;
+        boolean enabled = true;
 
         Item(String id, FocusPresentationGroup group) {
             item = binding.bind("route", "scope", "shelf", id, FocusStyle.Role.MEDIA);
@@ -44,7 +63,7 @@ public final class FocusPresentationGroupTest {
         }
 
         @Override public FocusStyle.State readNativeState(NativeFocusBinding.Item item) {
-            return new FocusStyle.State(true, true, true, focused, false, false, false, false, false);
+            return new FocusStyle.State(true, enabled, true, focused, false, false, false, false, false);
         }
         @Override public void present(FocusStyle.Presentation value) { presentation = value; }
         @Override public void clearPresentation() { presentation = null; }

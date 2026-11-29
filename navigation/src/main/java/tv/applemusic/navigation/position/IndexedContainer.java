@@ -12,9 +12,22 @@ import tv.applemusic.navigation.RegisteredComponentAdapter;
  * registering the holder for its current model key and index. No scroll-to-search.
  */
 public final class IndexedContainer implements RegisteredComponentAdapter.Container {
+    /** The native adapter index could not be realized in its current lifecycle/layout. */
+    public static final class NativeUnavailable extends RuntimeException {
+        private static final long serialVersionUID = 1L;
+    }
+
     public interface NativeLayout {
         /** Native jump to the known adapter index; no repeated exploratory scrolling. */
         void realizeIndex(int index, FocusController.Request request);
+        /**
+         * Native event-loop deadline; Android owners must schedule a single bounded
+         * failure rather than polling or retrying layout. Pure model fixtures may
+         * instead report explicit availability via unavailable().
+         */
+        default PositionController.Motion scheduleRealizationTimeout(Runnable timeout) {
+            return () -> {};
+        }
         /** One plan for the measured native container after actual focus. */
         void plan(RegisteredComponentAdapter.Control control, FocusController.Request request,
                 Consumer<RegisteredComponentAdapter.Plan> ready);
@@ -26,6 +39,7 @@ public final class IndexedContainer implements RegisteredComponentAdapter.Contai
     private FocusController.Request target;
     private int index;
     private Consumer<Boolean> callback;
+    private PositionController.Motion deadline;
 
     public IndexedContainer(NativeLayout layout) {
         this.layout = Objects.requireNonNull(layout);
@@ -38,8 +52,19 @@ public final class IndexedContainer implements RegisteredComponentAdapter.Contai
         }
         target = request;
         index = modelIndex;
-        callback = ready;
-        layout.realizeIndex(modelIndex, request);
+        callback = Objects.requireNonNull(ready);
+        PositionController.Motion scheduled = Objects.requireNonNull(
+                layout.scheduleRealizationTimeout(() -> unavailable(request)));
+        if (target == request) {
+            deadline = scheduled;
+            try {
+                layout.realizeIndex(modelIndex, request);
+            } catch (NativeUnavailable failure) {
+                unavailable(request);
+            }
+        } else {
+            scheduled.cancel();
+        }
     }
 
     /** Native holder attach/bind event only, including the model index actually bound. */
@@ -61,6 +86,7 @@ public final class IndexedContainer implements RegisteredComponentAdapter.Contai
         Consumer<Boolean> completion = callback;
         target = null;
         callback = null;
+        clearDeadline();
         completion.accept(ready);
     }
 
@@ -69,8 +95,15 @@ public final class IndexedContainer implements RegisteredComponentAdapter.Contai
         if (target == request) {
             target = null;
             callback = null;
+            clearDeadline();
         }
         layout.cancel(request);
+    }
+
+    private void clearDeadline() {
+        PositionController.Motion old = deadline;
+        deadline = null;
+        if (old != null) old.cancel();
     }
 
     @Override

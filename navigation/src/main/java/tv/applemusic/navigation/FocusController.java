@@ -59,6 +59,11 @@ public final class FocusController {
         default Map<String, Integer> captureScrollOffsets() {
             return Collections.emptyMap();
         }
+
+        /** Actual focus on a registered live component, e.g. after a native handoff. */
+        default NavigationGraph.Key nativeFocusedKey() {
+            return null;
+        }
     }
 
     private final NavigationHistory history;
@@ -67,6 +72,11 @@ public final class FocusController {
     private NavigationGraph.Key confirmed;
     private Request current;
     private boolean awaitingFocus;
+    private boolean awaitingMaterialization;
+    private boolean cancelling;
+    private boolean nativeAdoptionEnabled = true;
+    private NavigationGraph.Cursor invalidatedModelCursor;
+    private Runnable nativeFocusObserver = () -> {};
 
     public FocusController(NavigationHistory history) {
         this.history = Objects.requireNonNull(history);
@@ -80,7 +90,10 @@ public final class FocusController {
         Objects.requireNonNull(next);
         Objects.requireNonNull(nextAdapter);
         boolean sameScope = graph != null && graph.route.equals(next.route) && graph.scope.equals(next.scope);
-        NavigationGraph.Cursor previous = sameScope ? graph.cursor(logicalFocus()) : null;
+        NavigationGraph.Cursor previous = sameScope
+                ? (invalidatedModelCursor == null ? graph.cursor(logicalFocus()) : invalidatedModelCursor)
+                : null;
+        invalidatedModelCursor = null;
         NavigationGraph.Key priorConfirmed = sameScope && adapter == nextAdapter ? confirmed : null;
         cancelCurrent();
         graph = next;
@@ -98,6 +111,7 @@ public final class FocusController {
         cancelCurrent();
         graph = null;
         adapter = null;
+        invalidatedModelCursor = null;
         confirmed = null;
     }
 
@@ -106,7 +120,47 @@ public final class FocusController {
     }
 
     public void cancelPendingWork() {
+        invalidatedModelCursor = null;
         cancelCurrent();
+    }
+
+    /** Invalidate old bindings/indices now, but preserve the logical cursor for graph update. */
+    void invalidateNativeModel(Adapter source) {
+        if (graph != null && adapter == source) {
+            if (invalidatedModelCursor == null) invalidatedModelCursor = graph.cursor(logicalFocus());
+            nativeFocusObserver.run();
+            cancelCurrent();
+        }
+    }
+
+    /** Independent focus transitions invalidate in-progress physical key actions. */
+    void setNativeFocusObserver(Runnable observer) {
+        nativeFocusObserver = Objects.requireNonNull(observer);
+    }
+
+    /** Window/route ownership controls independent focus adoption, including IME handoff. */
+    void setNativeAdoptionEnabled(boolean enabled) {
+        nativeAdoptionEnabled = enabled;
+    }
+
+    /** Reconcile against known live bindings, not against screen coordinates or a View tree. */
+    void reconcileNativeFocus() {
+        if (graph != null && nativeAdoptionEnabled && !awaitingFocus) {
+            NavigationGraph.Key key = adapter.nativeFocusedKey();
+            if (graph.available(key) != null) adoptNativeFocus(graph.route, graph.scope, key);
+        }
+    }
+
+    /**
+     * Native loss or recycling ends any position work driven by that live binding.
+     * Keep the last confirmed model key for restoration; activation still checks actual focus.
+     * Temporary loss during indexed realization is not an independent navigation event.
+     */
+    public void nativeFocusLost(Adapter source, NavigationGraph.Key key) {
+        if (adapter == source && !awaitingFocus && !cancelling && Objects.equals(confirmed, key)) {
+            nativeFocusObserver.run();
+            cancelCurrent();
+        }
     }
 
     public NavigationGraph.Key confirmedFocus() {
@@ -151,15 +205,15 @@ public final class FocusController {
 
     /** Adopt independently directed native focus, for example after touch or a native handoff. */
     public void adoptNativeFocus(String route, String scope, NavigationGraph.Key key) {
-        if (graph == null || !graph.route.equals(route) || !graph.scope.equals(scope)) {
+        // Recycler/Compose focus can temporarily move while materializing an indexed
+        // target. Only that initiating request's confirmed native result may finish it.
+        if (!nativeAdoptionEnabled || graph == null || !graph.route.equals(route)
+                || !graph.scope.equals(scope) || awaitingFocus || cancelling
+                || Objects.equals(confirmed, key)) {
             return;
         }
-        if (awaitingFocus && current.target.key.equals(key)) {
-            return;
-        }
-        if (Objects.equals(confirmed, key)) {
-            return;
-        }
+        nativeFocusObserver.run();
+        invalidatedModelCursor = null;
         cancelCurrent();
         confirmed = graph.available(key) == null ? null : key;
         history.remember(graph, confirmed);
@@ -171,6 +225,7 @@ public final class FocusController {
 
     private void request(NavigationGraph.Node target, NavigationGraph.Direction direction,
             boolean alignToStart, NavigationHistory.Frame frame) {
+        invalidatedModelCursor = null;
         cancelCurrent();
         Request request = new Request(graph, target, direction, alignToStart, frame);
         current = request;
@@ -180,6 +235,7 @@ public final class FocusController {
             return;
         }
         if (result == FocusResult.NOT_REALIZED) {
+            awaitingMaterialization = true;
             adapter.materialize(request, ready -> afterMaterialization(request, Boolean.TRUE.equals(ready)));
         } else if (result != FocusResult.PENDING_NATIVE) {
             finishFocus(request, result == FocusResult.CONFIRMED);
@@ -188,13 +244,14 @@ public final class FocusController {
 
     /** A native component may confirm asynchronously (e.g. a Compose focus event). */
     public void completeNativeFocus(Request request, boolean focused) {
-        if (isCurrent(request)) {
+        if (isCurrent(request) && !awaitingMaterialization) {
             finishFocus(request, focused);
         }
     }
 
     private void afterMaterialization(Request request, boolean ready) {
-        if (isCurrent(request)) {
+        if (isCurrent(request) && awaitingMaterialization) {
+            awaitingMaterialization = false;
             FocusResult result = ready ? adapter.tryFocus(request) : FocusResult.REJECTED;
             if (result != FocusResult.PENDING_NATIVE) {
                 finishFocus(request, result == FocusResult.CONFIRMED);
@@ -211,13 +268,21 @@ public final class FocusController {
             return;
         }
         awaitingFocus = false;
+        awaitingMaterialization = false;
         if (focused) {
             confirmed = request.target.key;
             history.remember(graph, confirmed);
             adapter.position(request);
         } else {
             current = null;
-            adapter.targetUnavailable(request);
+            request.cancelled = true;
+            Adapter source = adapter;
+            NavigationGraph snapshot = graph;
+            source.targetUnavailable(request);
+            // During realization a native container may have temporarily focused a
+            // different item. If the request fails, synchronize that actual focus
+            // rather than navigate/activate from a stale pre-realization cursor.
+            if (adapter == source && graph == snapshot && current == null) reconcileNativeFocus();
         }
     }
 
@@ -225,9 +290,18 @@ public final class FocusController {
         Request old = current;
         current = null;
         awaitingFocus = false;
+        awaitingMaterialization = false;
         if (old != null) {
             old.cancelled = true;
-            adapter.cancel(old);
+            // Native scroll interruption can itself emit focus events. They
+            // are part of the superseded transaction, not external movement.
+            boolean wasCancelling = cancelling;
+            cancelling = true;
+            try {
+                adapter.cancel(old);
+            } finally {
+                cancelling = wasCancelling;
+            }
         }
     }
 }

@@ -1,6 +1,9 @@
 package tv.applemusic.navigation.host;
 
 import android.view.View;
+import android.os.Handler;
+import android.os.Looper;
+import android.util.Log;
 
 import java.lang.reflect.Method;
 import java.util.Objects;
@@ -10,6 +13,7 @@ import java.util.function.IntSupplier;
 import tv.applemusic.navigation.FocusController;
 import tv.applemusic.navigation.RegisteredComponentAdapter;
 import tv.applemusic.navigation.position.IndexedContainer;
+import tv.applemusic.navigation.position.PositionController;
 
 /**
  * Version-pinned RecyclerView/Epoxy native methods in the verified 7.0.0 basis:
@@ -24,6 +28,8 @@ public final class PinnedRecyclerLayout implements IndexedContainer.NativeLayout
         void cancel(FocusController.Request request);
     }
 
+    private static final long REALIZATION_TIMEOUT_MS = 1500L;
+    private final Handler handler = new Handler(Looper.getMainLooper());
     private final View recycler;
     private final Method jump;
     private final Method stop;
@@ -49,7 +55,13 @@ public final class PinnedRecyclerLayout implements IndexedContainer.NativeLayout
     @Override
     public void realizeIndex(int index, FocusController.Request request) {
         active = request;
-        invoke(jump, index);
+        if (!invoke(jump, index)) throw new IndexedContainer.NativeUnavailable();
+    }
+
+    @Override
+    public PositionController.Motion scheduleRealizationTimeout(Runnable timeout) {
+        handler.postDelayed(timeout, REALIZATION_TIMEOUT_MS);
+        return () -> handler.removeCallbacks(timeout);
     }
 
     @Override
@@ -57,8 +69,8 @@ public final class PinnedRecyclerLayout implements IndexedContainer.NativeLayout
             Consumer<RegisteredComponentAdapter.Plan> ready) {
         if (request.isCancelled()) return;
         active = request;
-        invoke(stop);
-        placement.plan(control, request, ready);
+        if (invoke(stop)) placement.plan(control, request, ready);
+        else ready.accept(new RegisteredComponentAdapter.Plan(null, null, true));
     }
 
     @Override
@@ -72,11 +84,15 @@ public final class PinnedRecyclerLayout implements IndexedContainer.NativeLayout
 
     @Override public int offset() { return offset.getAsInt(); }
 
-    private void invoke(Method method, Object... arguments) {
+    private boolean invoke(Method method, Object... arguments) {
         try {
             method.invoke(recycler, arguments);
+            return true;
         } catch (ReflectiveOperationException error) {
-            throw new IllegalStateException("Pinned RecyclerView invocation failed", error);
+            // Native holders/index state can become invalid during lifecycle changes.
+            // Don't retry by exploratory scrolling or abort original activity dispatch.
+            Log.w("TVNativeLayout", "Pinned RecyclerView operation unavailable");
+            return false;
         }
     }
 }

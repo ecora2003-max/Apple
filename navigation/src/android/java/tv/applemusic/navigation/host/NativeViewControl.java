@@ -105,6 +105,7 @@ public final class NativeViewControl implements RegisteredComponentAdapter.Contr
     }
 
     @Override public void onGlobalFocusChanged(View previous, View next) {
+        if (previous == view && next != view) adapter.nativeFocusLost(binding);
         if (next == view && view.isFocused()) {
             adapter.nativeFocused(binding, route, scope);
         }

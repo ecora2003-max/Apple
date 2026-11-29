@@ -95,10 +95,25 @@ public final class RegisteredComponentAdapter implements FocusController.Adapter
                 throw new IllegalArgumentException("Unknown container " + slot.container);
             }
         }
+        // A changed native model invalidates both pending indexed requests and any
+        // position motion, even before its corresponding graph snapshot is rebound.
+        // Identical mapping snapshots might arrive on every native recomposition.
+        if (sameModel(slots)) return;
+        focus.invalidateNativeModel(this);
         model.clear();
         model.putAll(slots);
         bindings.keySet().retainAll(model.keySet());
         byControl.values().removeIf(binding -> !isCurrent(binding));
+    }
+
+    private boolean sameModel(Map<NavigationGraph.Key, Slot> slots) {
+        if (!slots.keySet().equals(model.keySet())) return false;
+        for (Map.Entry<NavigationGraph.Key, Slot> entry : slots.entrySet()) {
+            Slot previous = model.get(entry.getKey());
+            Slot next = entry.getValue();
+            if (previous.index != next.index || !previous.container.equals(next.container)) return false;
+        }
+        return true;
     }
 
     public Binding bind(NavigationGraph.Key key, Control control) {
@@ -124,8 +139,22 @@ public final class RegisteredComponentAdapter implements FocusController.Adapter
         if (bindings.remove(binding.key, binding)) {
             byControl.remove(binding.control, binding);
             if (pendingBinding == binding) {
-                finishPending(false);
+                FocusController.Request request = pending;
+                pending = null;
+                pendingBinding = null;
+                binding.control.cancel(request);
+                focus.completeNativeFocus(request, false);
             }
+            // A detached/recycled target must not continue an animation against
+            // an old native instance, even if its stable key remains in the model.
+            focus.nativeFocusLost(this, binding.key);
+        }
+    }
+
+    /** Actual focus-loss callback from the registered native component. */
+    public void nativeFocusLost(Binding binding) {
+        if (isCurrent(binding) && !binding.control.focused()) {
+            focus.nativeFocusLost(this, binding.key);
         }
     }
 
@@ -157,8 +186,10 @@ public final class RegisteredComponentAdapter implements FocusController.Adapter
         pending = null;
         pendingBinding = null;
         if (request != null) {
-            focus.completeNativeFocus(request, result && isCurrent(binding)
-                    && binding.control.usable() && binding.control.focused());
+            boolean confirmed = result && isCurrent(binding)
+                    && binding.control.usable() && binding.control.focused();
+            if (!confirmed) binding.control.cancel(request);
+            focus.completeNativeFocus(request, confirmed);
         }
     }
 
@@ -210,7 +241,8 @@ public final class RegisteredComponentAdapter implements FocusController.Adapter
         }
         long revision = position.begin();
         containers.get(slot.container).position(binding.control, request, plan -> {
-            if (!request.isCancelled() && isCurrent(binding) && binding.control.focused()
+            if (plan != null && !request.isCancelled() && isCurrent(binding)
+                    && binding.control.usable() && binding.control.focused()
                     && model.get(binding.key) == slot) {
                 position.position(revision, plan.horizontal, plan.vertical, plan.reducedMotion);
             }
@@ -242,6 +274,20 @@ public final class RegisteredComponentAdapter implements FocusController.Adapter
     @Override
     public void targetUnavailable(FocusController.Request request) {
         cancel(request);
+    }
+
+    @Override
+    public NavigationGraph.Key nativeFocusedKey() {
+        NavigationGraph.Key key = null;
+        for (Binding binding : bindings.values()) {
+            if (binding.control.usable() && binding.control.focused()) {
+                // Inconsistent/pending native state: don't choose between duplicate
+                // confirmations based on incidental map ordering.
+                if (key != null) return null;
+                key = binding.key;
+            }
+        }
+        return key;
     }
 
     @Override

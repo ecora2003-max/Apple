@@ -2,13 +2,14 @@
 
 Ziel dieses Projekts ist eine nachvollziehbare, layoutbasierte TV-Bedienung der vorhandenen Apple Music Android-App für Google TV (insbesondere Philips 55OLED708/12). Die neue Navigation soll den früheren geometrischen Fokus- und Suchscroll-Ansatz vollständig ersetzen. Echte Komponentenaktionen und native Fokuszustände werden von der logischen Navigation und animierten Scrollposition getrennt.
 
-**Status:** Der Navigationskern, die gemeinsam nutzbaren nativen Bindungsports und der opt-in Eingabeeinstieg liegen vor; der unsignierte ARMv7-Integrationsbuild ist statisch geprüft. Die konkrete Anbindung aller Seitenowner und die Abnahme im laufenden Apple Music stehen aus. Details stehen im [Implementierungsstand](docs/IMPLEMENTATION_STATUS.md).
+**Status:** Der Navigationskern, die gemeinsam nutzbaren nativen Bindungsports und der opt-in Eingabeeinstieg liegen vor; der unsignierte ARMv7-Integrationsbuild ist statisch geprüft. Die erste native Search-/Compose-Pilotanbindung ist statisch eingebunden; die vollständige Anbindung der Seitenowner und die Abnahme im laufenden Apple Music stehen aus. Details stehen im [Implementierungsstand](docs/IMPLEMENTATION_STATUS.md).
 
 ## Verbindliche Dokumentation
 
 | Datei | Zweck |
 |---|---|
 | [AGENTS.md](AGENTS.md) | Verbindliche Arbeitsanweisungen und Sicherheitsregeln für Codex und andere Coding-Agenten |
+| [DECISIONS.md](DECISIONS.md) | Persistentes, suchbares Entscheidungsregister mit Code-, Test- und Abhängigkeitsverweisen; vor Änderungen konsultieren |
 | [Gesamtplanung](docs/APPLE-MUSIC-TV-SPEZIFIKATION.md) | Technische Soll-Spezifikation: Architektur, Stilregeln, konkrete Seiten-/Tastenkanten, Positionierungsanker, Sonderfälle, P0–P10 und 52 Abnahmetests |
 | [Ausgangsbasis](docs/BASELINE.md) | Erwartete Originaldatei, Referenzprojekt, Verifikations- und Build-Gates |
 | [Native Bindungsschicht](docs/NATIVE_BINDING_CONTRACT.md) | Native API-Verträge, Window-/Scope- und Holder-Lifecycle, Position- und Fokusports, Wiederaufnahme der konkreten Original-Owner |

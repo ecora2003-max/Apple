@@ -34,7 +34,9 @@ public final class FocusPresentationGroup {
         if (!items.containsKey(item)) return;
         if (hasFocus) {
             FocusStyle.State state = item.liveState();
-            if (state == null || !state.confirmsFocus(item.role)) return;
+            if (state == null || !state.focused) return;
+            // Remember the native identity even during temporary ineligibility;
+            // each renderer filters the focus/dim presentation by live eligibility.
             focused = item;
         } else if (focused == item) {
             focused = null;
@@ -53,6 +55,13 @@ public final class FocusPresentationGroup {
 
     /** Item model (selection, playback, busy, pressed) event; independent of focus. */
     public void refreshItem(NativeFocusBinding.Item item) {
+        // If a focused item's availability changed while its native focus is
+        // retained, all peers must reconsider the dim state, not only that item.
+        if (item == focused && items.containsKey(item)) refresh();
+        else renderItem(item);
+    }
+
+    private void renderItem(NativeFocusBinding.Item item) {
         Renderer renderer = items.get(item);
         if (renderer != null) renderer.refresh(focused, active, tv, reduced);
     }
@@ -60,7 +69,7 @@ public final class FocusPresentationGroup {
     private void refresh() {
         // Owners may dispose/rebind in a renderer callback; stale entries must not be applied.
         for (NativeFocusBinding.Item item : items.keySet().toArray(new NativeFocusBinding.Item[0])) {
-            refreshItem(item);
+            renderItem(item);
         }
     }
 }

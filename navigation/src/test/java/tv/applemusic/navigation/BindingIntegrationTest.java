@@ -26,7 +26,21 @@ public final class BindingIntegrationTest {
         wrongIndexCannotCompleteRealization();
         stageNewScopeDuringNativeHandoff();
         asyncNativeRejectionDoesNotPosition();
-        System.out.println("BindingIntegrationTest: 10 integration-model scenarios passed (no Android runtime)");
+        materializationNativeFocusCannotStealTarget();
+        boundedRealizationAndStaleDeadline();
+        identicalModelRetainsPendingRequest();
+        changedModelInvalidatesButRestoresLogicalTarget();
+        pendingRecycledControlIsCancelledAndCanRebind();
+        actualFocusLossCancelsPosition();
+        confirmedRecycledBindingCannotAnimate();
+        scopedHandoffCannotSuspendReplacement();
+        suspendedNativeEventsCannotAdoptFocus();
+        independentFocusChangeCancelsArmedHold();
+        actualFocusLossCancelsArmedHold();
+        failedTargetReconcilesActualNativeFocus();
+        synchronousIndexFailureEndsRequest();
+        nativeCancellationDoesNotInvalidateFreshPress();
+        System.out.println("BindingIntegrationTest: 24 integration-model scenarios passed (no Android runtime)");
     }
 
     private static NavigationGraph graph() {
@@ -186,8 +200,282 @@ public final class BindingIntegrationTest {
         f.enter();
         f.press(InputRouter.Key.DOWN, 10);
         f.adapter.completeFocus(b.binding, b.request, true); // no actual focus, rejected
+        equal(true, b.request.isCancelled());
+        equal(1, b.cancellations);
         equal(A, f.session.focus().confirmedFocus());
         equal(A, f.layout.positioned);
+    }
+
+    private static void materializationNativeFocusCannotStealTarget() {
+        Fixture f = new Fixture();
+        Control a = f.bind(A);
+        Control c = f.bind(C);
+        f.enter();
+        f.press(InputRouter.Key.DOWN, 10);
+        a.focused = false;
+        f.adapter.nativeFocusLost(a.binding);
+        c.focused = true; // e.g. RecyclerView temporarily focuses the attached neighbor
+        f.adapter.nativeFocused(c.binding, "route", "page");
+        equal(A, f.session.focus().confirmedFocus());
+        equal(B, f.session.focus().logicalFocus());
+        f.bind(B);
+        f.container.onItemBound(B, 41);
+        equal(B, f.session.focus().confirmedFocus());
+    }
+
+    private static void boundedRealizationAndStaleDeadline() {
+        Fixture f = new Fixture();
+        f.bind(A);
+        f.enter();
+        f.press(InputRouter.Key.DOWN, 10);
+        Runnable oldTimer = f.layout.deadline;
+        FocusController.Request old = f.layout.realization;
+        f.press(InputRouter.Key.DOWN, 20);
+        Runnable newTimer = f.layout.deadline;
+        FocusController.Request next = f.layout.realization;
+        equal(true, old.isCancelled());
+        equal(1, f.layout.deadlineCancellations);
+        oldTimer.run();
+        equal(C, f.session.focus().logicalFocus());
+        equal(false, next.isCancelled());
+        newTimer.run();
+        equal(true, next.isCancelled());
+        equal(A, f.session.focus().logicalFocus());
+        equal(2, f.layout.deadlineCancellations);
+        f.bind(C);
+        f.container.onItemBound(C, 83);
+        equal(A, f.session.focus().confirmedFocus());
+    }
+
+    private static void identicalModelRetainsPendingRequest() {
+        Fixture f = new Fixture();
+        f.bind(A);
+        f.enter();
+        f.press(InputRouter.Key.DOWN, 10);
+        f.adapter.setModel(slots(41));
+        equal(false, f.layout.realization.isCancelled());
+        f.bind(B);
+        f.container.onItemBound(B, 41);
+        equal(B, f.session.focus().confirmedFocus());
+    }
+
+    private static void changedModelInvalidatesButRestoresLogicalTarget() {
+        Fixture f = new Fixture();
+        f.bind(A);
+        BoundNavigationSession.Scope scope = f.enter();
+        f.press(InputRouter.Key.DOWN, 10);
+        FocusController.Request old = f.layout.realization;
+        f.adapter.setModel(slots(42));
+        equal(true, old.isCancelled());
+        f.session.update(scope, graph());
+        equal(B, f.session.focus().logicalFocus());
+        equal(42, f.layout.realized);
+        f.bind(B);
+        f.container.onItemBound(B, 41); // stale holder index
+        equal(A, f.session.focus().confirmedFocus());
+        f.container.onItemBound(B, 42);
+        equal(B, f.session.focus().confirmedFocus());
+    }
+
+    private static void pendingRecycledControlIsCancelledAndCanRebind() {
+        Fixture f = new Fixture();
+        f.bind(A);
+        Control b = f.bind(B);
+        b.async = true;
+        f.enter();
+        f.press(InputRouter.Key.DOWN, 10);
+        f.adapter.unbind(b.binding);
+        equal(true, b.request.isCancelled());
+        equal(1, b.cancellations);
+        b.focused = true;
+        f.adapter.completeFocus(b.binding, b.request, true);
+        equal(A, f.session.focus().confirmedFocus());
+        f.bind(B);
+        f.press(InputRouter.Key.DOWN, 20);
+        equal(B, f.session.focus().confirmedFocus());
+    }
+
+    private static void actualFocusLossCancelsPosition() {
+        Fixture f = new Fixture();
+        Control a = f.bind(A);
+        f.enter();
+        Axis axis = new Axis();
+        Consumer<RegisteredComponentAdapter.Plan> ready = f.layout.ready;
+        RegisteredComponentAdapter.Plan plan = new RegisteredComponentAdapter.Plan(null,
+                new PositionController.Placement(axis, 200), false);
+        ready.accept(plan);
+        equal(1, axis.moves);
+        a.focused = false;
+        f.adapter.nativeFocusLost(a.binding);
+        equal(1, axis.cancellations);
+        ready.accept(plan);
+        equal(1, axis.moves);
+        f.press(InputRouter.Key.OK, 10);
+        equal(0, a.clicks);
+    }
+
+    private static void confirmedRecycledBindingCannotAnimate() {
+        Fixture f = new Fixture();
+        Control a = f.bind(A);
+        f.enter();
+        Consumer<RegisteredComponentAdapter.Plan> old = f.layout.ready;
+        Axis axis = new Axis();
+        RegisteredComponentAdapter.Plan plan = new RegisteredComponentAdapter.Plan(null,
+                new PositionController.Placement(axis, 200), false);
+        old.accept(plan);
+        equal(1, axis.moves);
+        Control replacement = f.bind(A);
+        equal(1, axis.cancellations);
+        old.accept(plan);
+        equal(1, axis.moves);
+        f.press(InputRouter.Key.OK, 10);
+        equal(0, replacement.clicks);
+        equal(0, a.clicks);
+    }
+
+    private static void scopedHandoffCannotSuspendReplacement() {
+        Fixture f = new Fixture();
+        f.bind(A);
+        BoundNavigationSession.Scope old = f.enter();
+        equal(true, f.session.setNativeInput(old, true));
+        equal(true, f.session.hasActiveScope());
+        equal(false, f.session.isInputOwned(old));
+        BoundNavigationSession.Scope next = f.enter();
+        equal(true, f.session.isInputOwned(next));
+        equal(false, f.session.setNativeInput(old, true));
+        equal(true, f.session.isInputOwned(next));
+        f.session.suspend();
+        equal(true, f.session.setNativeInput(next, true));
+        f.session.resume();
+        equal(false, f.session.isInputOwned(next));
+        equal(false, f.session.setNativeInput(old, false));
+        equal(false, f.session.isInputOwned(next));
+        equal(true, f.session.setNativeInput(next, false));
+        equal(true, f.session.isInputOwned(next));
+        f.session.leave(next);
+        equal(false, f.session.hasActiveScope());
+    }
+
+    private static void suspendedNativeEventsCannotAdoptFocus() {
+        Fixture f = new Fixture();
+        Control a = f.bind(A);
+        Control b = f.bind(B);
+        BoundNavigationSession.Scope scope = f.enter();
+        f.session.setNativeInput(scope, true);
+        a.focused = false;
+        b.focused = true;
+        f.adapter.nativeFocused(b.binding, "route", "page");
+        f.session.nativeFocus(scope, B);
+        equal(A, f.session.focus().confirmedFocus());
+        equal(false, f.session.router().handle(InputRouter.Key.OK, InputRouter.Phase.DOWN, 10));
+        f.session.setNativeInput(scope, false);
+        // Resume reconciles B even if the native event occurred only while suspended.
+        equal(B, f.session.focus().confirmedFocus());
+        f.press(InputRouter.Key.OK, 20);
+        equal(1, b.clicks);
+    }
+
+    private static NavigationGraph holdGraph() {
+        return new NavigationGraph.Builder("route", "page")
+                .group("rows", NavigationGraph.Layout.VERTICAL, Arrays.asList(
+                        new NavigationGraph.Node(A, "row", true),
+                        new NavigationGraph.Node(B, "row", true),
+                        new NavigationGraph.Node(C, "row", true)), A)
+                .entryGroup("rows")
+                .held("rows", NavigationGraph.Direction.UP, NavigationGraph.Edge.to(C)).build();
+    }
+
+    private static void independentFocusChangeCancelsArmedHold() {
+        Fixture f = new Fixture();
+        Control a = f.bind(A);
+        Control b = f.bind(B);
+        f.bind(C);
+        f.session.enter(holdGraph(), f.adapter, null, null, null);
+        InputRouter router = f.session.router();
+        router.handle(InputRouter.Key.UP, InputRouter.Phase.DOWN, 10);
+        InputRouter.HoldDeadline old = router.pendingHold();
+        a.focused = false;
+        b.focused = true;
+        f.adapter.nativeFocused(b.binding, "route", "page");
+        equal(B, f.session.focus().confirmedFocus());
+        equal(false, router.onHoldDeadline(old, 600));
+        equal(true, router.handle(InputRouter.Key.UP, InputRouter.Phase.UP, 610));
+        equal(B, f.session.focus().confirmedFocus());
+    }
+
+    private static void actualFocusLossCancelsArmedHold() {
+        Fixture f = new Fixture();
+        Control a = f.bind(A);
+        f.bind(C);
+        f.session.enter(holdGraph(), f.adapter, null, null, null);
+        InputRouter router = f.session.router();
+        router.handle(InputRouter.Key.UP, InputRouter.Phase.DOWN, 10);
+        InputRouter.HoldDeadline old = router.pendingHold();
+        a.focused = false;
+        f.adapter.nativeFocusLost(a.binding);
+        equal(false, router.onHoldDeadline(old, 600));
+        equal(true, router.handle(InputRouter.Key.UP, InputRouter.Phase.UP, 610));
+        equal(A, f.session.focus().confirmedFocus());
+    }
+
+    private static void failedTargetReconcilesActualNativeFocus() {
+        Fixture f = new Fixture();
+        Control a = f.bind(A);
+        Control b = f.bind(B);
+        b.async = true;
+        f.enter();
+        f.press(InputRouter.Key.DOWN, 10); // B pending native focus
+        f.press(InputRouter.Key.DOWN, 20); // C pending realization
+        a.focused = false;
+        b.focused = true;
+        f.adapter.nativeFocused(b.binding, "route", "page");
+        equal(C, f.session.focus().logicalFocus());
+        equal(A, f.session.focus().confirmedFocus());
+        f.layout.deadline.run();
+        equal(B, f.session.focus().confirmedFocus());
+        f.press(InputRouter.Key.OK, 30);
+        equal(1, b.clicks);
+    }
+
+    private static void synchronousIndexFailureEndsRequest() {
+        Fixture f = new Fixture();
+        f.bind(A);
+        f.enter();
+        f.layout.rejectRealization = true;
+        f.press(InputRouter.Key.DOWN, 10);
+        equal(true, f.layout.realization.isCancelled());
+        equal(A, f.session.focus().confirmedFocus());
+        equal(A, f.session.focus().logicalFocus());
+        equal(1, f.layout.deadlineCancellations);
+        f.layout.rejectRealization = false;
+        f.press(InputRouter.Key.DOWN, 20);
+        equal(B, f.session.focus().logicalFocus());
+    }
+
+    private static void nativeCancellationDoesNotInvalidateFreshPress() {
+        Fixture f = new Fixture();
+        Control a = f.bind(A);
+        f.bind(B);
+        f.bind(C);
+        f.enter();
+        f.layout.cancelCallback = () -> {
+            a.focused = false;
+            f.adapter.nativeFocusLost(a.binding);
+        };
+        InputRouter router = f.session.router();
+        router.handle(InputRouter.Key.DOWN, InputRouter.Phase.DOWN, 10);
+        equal(B, f.session.focus().confirmedFocus());
+        router.handle(InputRouter.Key.DOWN, InputRouter.Phase.REPEAT, 30);
+        equal(C, f.session.focus().confirmedFocus());
+        router.handle(InputRouter.Key.DOWN, InputRouter.Phase.UP, 40);
+    }
+
+    private static Map<NavigationGraph.Key, RegisteredComponentAdapter.Slot> slots(int bIndex) {
+        Map<NavigationGraph.Key, RegisteredComponentAdapter.Slot> slots = new HashMap<>();
+        slots.put(A, new RegisteredComponentAdapter.Slot("list", 12));
+        slots.put(B, new RegisteredComponentAdapter.Slot("list", bIndex));
+        slots.put(C, new RegisteredComponentAdapter.Slot("list", 83));
+        return slots;
     }
 
     private static final class Fixture {
@@ -202,11 +490,7 @@ public final class BindingIntegrationTest {
             this.session = session;
             adapter = new RegisteredComponentAdapter(session.focus(), new PositionController());
             adapter.registerContainer("list", container);
-            Map<NavigationGraph.Key, RegisteredComponentAdapter.Slot> slots = new HashMap<>();
-            slots.put(A, new RegisteredComponentAdapter.Slot("list", 12));
-            slots.put(B, new RegisteredComponentAdapter.Slot("list", 41));
-            slots.put(C, new RegisteredComponentAdapter.Slot("list", 83));
-            adapter.setModel(slots);
+            adapter.setModel(slots(41));
         }
 
         BoundNavigationSession.Scope enter() { return session.enter(graph(), adapter, null, null, null); }
@@ -228,6 +512,7 @@ public final class BindingIntegrationTest {
         boolean focused;
         boolean async;
         int clicks;
+        int cancellations;
         FocusController.Request request;
         @Override public boolean usable() { return true; }
         @Override public boolean focused() { return focused; }
@@ -238,30 +523,47 @@ public final class BindingIntegrationTest {
             return FocusController.FocusResult.CONFIRMED;
         }
         @Override public boolean invokeOriginalAction() { clicks++; return true; }
+        @Override public void cancel(FocusController.Request request) { cancellations++; }
     }
 
     private static final class Layout implements IndexedContainer.NativeLayout {
         int realized = -1;
+        FocusController.Request realization;
+        Runnable deadline;
+        Runnable cancelCallback;
+        boolean rejectRealization;
+        int deadlineCancellations;
         NavigationGraph.Key positioned;
         Consumer<RegisteredComponentAdapter.Plan> ready;
-        @Override public void realizeIndex(int index, FocusController.Request request) { realized = index; }
+        @Override public void realizeIndex(int index, FocusController.Request request) {
+            realized = index;
+            realization = request;
+            if (rejectRealization) throw new IndexedContainer.NativeUnavailable();
+        }
+        @Override public PositionController.Motion scheduleRealizationTimeout(Runnable timeout) {
+            deadline = timeout;
+            return () -> deadlineCancellations++;
+        }
         @Override public void plan(RegisteredComponentAdapter.Control control,
                 FocusController.Request request, Consumer<RegisteredComponentAdapter.Plan> completion) {
             equal(true, control.focused());
             positioned = request.target.key;
             ready = completion;
         }
-        @Override public void cancel(FocusController.Request request) { }
+        @Override public void cancel(FocusController.Request request) {
+            if (cancelCallback != null) cancelCallback.run();
+        }
         @Override public int offset() { return 80; }
     }
 
     private static final class Axis implements PositionController.ScrollAxis {
         int moves;
+        int cancellations;
         @Override public double currentOffset() { return 0; }
         @Override public void moveTo(double offset) { moves++; }
         @Override public PositionController.Motion animateTo(double offset, int duration, Runnable complete) {
             moves++;
-            return () -> { };
+            return () -> cancellations++;
         }
     }
 

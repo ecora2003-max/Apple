@@ -9,10 +9,14 @@ import subprocess
 import sys
 import tempfile
 import zipfile
+import zlib
+import struct
 
 from build_refresh_fixture import (build_fixture, ABSOLUTE_CODE_ADDRESS, DEX_ADDRESS,
                                    SOURCE_INDEX, TABLE_INDEX)
 from build_tv_basis import APKEDITOR_SHA256, check_archive_hash, native_library, payload_hashes, replace_payload
+from verify_search_owner import verify_owner
+from verify_compose_owner import verify_compose_owner
 from verify_baseline import DEX_ENTRY, MIN_API, require, run_build_tool, sha256
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -150,11 +154,36 @@ def compile_navigation(java, build_tools, android_jar, work):
     names = set(re.findall(r"^\s*Class descriptor\s+: '([^']+)'", instructions, re.M))
     require(BRIDGE in names and all(name.startswith("Ltv/applemusic/navigation/") for name in names),
             "Unexpected companion class contracts")
+    compose = "Ltv/applemusic/navigation/compose/PinnedTopComposeOwner;"
+    expected_methods = {
+        (compose, "model", "(Ljava/lang/Object;Ljava/lang/Object;)V"),
+        (compose, "tagMenu", "(Ljava/lang/Object;Ljava/lang/Object;)V"),
+        (compose, "tagTab", "(Ljava/lang/Object;Ljava/lang/Object;Ljava/lang/Object;)V"),
+        (compose, "decorate", "(Ljava/lang/Object;Ljava/lang/Object;Ljava/lang/Object;Z)Ljava/lang/Object;"),
+        (BRIDGE, "dispatch", SIGNATURE),
+        ("Ltv/applemusic/navigation/library/LibraryRefreshAction;", "append",
+         "(Ljava/lang/Object;Ljava/util/List;)Ljava/util/List;"),
+        ("Ltv/applemusic/navigation/search/SearchLandingOwner;", "attach",
+         "(Ljava/lang/Object;Landroid/view/View;Ljava/lang/Object;)V"),
+        ("Ltv/applemusic/navigation/search/SearchLandingOwner;", "detach", "(Ljava/lang/Object;)V"),
+    }
     require("Ltv/applemusic/navigation/library/LibraryRefreshAction;" in names,
             "Existing native refresh helper must remain available")
-    require(re.search(r"name\s+: 'dispatch'\n\s+type\s+: '" + re.escape(SIGNATURE)
-                      + r"'\n\s+access\s+:\s+0x[0-9a-f]+ \(PUBLIC STATIC\)", instructions),
-            "Companion missing public static dispatch(Activity,KeyEvent)")
+    found = set()
+    owner = name = descriptor = ""
+    for raw in instructions.splitlines():
+        line = raw.strip()
+        if line.startswith("Class descriptor"):
+            owner = line.rsplit("'", 2)[1]
+            name = descriptor = ""
+        elif line.startswith("name "):
+            name = line.rsplit("'", 2)[1]
+            descriptor = ""
+        elif line.startswith("type "):
+            descriptor = line.rsplit("'", 2)[1]
+        elif line.startswith("access ") and "(PUBLIC STATIC)" in line:
+            found.add((owner, name, descriptor))
+    require(expected_methods <= found, "Companion missing exact public static bridge signature")
     return path.read_bytes()
 
 
@@ -172,8 +201,14 @@ def patch_fixture(fixture, output, apkeditor, build_tools, android_jar, java, wo
     # Only called with a fixture already verified by the pinned refresh builder.
     original = work / "original.dex"
     patched = work / "dispatch.dex"
+    original_refresh = work / "original-refresh.dex"
+    top_one, top_two = work / "top-one.dex", work / "top-two.dex"
+    original_search = work / "original-search.dex"
+    patched_search = work / "search-owner.dex"
     with zipfile.ZipFile(fixture) as apk:
         original.write_bytes(apk.read("classes.dex"))
+        original_refresh.write_bytes(apk.read("classes2.dex"))
+        original_search.write_bytes(apk.read("classes3.dex"))
         base_hashes = payload_hashes(apk, lambda name: True)
         dex_hashes = payload_hashes(apk, DEX_ENTRY.fullmatch)
         libraries = payload_hashes(apk, native_library)
@@ -181,8 +216,22 @@ def patch_fixture(fixture, output, apkeditor, build_tools, android_jar, java, wo
                     fixture, patched], check=True)
     verify_dispatch(build_tools, original, patched)
     verify_component_contracts(build_tools, original)
+    subprocess.run([java, "-Xmx2g", "-cp", apkeditor, ROOT / "tools/PatchSearchLandingOwner.java",
+                    fixture, patched_search], check=True)
+    verify_owner(build_tools, original_search, patched_search)
+    subprocess.run([java, "-Xmx2g", "-cp", apkeditor, ROOT / "tools/PatchComposeTopOwner.java",
+                    patched, original_refresh, top_one, top_two], check=True)
+    verify_compose_owner(build_tools, patched, top_one, original_refresh, top_two)
     companion = compile_navigation(java, build_tools, android_jar, work)
-    replacements = {"classes.dex": patched.read_bytes(), "classes5.dex": companion}
+    replacements = {"classes.dex": top_one.read_bytes(), "classes2.dex": top_two.read_bytes(),
+                    "classes3.dex": patched_search.read_bytes(),
+                    "classes5.dex": companion}
+    for name, payload in replacements.items():
+        require(payload[:4] == b"dex\n" and payload[7] == 0 and
+                struct.unpack_from("<I", payload, 32)[0] == len(payload) and
+                payload[12:32] == hashlib.sha1(payload[32:]).digest() and
+                struct.unpack_from("<I", payload, 8)[0] == zlib.adler32(payload[12:]),
+                f"Invalid DEX header/signature/checksum: {name}")
     unaligned, aligned = work / "unaligned.apk", work / "aligned.apk"
     replace_payload(fixture, unaligned, replacements, dex_hashes, libraries)
     run_build_tool(build_tools, "zipalign", "-P", "16", "4", unaligned, aligned)
