@@ -1,0 +1,288 @@
+package tv.applemusic.navigation.position;
+
+import tv.applemusic.navigation.position.PositionController.Placement;
+import tv.applemusic.navigation.position.PositionPlanner.AxisSnapshot;
+import tv.applemusic.navigation.position.PositionPlanner.Span;
+
+public final class PositionFixtureTest {
+    public static void main(String[] args) {
+        usesMeasuredViewportAndGenreClip();
+        centersArtworkWithinNaturalBounds();
+        positionsRowsAndLyricsInMeasuredPanes();
+        anchorsShelfHeaderAndContentsAsOneGroup();
+        alignsShelfCardsInReadingOrder();
+        usesTheThirdHistoryRowAndNaturalEnd();
+        replacesAndCancelsNativeMoves();
+        keepsUnchangedTargetsAndUnaffectedAxes();
+        jumpsToTheFinalOffsetWhenAnimationsAreOff();
+        handlesSynchronousCompletionAndCancellation();
+        System.out.println("P3 position fixtures passed (10 scenarios, no native UI).");
+    }
+
+    private static void usesMeasuredViewportAndGenreClip() {
+        Span safeArea = span(12, 768);
+        Span content = PositionPlanner.contentViewport(safeArea, 82, 708);
+        at(82, content.leading);
+        at(708, content.trailing);
+
+        Span genres = PositionPlanner.genreClip(content, 150, 12);
+        at(162, genres.leading);
+        at(708, genres.trailing);
+
+        Span noPlayer = PositionPlanner.contentViewport(safeArea, 82, safeArea.trailing);
+        at(768, noPlayer.trailing);
+        Span noRoom = PositionPlanner.genreClip(content, 708, 12);
+        at(0, noRoom.length());
+        at(70, PositionPlanner.ensureVisible(
+                new AxisSnapshot(noRoom, 0, 500, 70), span(160, 260)));
+    }
+
+    private static void centersArtworkWithinNaturalBounds() {
+        AxisSnapshot axis = axis(80, 720, 0, 600, 180);
+        at(310, PositionPlanner.artworkCenter(axis, span(480, 580), span(474, 612)));
+
+        at(0, PositionPlanner.artworkCenter(axis(80, 720, 0, 600, 0),
+                span(100, 200), span(94, 230)));
+        at(600, PositionPlanner.artworkCenter(axis(80, 720, 0, 600, 580),
+                span(600, 680), span(594, 708)));
+        at(0, PositionPlanner.artworkCenter(axis(80, 720, 0, 0, 0),
+                span(235, 335), span(225, 365)));
+    }
+
+    private static void positionsRowsAndLyricsInMeasuredPanes() {
+        Span row = span(642, 726);
+        Span scaledRow = span(638, 730);
+        at(125, PositionPlanner.rowBottom(axis(86, 700, 0, 500, 85), row, scaledRow, 14));
+        at(85, PositionPlanner.rowBottom(axis(86, 768, 0, 500, 85), row, scaledRow, 42));
+        at(14, PositionPlanner.absoluteStart(axis(86, 768, 14, 500, 85)));
+
+        AxisSnapshot lyrics = axis(210, 610, 0, 500, 180);
+        at(270, PositionPlanner.readingCenter(lyrics, span(480, 520), span(480, 520)));
+        at(190, PositionPlanner.ensureVisible(lyrics, span(595, 620)));
+        at(165, PositionPlanner.ensureVisible(lyrics, span(195, 240)));
+    }
+
+    private static void anchorsShelfHeaderAndContentsAsOneGroup() {
+        AxisSnapshot axis = axis(80, 700, 0, 600, 225);
+        Span wholeShelf = span(320, 720);
+        at(269, PositionPlanner.visualGroupBottom(axis, wholeShelf, span(320, 370), 24));
+        at(269, PositionPlanner.visualGroupBottom(axis, wholeShelf, span(393, 730), 24));
+
+        AxisSnapshot afterAlignment = axis(80, 700, 0, 600, 269);
+        at(269, PositionPlanner.visualGroupBottom(afterAlignment, span(276, 676),
+                span(349, 686), 24));
+
+        Span oversized = span(55, 850);
+        at(200, PositionPlanner.visualGroupBottom(axis, oversized, span(55, 100), 24));
+        at(315, PositionPlanner.visualGroupBottom(axis, oversized, span(710, 790), 24));
+
+        // A focus target larger than its viewport stays stable while covering it.
+        at(225, PositionPlanner.ensureVisible(axis, span(55, 850)));
+    }
+
+    private static void alignsShelfCardsInReadingOrder() {
+        AxisSnapshot shelf = axis(32, 640, 0, 350, 75);
+        at(215, PositionPlanner.shelfLeading(shelf, span(188, 328), span(181, 335), 48));
+        at(350, PositionPlanner.shelfLeading(shelf, span(520, 635), span(513, 642), 48));
+
+        // The native adapter has expressed the mirrored RTL axis in reading order.
+        AxisSnapshot rtlShelf = axis(-640, -32, 0, 350, 75);
+        at(215, PositionPlanner.shelfLeading(rtlShelf,
+                span(-484, -344), span(-491, -337), -624));
+    }
+
+    private static void usesTheThirdHistoryRowAndNaturalEnd() {
+        Span viewport = span(160, 326);
+        Span[] rows = {
+            span(170, 204), span(209, 244), span(250, 285), span(291, 327), span(332, 365)
+        };
+        AxisSnapshot start = new AxisSnapshot(viewport, 0, 45, 0);
+        for (int index = 0; index < 3; index++) {
+            at(0, PositionPlanner.recentThird(start, index, rows.length,
+                    rows[index], rows[index], rows[2].leading));
+        }
+        at(41, PositionPlanner.recentThird(start, 3, rows.length,
+                rows[3], rows[3], rows[2].leading));
+
+        AxisSnapshot focusedFourth = new AxisSnapshot(viewport, 0, 45, 41);
+        Span fifthVisible = span(291, 324);
+        at(41, PositionPlanner.recentThird(focusedFourth, 4, rows.length,
+                fifthVisible, fifthVisible, rows[2].leading));
+
+        AxisSnapshot shorter = axis(160, 320, 0, 45, 41);
+        at(45, PositionPlanner.recentThird(shorter, 4, rows.length,
+                fifthVisible, fifthVisible, rows[2].leading));
+        at(0, PositionPlanner.recentThird(focusedFourth, 2, rows.length,
+                span(209, 244), span(209, 244), rows[2].leading));
+        at(0, PositionPlanner.recentThird(start, 1, 2,
+                rows[1], rows[1], Double.NaN));
+    }
+
+    private static void replacesAndCancelsNativeMoves() {
+        PositionController controller = new PositionController();
+        FixtureAxis axis = new FixtureAxis();
+        long first = controller.begin();
+        check(controller.position(first, null, new Placement(axis, 50), false));
+        equal(1, axis.animations);
+        equal(PositionController.DEFAULT_DURATION_MS, axis.lastDuration);
+        FixtureMotion obsolete = axis.lastMove;
+        axis.offset = 14;
+
+        long second = controller.begin();
+        equal(1, axis.animations);
+        check(!controller.position(first, null, new Placement(axis, 50), false));
+        check(controller.position(second, null, new Placement(axis, 84), false));
+        check(!controller.position(second, null, new Placement(axis, 50), false));
+        equal(2, axis.animations);
+        equal(1, obsolete.cancels);
+        at(14, axis.offset);
+        obsolete.finish();
+        at(14, axis.offset);
+
+        FixtureMotion active = axis.lastMove;
+        long nextRoute = controller.begin();
+        controller.cancel();
+        equal(1, active.cancels);
+        check(!controller.position(nextRoute, null, new Placement(axis, 90), false));
+        active.finish();
+        at(14, axis.offset);
+    }
+
+    private static void keepsUnchangedTargetsAndUnaffectedAxes() {
+        PositionController controller = new PositionController();
+        FixtureAxis horizontal = new FixtureAxis();
+        FixtureAxis vertical = new FixtureAxis();
+        check(controller.position(controller.begin(), new Placement(horizontal, 30),
+                new Placement(vertical, 65), false));
+        FixtureMotion originalVertical = vertical.lastMove;
+        check(controller.position(controller.begin(), new Placement(horizontal, 30), null, false));
+        equal(1, horizontal.animations);
+        equal(1, vertical.animations);
+        equal(0, originalVertical.cancels);
+
+        vertical.offset = 26;
+        check(controller.position(controller.begin(), null, new Placement(vertical, 26), false));
+        equal(1, originalVertical.cancels);
+        equal(1, vertical.animations);
+        horizontal.lastMove.finish();
+        at(30, horizontal.offset);
+    }
+
+    private static void jumpsToTheFinalOffsetWhenAnimationsAreOff() {
+        PositionController controller = new PositionController();
+        FixtureAxis axis = new FixtureAxis();
+        check(controller.position(controller.begin(), null, new Placement(axis, 35), false));
+        FixtureMotion beforeReducedMotion = axis.lastMove;
+        check(controller.position(controller.begin(), null, new Placement(axis, 35), true));
+        equal(1, beforeReducedMotion.cancels);
+        equal(1, axis.directMoves);
+        equal(1, axis.animations);
+        at(35, axis.offset);
+
+        check(controller.position(controller.begin(), null, new Placement(axis, 35), true));
+        equal(1, axis.directMoves);
+        at(35, axis.offset);
+    }
+
+    private static void handlesSynchronousCompletionAndCancellation() {
+        PositionController controller = new PositionController();
+        FixtureAxis completedImmediately = new FixtureAxis();
+        completedImmediately.onStart = () -> completedImmediately.lastMove.finish();
+        check(controller.position(controller.begin(), null,
+                new Placement(completedImmediately, 30), false));
+        controller.cancel();
+        equal(0, completedImmediately.lastMove.cancels);
+        at(30, completedImmediately.offset);
+
+        FixtureAxis horizontal = new FixtureAxis();
+        FixtureAxis vertical = new FixtureAxis();
+        horizontal.onStart = controller::cancel;
+        check(!controller.position(controller.begin(), new Placement(horizontal, 15),
+                new Placement(vertical, 25), false));
+        equal(1, horizontal.lastMove.cancels);
+        equal(0, vertical.animations);
+    }
+
+    private static AxisSnapshot axis(double start, double end, double minimum, double maximum,
+                                     double current) {
+        return new AxisSnapshot(span(start, end), minimum, maximum, current);
+    }
+
+    private static Span span(double start, double end) {
+        return new Span(start, end);
+    }
+
+    private static void at(double expected, double actual) {
+        if (Math.abs(expected - actual) > 0.0001 || !Double.isFinite(actual)) {
+            throw new AssertionError("Expected offset " + expected + ", got " + actual);
+        }
+    }
+
+    private static void equal(int expected, int actual) {
+        if (actual != expected) {
+            throw new AssertionError("Expected " + expected + ", got " + actual);
+        }
+    }
+
+    private static void check(boolean condition) {
+        if (!condition) {
+            throw new AssertionError("Unexpected transaction result");
+        }
+    }
+
+    private static final class FixtureAxis implements PositionController.ScrollAxis {
+        double offset;
+        int directMoves;
+        int animations;
+        int lastDuration;
+        FixtureMotion lastMove;
+        Runnable onStart;
+
+        @Override
+        public double currentOffset() {
+            return offset;
+        }
+
+        @Override
+        public void moveTo(double target) {
+            directMoves++;
+            offset = target;
+        }
+
+        @Override
+        public PositionController.Motion animateTo(double target, int durationMs, Runnable completed) {
+            animations++;
+            lastDuration = durationMs;
+            lastMove = new FixtureMotion(this, target, completed);
+            if (onStart != null) {
+                onStart.run();
+            }
+            return lastMove;
+        }
+    }
+
+    private static final class FixtureMotion implements PositionController.Motion {
+        private final FixtureAxis axis;
+        private final double target;
+        private final Runnable completed;
+        int cancels;
+
+        FixtureMotion(FixtureAxis axis, double target, Runnable completed) {
+            this.axis = axis;
+            this.target = target;
+            this.completed = completed;
+        }
+
+        @Override
+        public void cancel() {
+            cancels++;
+        }
+
+        void finish() {
+            if (cancels == 0) {
+                axis.offset = target;
+            }
+            completed.run();
+        }
+    }
+}
