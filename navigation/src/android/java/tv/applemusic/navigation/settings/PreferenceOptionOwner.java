@@ -31,10 +31,14 @@ import tv.applemusic.navigation.host.NativeComposeControl;
 import tv.applemusic.navigation.host.PinnedComposeRequester;
 import tv.applemusic.navigation.position.PositionController;
 
-/** Native options of ListPreferenceFragment, with original selection and validation. */
+/** Native settings options, with original selection and validation. */
 public final class PreferenceOptionOwner {
     private static final String TAG = "TVPreferenceOptions";
     private static final String SOURCE = "com.apple.android.music.settings2.fragment.ListPreferenceFragment$a";
+    private static final String AUDIO_SOURCE =
+            "com.apple.android.music.settings2.fragment.AudioQualityOptionsSettingsFragment";
+    private static final String AUDIO_CALLBACK = "U5.z";
+    private static final String AUDIO_VALUE = "com.apple.android.music.playback.model.AudioQuality";
     private static final List<Source> SOURCES = new ArrayList<>();
     private static final int REMEMBER = 0x48bd940a;
     private static int nextId;
@@ -47,23 +51,43 @@ public final class PreferenceOptionOwner {
         if (!main() || producer == null || callback == null || !SOURCE.equals(producer.getClass().getName())) return;
         try {
             Object fragment = field(producer, "b");
-            Object activity = call(fragment, "getActivity");
             Object preferences = field(producer, "a");
             Object preference = field(fragment, "f");
-            if (!(activity instanceof Activity) || !(preferences instanceof List)
-                    || !(preference instanceof String) || ((String) preference).isEmpty()) return;
-            Activity host = (Activity) activity;
-            if ((host.getResources().getConfiguration().uiMode & Configuration.UI_MODE_TYPE_MASK)
-                    != Configuration.UI_MODE_TYPE_TELEVISION) return;
-            Source source = find(callback);
-            if (source == null) {
-                source = new Source(fragment, host, callback, "preference/" + ++nextId);
-                SOURCES.add(source);
-            }
-            source.model((List<?>) preferences);
+            if (!(preference instanceof String) || ((String) preference).isEmpty()) return;
+            register(fragment, preferences, callback, null);
         } catch (ReflectiveOperationException | RuntimeException error) {
             Log.w(TAG, "Original preference model unavailable", error);
         }
+    }
+
+    /** Mark the native Audio Quality producer's options, current value and original selection callback. */
+    public static void audioQualityModel(Object fragment, Object preferences, Object callback, Object selected) {
+        if (!main() || fragment == null || callback == null || !AUDIO_SOURCE.equals(fragment.getClass().getName())
+                || !AUDIO_CALLBACK.equals(callback.getClass().getName()) || selected == null
+                || !AUDIO_VALUE.equals(selected.getClass().getName())) return;
+        try {
+            if (Integer.valueOf(11).equals(field(callback, "a")) && field(callback, "b") == fragment) {
+                register(fragment, preferences, callback, selected);
+            }
+        } catch (ReflectiveOperationException | RuntimeException error) {
+            Log.w(TAG, "Original audio quality options unavailable", error);
+        }
+    }
+
+    private static void register(Object fragment, Object preferences, Object callback, Object selected)
+            throws ReflectiveOperationException {
+        if (!(preferences instanceof List)) return;
+        Object activity = call(fragment, "getActivity");
+        if (!(activity instanceof Activity)) return;
+        Activity host = (Activity) activity;
+        if ((host.getResources().getConfiguration().uiMode & Configuration.UI_MODE_TYPE_MASK)
+                != Configuration.UI_MODE_TYPE_TELEVISION) return;
+        Source source = find(callback);
+        if (source == null) {
+            source = new Source(fragment, host, callback, "preference/" + ++nextId);
+            SOURCES.add(source);
+        }
+        source.model((List<?>) preferences, selected);
     }
 
     /** Insert before the original selectable modifier; preserve the original selected flag, role and onClick. */
@@ -146,7 +170,8 @@ public final class PreferenceOptionOwner {
         List<NavigationGraph.Key> keys = Collections.emptyList();
         WindowRouteCoordinator coordinator;
         WindowRouteCoordinator.Handle handle;
-        boolean queued;
+        NavigationGraph.Key preferred;
+        boolean queued, entryRequested;
 
         Source(Object fragment, Activity activity, Object callback, String group) {
             this.fragment = new WeakReference<>(fragment);
@@ -155,7 +180,7 @@ public final class PreferenceOptionOwner {
             this.group = group;
         }
 
-        void model(List<?> values) throws ReflectiveOperationException {
+        void model(List<?> values, Object selected) throws ReflectiveOperationException {
             List<Object> nativeValues = new ArrayList<>();
             for (Object option : values) {
                 if (option == null || !"Ra.P".equals(option.getClass().getName())) {
@@ -167,14 +192,17 @@ public final class PreferenceOptionOwner {
             List<String> identities = PreferenceOptionOrder.keys(nativeValues);
             List<NavigationGraph.Key> order = new ArrayList<>();
             slots.clear();
+            preferred = null;
             if (identities.size() == values.size()) {
                 for (int i = 0; i < identities.size(); i++) {
                     NavigationGraph.Key key = new NavigationGraph.Key(group, identities.get(i));
                     slots.put(values.get(i), new Slot(key, i));
                     order.add(key);
+                    if (selected != null && selected.equals(nativeValues.get(i))) preferred = key;
                 }
             }
             keys = order;
+            if (selected != null && preferred == null && !order.isEmpty()) preferred = order.get(0);
             post();
         }
 
@@ -209,11 +237,16 @@ public final class PreferenceOptionOwner {
                 // tear down an unchanged complete graph or awaken a lower scope.
                 if (focused == null) {
                     if (handle != null && !bound.equals(ordered)) release();
+                    if (!entryRequested && preferred != null && host.hasWindowFocus()) {
+                        if (handle == null) bind(host, ordered, preferred);
+                        entryRequested = coordinator.requestEntry(handle);
+                    }
                     return;
                 }
+                entryRequested = true;
                 if (handle == null || !bound.equals(ordered) || !coordinator.isRegistered(handle)) {
                     release();
-                    bind(host, ordered, focused);
+                    bind(host, ordered, focused.slot.key);
                 }
                 coordinator.focused(handle, focused.slot.key);
                 coordinator.reconcile();
@@ -223,7 +256,7 @@ public final class PreferenceOptionOwner {
             }
         }
 
-        void bind(Activity activity, List<Row> ordered, Row focused) {
+        void bind(Activity activity, List<Row> ordered, NavigationGraph.Key entry) {
             BoundNavigationSession session = AndroidWindowNavigation.forActivity(activity).session();
             coordinator = session.regions();
             RegisteredComponentAdapter adapter = new RegisteredComponentAdapter(session.focus(), new PositionController());
@@ -253,8 +286,8 @@ public final class PreferenceOptionOwner {
                 row.control.onFocusChanged(row.focused);
             }
             NavigationGraph graph = new NavigationGraph.Builder(group, group)
-                    .group(group, NavigationGraph.Layout.VERTICAL, nodes, focused.slot.key).entryItem(focused.slot.key).build();
-            handle = coordinator.registerContent(graph, adapter, focused.slot.key,
+                    .group(group, NavigationGraph.Layout.VERTICAL, nodes, entry).entryItem(entry).build();
+            handle = coordinator.registerContent(graph, adapter, entry,
                     new WindowRouteCoordinator.Exits(Collections.singleton(keys.get(0)), Collections.emptySet(),
                             Collections.emptySet(), Collections.emptySet()));
         }

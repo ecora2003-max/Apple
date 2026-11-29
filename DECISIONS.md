@@ -165,6 +165,10 @@ Die Anhänge erfassen die Änderungen nach `4a8b3f8`. Ihr Prüfstand bezieht sic
 | NAV-066 | Neu/Radio: vor Originalaktion Ursprung im tatsächlich bestätigten Modell sichern; Restore nur im selben sichtbaren nativen Fragment/Fenster, bekannte aktuelle ID erforderlich. Fokusverlust allein ist kein Seitenwechsel. | [P4 Feed-Ursprung](docs/decision-notes/p4-feed-origin.md), `FeedReturnPointTest`; JVM/SDK/DEX, private Laufzeit offen. |
 | NAV-067 | Auch der Legacy-Epoxy-Content-Owner schneidet seinen Viewport mit tatsächlich gemessener Top-/MiniPlayer-Schnittmenge im selben Fenster; kein globaler Pixel- oder Bildschirmzielscan. | `PinnedEpoxyPage.java`, Position-/SDK-Prüfung; Abstände und Übergänge am Gerät offen. |
 
+| NAV-068 | Circle-Cover, Power-Swoosh und SuperHero an tatsächlichen ListenNow-Produzenten, exakten Modell-/Callback-Klassen, Epoxy-ID und nativer Klickfläche binden. Kein neuer DEX-Hook. | [P4 Home](docs/decision-notes/p4-home-expanded.md), 16 Modellassertions, native Produzenten/Layout, SDK/D8; Laufzeit offen. |
+| NAV-069 | Separate Albumtiteloption aus Original-Clickable und echtem Event/Paging-Wrapper, eigene optionale Gruppe, Links zur Zeile, gemeinsame Slot-/RowBottom-Position. | [P5 Optionen](docs/decision-notes/p5-options-next.md), JVM/SDK/DEX; reale Modalkette offen. |
+| NAV-070 | Native AudioQuality-, CellularData-, Motion- und Notification-Listen sowie konkrete Quality-Optionen über vorhandene Settings-Owner und Originalauswahl. | [P8 Settings](docs/decision-notes/p8-next.md), JVM/SDK/DEX; Bestätigung/Playerwirkung offen. |
+
 ## Pflege
 
 Die [Arbeitsanweisung](AGENTS.md#5-entscheidungsregister-und-parallele-änderungen) regelt die Integration. Ein neuer Eintrag erhält eine fortlaufende `NAV-xxx`-ID und einen Indexeintrag. Status, Bezugsstand, Codepfade und Methoden, Begründung und verworfene Optionen, Abhängigkeiten, Sonderfälle sowie konkrete Nachweise sind Pflicht. Bei Ablösung bleiben beide IDs auffindbar und verweisen aufeinander. Für Änderungen am selben Beschluss werden der bestehende Eintrag und sein Bezugsstand aktualisiert, solange die Entscheidung weitergilt.

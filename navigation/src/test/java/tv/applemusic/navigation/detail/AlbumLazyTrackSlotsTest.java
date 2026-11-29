@@ -3,7 +3,10 @@ package tv.applemusic.navigation.detail;
 import java.util.Arrays;
 import java.util.Collections;
 
+import tv.applemusic.navigation.NavigationGraph;
+import tv.applemusic.navigation.NavigationGraph.Direction;
 import tv.applemusic.navigation.NavigationGraph.Key;
+import tv.applemusic.navigation.NavigationGraph.Node;
 import tv.applemusic.navigation.detail.AlbumLazyTrackSlots.LoadedTrack;
 
 public final class AlbumLazyTrackSlotsTest {
@@ -12,7 +15,9 @@ public final class AlbumLazyTrackSlotsTest {
         recomputesIndicesAfterHeaderChanges();
         rejectsAmbiguousNativeKeys();
         rejectsAmbiguousModelIdentity();
-        System.out.println("4 Compose album Paging slot scenarios passed");
+        separatesTrackOptionsAndRetainsTheSameNativeSlot();
+        doesNotRestoreAStaleOptionToAnotherTracksMenu();
+        System.out.println("6 Compose album Paging slot scenarios passed");
     }
 
     private static void retainsNativeIndicesAcrossStructuralRows() {
@@ -44,6 +49,47 @@ public final class AlbumLazyTrackSlotsTest {
     private static void rejectsAmbiguousModelIdentity() {
         Object model = new Object();
         expectRejected(new LoadedTrack(0, "first", model), new LoadedTrack(1, "second", model));
+    }
+
+    private static void separatesTrackOptionsAndRetainsTheSameNativeSlot() {
+        AlbumLazyTrackSlots slots = new AlbumLazyTrackSlots("tracks", 2, Arrays.asList(
+                new LoadedTrack(1, "first", new Object()), new LoadedTrack(5, "second", new Object())));
+        Key first = new Key("tracks", "first"), second = new Key("tracks", "second");
+        Key options = slots.optionsFor(first);
+        assert !options.equals(first) && slots.rowFor(options).equals(first);
+        assert slots.indices().get(slots.rowFor(options)) == 3;
+        assert slots.rowFor(new Key(options.group, second.item)) == null;
+        assert slots.rowFor(new Key("other-content", first.item)) == null;
+        NavigationGraph graph = trackGraph(slots, first, second, true);
+        assert graph.move(first, Direction.RIGHT, false, group -> null).node.key.equals(options);
+        assert graph.move(options, Direction.LEFT, false, group -> null).node.key.equals(first);
+        assert graph.move(options, Direction.DOWN, false, group -> null).node.key.equals(second);
+        assert graph.move(slots.optionsFor(second), Direction.UP, false, group -> null).node.key.equals(first);
+    }
+
+    private static void doesNotRestoreAStaleOptionToAnotherTracksMenu() {
+        AlbumLazyTrackSlots slots = new AlbumLazyTrackSlots("tracks", 0, Arrays.asList(
+                new LoadedTrack(0, "first", new Object()), new LoadedTrack(1, "second", new Object())));
+        Key first = new Key("tracks", "first"), second = new Key("tracks", "second");
+        Key previousOption = slots.optionsFor(first);
+        NavigationGraph initial = trackGraph(slots, first, second, true);
+        NavigationGraph withoutFirstOption = trackGraph(slots, first, second, false);
+        assert withoutFirstOption.move(first, Direction.RIGHT, false, group -> null) == null;
+        assert withoutFirstOption.restore(initial.cursor(previousOption), group -> null).key.equals(first);
+        assert withoutFirstOption.available(slots.optionsFor(second)) != null;
+        assert slots.optionsFor(new Key("tracks", "placeholder")) == null;
+    }
+
+    private static NavigationGraph trackGraph(AlbumLazyTrackSlots slots, Key first, Key second, boolean hasFirstOption) {
+        NavigationGraph.Builder builder = new NavigationGraph.Builder("album/1", "album");
+        DetailNavigation.Header header = new DetailNavigation.Header(null, null, Collections.emptyList(), null);
+        DetailNavigation.register(builder, header, Arrays.asList(
+                new DetailNavigation.Track(new Node(first, "MEDIA", true),
+                        hasFirstOption ? new Node(slots.optionsFor(first), "OPTION", true) : null),
+                new DetailNavigation.Track(new Node(second, "MEDIA", true),
+                        new Node(slots.optionsFor(second), "OPTION", true))),
+                null, Collections.emptyList(), null, null, null);
+        return builder.build();
     }
 
     private static void expectRejected(LoadedTrack first, LoadedTrack second) {

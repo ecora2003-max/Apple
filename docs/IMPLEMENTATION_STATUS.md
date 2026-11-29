@@ -1,6 +1,12 @@
 # Implementierungsstand
 
-**Stand 29.11.2026 – kombinierte elfte Integrationswelle: statisch geprüft, Laufzeitabnahme der echten App offen.** Die TV-/ARMv7-Laufzeitsonde auf GitHub ist erfolgreich. Die neu integrierten Teilowner sind nicht mit vollständiger Routenabdeckung oder Freigabe gleichzusetzen.
+**Stand 29.11.2026 – kombinierte zwölfte Integrationswelle: statisch geprüft, Laufzeitabnahme der echten App offen.** Die TV-/ARMv7-Laufzeitsonde auf GitHub ist erfolgreich. Die neu integrierten Teilowner sind nicht mit vollständiger Routenabdeckung oder Freigabe gleichzusetzen.
+
+## Zwölfte Integrationswelle (P4, P5, P8)
+
+- [NAV-068–070](../DECISIONS.md): weitere echte Home-Karten/Carousel-Produzenten, tatsächlich separate Albumtiteloptionen, native Wiedergabe-, Daten-, Bewegungs-, Benachrichtigungs- und AudioQuality-Optionen. Keine Änderung der originalen Aktionen.
+- **48 JVM-Suiten, SDK/D8, 168 exakte Bridge-Deskriptoren, zwei sequentielle DEX-Stufen, 4 native Home-Layoutverträge, Atmos-Methodencode/25 ARMv7-Libs, ZIP/16-KiB-Alignment bestanden.** Privates unsigniertes Fixture SHA-256 `44eedf5a5130c7e1ec4ed07347cdd8bdb55f9afc858546fe1b102e082bf4839d`. Kein realer UI-/Philips-Pass und kein Release.
+- Weitere native Varianten sowie private Laufzeitverifikation in Arbeit.
 
 ## Elfte Integrationswelle (P3–P5, P8)
 
@@ -97,7 +103,7 @@ Offene Arbeit: weitere P4 Neu/Radio und Suchergebnisse, P5 andere Detail-/Artist
 
 ## Aktueller nächster Schritt
 
-Die elf Integrationswellen und die visuellen Testwerkzeuge sind getrennt nach Modell-/SDK-/DEX- und tatsächlichen Emulatornachweisen zu beurteilen. Vor der nächsten vollständigen Implementierungs- und Korrekturwelle ist eine autorisierte private ARMv7-fähige Android-TV-Laufzeit bereitzustellen. Siehe [private CI-Vorlage](../tools/private-tv-ci/README.md), [52-Punkte-Register](acceptance-status.json) und [visuelle Sollkriterien](VISUAL_ACCEPTANCE.md). Auf diesem Host kein erreichbares ADB-Gerät bzw. KVM; zugängliche GitHub-Repositories öffentlich. Die private App darf nicht in öffentliche CI oder öffentliches Repo hochgeladen werden. Nach realem App-Start private Szenarien kalibrieren, mit Animationen 1× Video aufnehmen, instabile Owner vor weiteren breiten statischen Änderungen korrigieren und die noch offenen Varianten anschließen. Kein APK-Release oder tatsächlicher Atmos-Nachweis ohne Laufzeitprüfung.
+Die zwölf Integrationswellen und die visuellen Testwerkzeuge sind getrennt nach Modell-/SDK-/DEX- und tatsächlichen Emulatornachweisen zu beurteilen. Vor der nächsten vollständigen Implementierungs- und Korrekturwelle ist eine autorisierte private ARMv7-fähige Android-TV-Laufzeit bereitzustellen. Siehe [private CI-Vorlage](../tools/private-tv-ci/README.md), [52-Punkte-Register](acceptance-status.json) und [visuelle Sollkriterien](VISUAL_ACCEPTANCE.md). Auf diesem Host kein erreichbares ADB-Gerät bzw. KVM; zugängliche GitHub-Repositories öffentlich. Die private App darf nicht in öffentliche CI oder öffentliches Repo hochgeladen werden. Nach realem App-Start private Szenarien kalibrieren, mit Animationen 1× Video aufnehmen, instabile Owner vor weiteren breiten statischen Änderungen korrigieren und die noch offenen Varianten anschließen. Kein APK-Release oder tatsächlicher Atmos-Nachweis ohne Laufzeitprüfung.
 
 ## Fortsetzungsphase 1 – Arbeitsumgebung und Wiederholungsnachweis
 
@@ -153,11 +159,11 @@ Detaillierter Wiederaufnahmevertrag und native APIs: [NATIVE_BINDING_CONTRACT.md
 | P1 | NavigationGraph, InputRouter, FocusController, Adapter, History | Kern, native Ports/Dispatch und Scope-/Pending-/Origin-Verträge implementiert, echte Laufzeit offen | `BindingIntegrationTest`, `NavigationCoreTest`, `WindowRouteCoordinatorTest` |
 | P2 | Native Fokus-/Auswahl-/Zustandsdarstellung | Native Gruppen, Views und Compose-Modifikatoren teilweise angebunden; rendererabhängige Ausprägungen visuell offen | `FocusPresentationTest`, `FocusPresentationGroupTest` |
 | P3 | Anker, Positionierung, Animation, Clip und Lazy-Adapter | Planer und native Ports, Genre-/Listen-/Shelf-/Epoxy-Anker teilweise angebunden; tatsächliche Bewegung offen | `PositionFixtureTest`, dynamische synthetische Video-CI |
-| P4 | Top/Bottom, Hauptseiten, Mediathek, Genre-/Suchseiten | Native Toolbar, Genre, Editor, Verlauf, Result-Kategorien/Body, Home/Neu/Radio-Teilowner, Refresh und Origin integriert; weitere dynamische Varianten und Laufzeit offen | NAV-025–036, 041, 045, 052, 066 |
-| P5 | Details, Artists, Mehrzeilenlisten und Shelves | Legacy-Details, Compose-Album/Artist, Related-Teilowner integriert; weitere Modelle, Track-Optionen, Charts/Rooms und echte Rückkehr offen | NAV-042, 056, 057, 064 |
+| P4 | Top/Bottom, Hauptseiten, Mediathek, Genre-/Suchseiten | Native Toolbar, Genre, Editor, Verlauf, Result-Kategorien/Body, Home/Neu/Radio-Teilowner inklusive Circle, Power und Hero, Refresh und Origin integriert; weitere dynamische Varianten und Laufzeit offen | NAV-025–036, 041, 045, 052, 066 |
+| P5 | Details, Artists, Mehrzeilenlisten und Shelves | Legacy-Details, Compose-Album/Artist, Related-Teilowner integriert; weitere Modelle, native Track-Optionen (statisch angebunden), Charts/Rooms und echte Rückkehr offen | NAV-042, 056, 057, 064 |
 | P6 | Player, Queue, Lyrics, Video, Cast, Timer | Mini-/Song-Panel, Queue, Lyrics, Video/Seek, Cast/Timer teilweise angebunden; Reorder, Spurauswahl, Lyrics-Share, weitere Cast-Varianten und echte Wiedergabe offen | NAV-029, 038, 043, 053, 059 |
 | P7 | Mediathek-/Playlistverwaltung und Downloads | Unterlisten, Kategorie-/Pin-Editor, Picker, Downloadstatus und moderne Storage-Zeilen integriert; Reorder, Erstellen/Bearbeiten/Cover/Kollaboration, Legacy Storage und Laufzeit offen | NAV-034, 037, 040, 046, 054, 060, 063 |
-| P8 | Modals, Einstellungen, Regler, Formulare, IME | Modal, Standardsettings, Atmos/Crossfade, Konto-/Restriction-Listen, GiftCard teilweise integriert; sonstige Formulare/Presets und Sicherheitsabläufe nativ, Laufzeit offen | NAV-039, 047, 055, 058, 065 |
+| P8 | Modals, Einstellungen, Regler, Formulare, IME | Modal, Standardsettings, Atmos/Crossfade, Konto-/Restriction-Listen, GiftCard und weitere Playback-/Display-Settings teilweise integriert; sonstige Formulare/Presets und Sicherheitsabläufe nativ, Laufzeit offen | NAV-039, 047, 055, 058, 065 |
 | P9 | Sonderseiten und vollständige Routenabdeckung | Statisches Inventar, statische Lyrics integriert; ArtistInfo/Credits/Replay/Concert/Social/bedingte Ansichten und vollständige Variantenabdeckung offen | [Native Layouts und Handler](NATIVE_SURFACES.md), NAV-061 |
 | P10 | Integration, Abnahme, Gerätetest, Release | Statische Integration und öffentliche synthetische Laufzeitnachweise; private UI-Abnahme 0/52, Release blockiert | [Abnahme-Gate](VISUAL_ACCEPTANCE.md), [private CI-Vorlage](../tools/private-tv-ci/README.md) |
 

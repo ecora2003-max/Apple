@@ -40,7 +40,7 @@ import tv.applemusic.navigation.position.IndexedContainer;
 import tv.applemusic.navigation.position.PositionController;
 import tv.applemusic.navigation.position.PositionPlanner;
 
-/** Native main Settings and Crossfade list rows, independent of localized labels and checked state. */
+/** Native settings list rows, independent of localized labels and checked state. */
 public final class SettingsListOwner implements InvocationHandler {
     private static final String TAG = "TvSettingsList";
     private static final String MODEL = "com.apple.android.music.settings2.model.b";
@@ -98,7 +98,7 @@ public final class SettingsListOwner implements InvocationHandler {
     }
 
 
-    /** Marks only the two original preference producers in the same composition turn. */
+    /** Marks a pinned native preference producer in the same composition turn. */
     public static void model(Object fragment, Object items) {
         if (Looper.myLooper() != Looper.getMainLooper() || !(items instanceof List)) return;
         sourcePage = new WeakReference<>(fragment);
@@ -290,7 +290,7 @@ public final class SettingsListOwner implements InvocationHandler {
                 || Boolean.TRUE.equals(fragment.getClass().getMethod("isHidden").invoke(fragment))
                 || !Boolean.TRUE.equals(fragment.getClass().getMethod("isResumed").invoke(fragment))) return;
         if (indices.isEmpty()) {
-            if (handle != null && DownloadedMusicRows.owns(fragment)) {
+            if (handle != null) {
                 entryRequested = false;
                 release();
             }

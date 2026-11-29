@@ -28,8 +28,10 @@ public final class AlbumLazyTrackSlots {
 
     private final Map<Key, Integer> indices;
     private final Map<Object, Key> byModel;
+    private final String group;
 
     public AlbumLazyTrackSlots(String group, int precedingItems, List<LoadedTrack> tracks) {
+        this.group = group;
         Map<Key, Integer> ordered = new LinkedHashMap<>();
         Map<Object, Key> models = new IdentityHashMap<>();
         if (precedingItems < 0) throw new IllegalArgumentException("Invalid track interval");
@@ -48,4 +50,14 @@ public final class AlbumLazyTrackSlots {
 
     public Map<Key, Integer> indices() { return indices; }
     public Key keyFor(Object model) { return byModel.get(model); }
+
+    public Key optionsFor(Key row) {
+        // A vanished option cannot restore to an option from a different track.
+        return indices.containsKey(row) ? new Key(group + "/options/" + row.item, row.item) : null;
+    }
+
+    public Key rowFor(Key target) {
+        Key row = new Key(group, target.item);
+        return indices.containsKey(row) && (row.equals(target) || target.equals(optionsFor(row))) ? row : null;
+    }
 }

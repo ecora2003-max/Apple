@@ -4,6 +4,7 @@ import android.util.Log;
 import android.view.View;
 
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
@@ -13,17 +14,12 @@ import tv.applemusic.navigation.NavigationGraph.Key;
 import tv.applemusic.navigation.NavigationGraph.Node;
 import tv.applemusic.navigation.visual.FocusStyle;
 
-/** Listen Now's subscribed standard recommendation shelves in native Epoxy order. */
+/** Listen Now's subscribed recommendation shelves and hero actions in native Epoxy order. */
 public final class HomeContentOwner {
     private static final String TAG = "TVHomeContent";
-    private static final String CONTROLLER = "com.apple.android.music.listennow.ListenNowEpoxyController";
-    private static final String STANDARD_SHELF = CONTROLLER + "$W";
+    private static final String CONTROLLER = HomeFeedModels.CONTROLLER;
     private static final String TITLE_MODEL = "com.apple.android.music.G0";
-    private static final String STANDARD_CARD_A = "com.apple.android.music.w1";
-    private static final String STANDARD_CARD_B = "com.apple.android.music.y1";
     private static final int TITLE = 0x7f0a0651;
-    private static final int CARD_A = 0x7f0a0a84;
-    private static final int CARD_B = 0x7f0a0a85;
     private static final int STANDARD_SHELF_GAP = 0x7f070205;
     private static final Map<Object, PinnedEpoxyPage> OWNERS = new IdentityHashMap<>();
 
@@ -56,7 +52,20 @@ public final class HomeContentOwner {
         List<ContentSections.Block> blocks = new ArrayList<>();
         for (int index = 0; index < model.rows.size(); index++) {
             Object item = model.rows.get(index);
-            if (!STANDARD_SHELF.equals(item.getClass().getName())) continue;
+            String type = item.getClass().getName();
+            if ((CONTROLLER + "$Z").equals(type)) {
+                Object callback = model.property(item, "k");
+                if (HomeFeedModels.hero(type, className(callback))) {
+                    String id = Long.toString(model.id(item));
+                    Node hero = model.row("hero/" + id, "open", index,
+                            HomeFeedModels.HERO_ACTION, FocusStyle.Role.MEDIA);
+                    blocks.add(ContentSections.Block.content(NavigationGraph.Layout.EXPLICIT,
+                            Collections.singletonList(hero)));
+                }
+                continue;
+            }
+            HomeFeedModels.Shelf shelf = HomeFeedModels.shelf(type);
+            if (shelf == null) continue;
             String recommendation = (String) model.property(item, "H");
             if (recommendation == null || recommendation.isEmpty()
                     || model.id(item) != model.hash("recommendation:" + recommendation + ":carousel")) continue;
@@ -69,7 +78,7 @@ public final class HomeContentOwner {
             if (nativeCards == null) continue;
             for (int column = 0; column < nativeCards.size(); column++) {
                 Object card = nativeCards.get(column);
-                int resource = cardResource(model, card);
+                int resource = cardResource(model, shelf, card);
                 if (resource != 0) cards.add(model.card(section + "/cards", Long.toString(model.id(card)),
                         index, column, card, resource));
             }
@@ -89,13 +98,19 @@ public final class HomeContentOwner {
         return TITLE_MODEL.equals(previous.getClass().getName()) && model.id(previous) == expected ? listIndex - 1 : -1;
     }
 
-    private static int cardResource(PinnedEpoxyPage.Model model, Object card) throws ReflectiveOperationException {
+    private static int cardResource(PinnedEpoxyPage.Model model, HomeFeedModels.Shelf shelf,
+            Object card) throws ReflectiveOperationException {
+        if (card == null) return 0;
         String type = card.getClass().getName();
-        if (!STANDARD_CARD_A.equals(type) && !STANDARD_CARD_B.equals(type)) return 0;
-        Object originalBind = model.property(card, "k");
-        if (originalBind == null) return 0;
-        if (STANDARD_CARD_A.equals(type) && (CONTROLLER + "$Q").equals(originalBind.getClass().getName())) return CARD_A;
-        if (STANDARD_CARD_B.equals(type) && (CONTROLLER + "$N").equals(originalBind.getClass().getName())) return CARD_B;
-        return 0;
+        // Do not reflect an unrelated model. Only the pinned supported card types expose
+        // the verified original on-bind callback field.
+        if (!("com.apple.android.music.w1".equals(type) || "com.apple.android.music.y1".equals(type)
+                || "com.apple.android.music.v1".equals(type) || "com.apple.android.music.M0".equals(type)
+                || "com.apple.android.music.N0".equals(type))) return 0;
+        return HomeFeedModels.cardAction(shelf, type, className(model.property(card, "k")));
+    }
+
+    private static String className(Object value) {
+        return value == null ? null : value.getClass().getName();
     }
 }

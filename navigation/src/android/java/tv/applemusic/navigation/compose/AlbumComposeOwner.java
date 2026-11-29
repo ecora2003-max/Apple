@@ -53,6 +53,7 @@ public final class AlbumComposeOwner implements View.OnAttachStateChangeListener
     private static final String TAG = "TVAlbumCompose";
     private static final String SCOPE = "album";
     private static final String FRAGMENT = "com.apple.android.music.collection2.fragment.AlbumPageFragment";
+    private static final String TRACK_OPTIONS_ACTION = "com.apple.android.music.collection.mediaapi.fragment.P0";
     private static final String HEADER_KEY = "header";
     private static final String FULL_ALBUM_KEY = "show_complete_album";
     private static final int TRACK_GAP = 0x7f07012d;
@@ -220,6 +221,25 @@ public final class AlbumComposeOwner implements View.OnAttachStateChangeListener
             }
         } catch (ReflectiveOperationException | RuntimeException stale) {
             Log.w(TAG, "Pinned original album track preserved", stale);
+        }
+        return modifier;
+    }
+
+    /** Binds the original overflow control only for its matching album event and Paging row. */
+    public static Object trackOptions(Object modifier, Object source, Object click, Object composer) {
+        if (!type(source, TRACK_OPTIONS_ACTION) || !type(click, "I.p0")
+                || Looper.myLooper() != Looper.getMainLooper()) return modifier;
+        try {
+            if ((Integer) field(source, "a") != 4 || (Integer) field(click, "a") != 2
+                    || field(click, "b") != source) return modifier;
+            Object events = field(source, "b"), model = field(source, "c");
+            for (AlbumComposeOwner owner : OWNERS.values()) {
+                if (owner.closed || owner.trackEvents != events || owner.trackSlots == null) continue;
+                Key row = owner.trackSlots.keyFor(model);
+                if (row != null) return decorate(modifier, owner, owner.trackSlots.optionsFor(row), click, model, composer);
+            }
+        } catch (ReflectiveOperationException | RuntimeException stale) {
+            Log.w(TAG, "Original album track options preserved", stale);
         }
         return modifier;
     }
@@ -478,7 +498,8 @@ public final class AlbumComposeOwner implements View.OnAttachStateChangeListener
                 }
                 positionedShelf = null;
                 String nativeKey = nativeLayoutKey(request.target.key);
-                boolean row = trackGroup().equals(request.target.key.group) || fullAlbumKey().equals(request.target.key);
+                boolean row = trackSlots != null && trackSlots.rowFor(request.target.key) != null
+                        || fullAlbumKey().equals(request.target.key);
                 ready.accept(lazy.plan(request, index, nativeKey, row, root));
             }
             @Override public void cancel(FocusController.Request request) {
@@ -501,7 +522,8 @@ public final class AlbumComposeOwner implements View.OnAttachStateChangeListener
     private String nativeLayoutKey(Key key) {
         Target target = related.targets().get(key);
         if (target != null) return target.shelf.nativeKey;
-        return trackGroup().equals(key.group) || fullAlbumKey().equals(key) ? key.item : HEADER_KEY;
+        Key row = trackSlots == null ? null : trackSlots.rowFor(key);
+        return row != null ? row.item : fullAlbumKey().equals(key) ? FULL_ALBUM_KEY : HEADER_KEY;
     }
 
     private void revealShelfCard() {
@@ -554,7 +576,11 @@ public final class AlbumComposeOwner implements View.OnAttachStateChangeListener
             Map<Key, Integer> indices = new LinkedHashMap<>();
             if (headerIndex >= 0) for (Role role : headerRoles) indices.put(key(role), headerIndex);
             if (trackSlots != null) trackSlots.indices().forEach((key, index) -> {
-                if (!disabledTracks.contains(trackModels.get(key))) indices.put(key, index);
+                if (disabledTracks.contains(trackModels.get(key))) return;
+                indices.put(key, index);
+                Key optionKey = trackSlots.optionsFor(key);
+                Entry option = entries.get(optionKey);
+                if (option != null && option.current() && option.placed()) indices.put(optionKey, index);
             });
             if (!unownedFooter && fullAlbumIndex >= 0 && fullAlbumIndex < totalItems) indices.put(fullAlbumKey(), fullAlbumIndex);
             related.targets().forEach((key, target) -> indices.put(key, target.shelf.outerIndex));
@@ -636,7 +662,9 @@ public final class AlbumComposeOwner implements View.OnAttachStateChangeListener
         for (Key key : indices.keySet()) {
             if (!trackGroup().equals(key.group)) continue;
             nativeOK.add(key);
-            tracks.add(new DetailNavigation.Track(new Node(key, "MEDIA", true), null));
+            Key optionsKey = trackSlots.optionsFor(key);
+            Node options = indices.containsKey(optionsKey) ? new Node(optionsKey, "OPTION", true) : null;
+            tracks.add(new DetailNavigation.Track(new Node(key, "MEDIA", true), options));
         }
         NavigationGraph.Builder builder = new NavigationGraph.Builder(route, SCOPE);
         DetailNavigation.Header header = new DetailNavigation.Header(artist, notes, actions,
@@ -749,7 +777,8 @@ public final class AlbumComposeOwner implements View.OnAttachStateChangeListener
             Target related = owner.related.targets().get(key);
             if (related != null) return related.shelf.model == trackModel
                     && (!related.card() || related.shelf.pager != null);
-            return owner.trackModels.get(key) == trackModel && !owner.disabledTracks.contains(trackModel);
+            Key row = owner.trackSlots == null ? null : owner.trackSlots.rowFor(key);
+            return row != null && owner.trackModels.get(row) == trackModel && !owner.disabledTracks.contains(trackModel);
         }
 
         @Override public Object invoke(Object proxy, Method method, Object[] args) {
