@@ -7,7 +7,7 @@ import java.util.function.Consumer;
 
 /** Coordinates logical moves and native focus on the owning UI thread. */
 public final class FocusController {
-    public enum FocusResult { CONFIRMED, NOT_REALIZED, REJECTED }
+    public enum FocusResult { CONFIRMED, NOT_REALIZED, PENDING_NATIVE, REJECTED }
 
     public static final class Request {
         public final String route;
@@ -101,6 +101,14 @@ public final class FocusController {
         confirmed = null;
     }
 
+    public boolean ownsAdapter(Adapter candidate) {
+        return adapter == candidate;
+    }
+
+    public void cancelPendingWork() {
+        cancelCurrent();
+    }
+
     public NavigationGraph.Key confirmedFocus() {
         return confirmed;
     }
@@ -173,15 +181,24 @@ public final class FocusController {
         }
         if (result == FocusResult.NOT_REALIZED) {
             adapter.materialize(request, ready -> afterMaterialization(request, Boolean.TRUE.equals(ready)));
-        } else {
+        } else if (result != FocusResult.PENDING_NATIVE) {
             finishFocus(request, result == FocusResult.CONFIRMED);
+        }
+    }
+
+    /** A native component may confirm asynchronously (e.g. a Compose focus event). */
+    public void completeNativeFocus(Request request, boolean focused) {
+        if (isCurrent(request)) {
+            finishFocus(request, focused);
         }
     }
 
     private void afterMaterialization(Request request, boolean ready) {
         if (isCurrent(request)) {
-            boolean focused = ready && adapter.tryFocus(request) == FocusResult.CONFIRMED;
-            finishFocus(request, focused);
+            FocusResult result = ready ? adapter.tryFocus(request) : FocusResult.REJECTED;
+            if (result != FocusResult.PENDING_NATIVE) {
+                finishFocus(request, result == FocusResult.CONFIRMED);
+            }
         }
     }
 

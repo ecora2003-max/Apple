@@ -1,0 +1,83 @@
+package tv.applemusic.navigation.position;
+
+import java.util.Objects;
+import java.util.function.Consumer;
+
+import tv.applemusic.navigation.FocusController;
+import tv.applemusic.navigation.NavigationGraph;
+import tv.applemusic.navigation.RegisteredComponentAdapter;
+
+/**
+ * Indexed Recycler/Epoxy/lazy-layout port. The real owner invokes onItemBound after
+ * registering the holder for its current model key and index. No scroll-to-search.
+ */
+public final class IndexedContainer implements RegisteredComponentAdapter.Container {
+    public interface NativeLayout {
+        /** Native jump to the known adapter index; no repeated exploratory scrolling. */
+        void realizeIndex(int index, FocusController.Request request);
+        /** One plan for the measured native container after actual focus. */
+        void plan(RegisteredComponentAdapter.Control control, FocusController.Request request,
+                Consumer<RegisteredComponentAdapter.Plan> ready);
+        void cancel(FocusController.Request request);
+        int offset();
+    }
+
+    private final NativeLayout layout;
+    private FocusController.Request target;
+    private int index;
+    private Consumer<Boolean> callback;
+
+    public IndexedContainer(NativeLayout layout) {
+        this.layout = Objects.requireNonNull(layout);
+    }
+
+    @Override
+    public void materialize(int modelIndex, FocusController.Request request, Consumer<Boolean> ready) {
+        if (target != null) {
+            cancel(target);
+        }
+        target = request;
+        index = modelIndex;
+        callback = ready;
+        layout.realizeIndex(modelIndex, request);
+    }
+
+    /** Native holder attach/bind event only, including the model index actually bound. */
+    public void onItemBound(NavigationGraph.Key key, int modelIndex) {
+        if (target != null && !target.isCancelled() && target.target.key.equals(key)
+                && index == modelIndex) {
+            finish(true);
+        }
+    }
+
+    /** Native adapter explicitly reports that this index cannot be realized. */
+    public void unavailable(FocusController.Request request) {
+        if (target == request) {
+            finish(false);
+        }
+    }
+
+    private void finish(boolean ready) {
+        Consumer<Boolean> completion = callback;
+        target = null;
+        callback = null;
+        completion.accept(ready);
+    }
+
+    @Override
+    public void cancel(FocusController.Request request) {
+        if (target == request) {
+            target = null;
+            callback = null;
+        }
+        layout.cancel(request);
+    }
+
+    @Override
+    public void position(RegisteredComponentAdapter.Control control, FocusController.Request request,
+            Consumer<RegisteredComponentAdapter.Plan> ready) {
+        layout.plan(control, request, ready);
+    }
+
+    @Override public int offset() { return layout.offset(); }
+}

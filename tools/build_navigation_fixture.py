@@ -1,0 +1,220 @@
+#!/usr/bin/env python3
+"""Build a private unsigned integration fixture from the pinned Atmos APKM."""
+import argparse
+import hashlib
+import os
+from pathlib import Path
+import re
+import subprocess
+import sys
+import tempfile
+import zipfile
+
+from build_refresh_fixture import (build_fixture, ABSOLUTE_CODE_ADDRESS, DEX_ADDRESS,
+                                   SOURCE_INDEX, TABLE_INDEX)
+from build_tv_basis import APKEDITOR_SHA256, check_archive_hash, native_library, payload_hashes, replace_payload
+from verify_baseline import DEX_ENTRY, MIN_API, require, run_build_tool, sha256
+
+ROOT = Path(__file__).resolve().parent.parent
+BRIDGE = "Ltv/applemusic/navigation/host/AndroidWindowNavigation;"
+DISPATCH_CLASS = "Lk/d;"
+DISPATCH_TYPE = "(Landroid/view/KeyEvent;)Z"
+SIGNATURE = "(Landroid/app/Activity;Landroid/view/KeyEvent;)Z"
+
+
+def code_dump(build_tools, path):
+    executable = build_tools / "dexdump"
+    owner, method = "", ""
+    target = False
+    code = []
+    access = []
+    other = hashlib.sha256()
+    with tempfile.TemporaryFile() as errors:
+        with subprocess.Popen([executable, "-d", path], stdout=subprocess.PIPE,
+                              stderr=errors, text=True, errors="replace") as process:
+            for raw in process.stdout:
+                line = raw.strip()
+                if line.startswith(("Processing ", "Opened ")):
+                    continue
+                if line.startswith("Class descriptor"):
+                    owner = line.rsplit("'", 2)[1]
+                    method = ""
+                    target = False
+                elif line.startswith("name "):
+                    method = line.rsplit("'", 2)[1]
+                    target = owner == DISPATCH_CLASS and method == "dispatchKeyEvent"
+                if target:
+                    if line.startswith(("type ", "access ", "registers ", "ins ", "outs ")):
+                        access.append(line)
+                    if "|" in line and DEX_ADDRESS.match(line):
+                        instruction = line.split("|", 1)[1]
+                        if not instruction.startswith("["):
+                            code.append(instruction)
+                    continue
+                if "|" in line and DEX_ADDRESS.match(line):
+                    line = line.split("|", 1)[1]
+                    line = TABLE_INDEX.sub("", ABSOLUTE_CODE_ADDRESS.sub("", line))
+                elif line.startswith("source_file_idx"):
+                    line = SOURCE_INDEX.sub("source_file_idx:", line)
+                other.update((line + "\n").encode())
+            require(process.wait() == 0, "Android dexdump failed")
+        errors.seek(0)
+        require(not errors.read().strip(), "Android dexdump reported malformed DEX metadata")
+    require(any(DISPATCH_TYPE in line for line in access) and len(code) > 0,
+            "Missing original dispatch method")
+    return other.digest(), code, access
+
+
+def normalized(code, shift=0):
+    output = []
+    for line in code:
+        pc, ins = line.split(": ", 1)
+        # Reference table indices change and branch destination PCs shift when the prefix is added.
+        ins = TABLE_INDEX.sub("", ins)
+        if ins.startswith("if-"):
+            address = re.search(r", ([0-9a-f]{4}) // ([+-][0-9a-f]+)$", ins)
+            require(address is not None, "Unexpected conditional branch structure")
+            ins = ins[:address.start(1)] + f"{int(address[1], 16) - shift:04x}" + ins[address.end(1):]
+        output.append(f"{int(pc, 16) - shift:04x}: {ins}")
+    return output
+
+
+def verify_dispatch(build_tools, original, patched):
+    orig_other, orig_code, orig_access = code_dump(build_tools, original)
+    new_other, new_code, new_access = code_dump(build_tools, patched)
+    require(orig_other == new_other, "Changes outside the pinned native dispatch method")
+    require(orig_access == new_access, "Native method access/register contract changed")
+    require(normalized(new_code[:4]) == [
+        f"0000: invoke-static {{v3, v4}}, {BRIDGE}.dispatch:{SIGNATURE}",
+        "0003: move-result v0",
+        "0004: if-eqz v0, 0007 // +0003",
+        "0006: return v0",
+    ], "Unexpected Android key bridge prefix")
+    require(normalized(new_code[4:], 7) == normalized(orig_code),
+            "Original dispatch instructions/branch targets changed beyond the 7-unit prefix")
+
+
+def verify_component_contracts(build_tools, original):
+    """Check the pinned public methods and their native behavior, not only names."""
+    recycler = "Landroidx/recyclerview/widget/RecyclerView;"
+    compose = "LT0/A;"
+    expected = {
+        (recycler, "q0", "(I)V"): ["RecyclerView;.y0:()V", "RecyclerView$n;.H0:(I)V"],
+        (recycler, "y0", "()V"): ["OverScroller;.abortAnimation:()V"],
+        (compose, "a", "(LT0/A;)Z"): ["LT0/J;.w:(I)Z"],
+    }
+    seen = {}
+    public = set()
+    owner = name = descriptor = ""
+    with subprocess.Popen([build_tools / "dexdump", "-d", original], stdout=subprocess.PIPE,
+                          text=True, errors="replace") as process:
+        for raw in process.stdout:
+            line = raw.strip()
+            if line.startswith("Class descriptor"):
+                owner = line.rsplit("'", 2)[1]
+                name = descriptor = ""
+            elif line.startswith("name "):
+                name = line.rsplit("'", 2)[1]
+                descriptor = ""
+            elif line.startswith("type "):
+                descriptor = line.rsplit("'", 2)[1]
+            key = (owner, name, descriptor)
+            if key not in expected:
+                continue
+            if line.startswith("access ") and "PUBLIC" in line:
+                if owner != compose or "STATIC" in line:
+                    public.add(key)
+            if "|0" in line:
+                seen.setdefault(key, set()).update(value for value in expected[key] if value in line)
+        require(process.wait() == 0, "Could not read pinned native component contracts")
+    require(public == set(expected) and all(set(calls) == seen.get(key) for key, calls in expected.items()),
+            "Pinned RecyclerView/Compose native contract changed")
+
+
+def compile_navigation(java, build_tools, android_jar, work):
+    classes = work / "classes"
+    output = work / "dex"
+    classes.mkdir()
+    output.mkdir()
+    sources = sorted((ROOT / "navigation/src/main/java").rglob("*.java"))
+    sources += sorted((ROOT / "navigation/src/android/java").rglob("*.java"))
+    subprocess.run([java, "-m", "jdk.compiler/com.sun.tools.javac.Main", "-source", "8", "-target", "8",
+                    "-Xlint:all,-options", "-Werror", "-classpath", android_jar, "-d", classes, *sources],
+                   check=True)
+    run_build_tool(build_tools, "d8", "--min-api", MIN_API, "--lib", android_jar, "--output", output,
+                   *sorted(classes.rglob("*.class")))
+    require(sorted(path.name for path in output.glob("*.dex")) == ["classes.dex"],
+            "Navigation companion must fit one DEX")
+    path = output / "classes.dex"
+    instructions = run_build_tool(build_tools, "dexdump", path)
+    names = set(re.findall(r"^\s*Class descriptor\s+: '([^']+)'", instructions, re.M))
+    require(BRIDGE in names and all(name.startswith("Ltv/applemusic/navigation/") for name in names),
+            "Unexpected companion class contracts")
+    require("Ltv/applemusic/navigation/library/LibraryRefreshAction;" in names,
+            "Existing native refresh helper must remain available")
+    require(re.search(r"name\s+: 'dispatch'\n\s+type\s+: '" + re.escape(SIGNATURE)
+                      + r"'\n\s+access\s+:\s+0x[0-9a-f]+ \(PUBLIC STATIC\)", instructions),
+            "Companion missing public static dispatch(Activity,KeyEvent)")
+    return path.read_bytes()
+
+
+def build_navigation(apkm, output, apkeditor, build_tools, android_jar, java):
+    require(output.suffix == ".apk" and not output.exists(), "Choose a new private APK output")
+    check_archive_hash(apkeditor, APKEDITOR_SHA256)
+    with tempfile.TemporaryDirectory(prefix="apple-tv-navigation-", dir=output.parent) as directory:
+        work = Path(directory).resolve()
+        fixture = work / "refresh.apk"
+        build_fixture(apkm, fixture, apkeditor, build_tools, android_jar, java)
+        return patch_fixture(fixture, output, apkeditor, build_tools, android_jar, java, work)
+
+
+def patch_fixture(fixture, output, apkeditor, build_tools, android_jar, java, work):
+    # Only called with a fixture already verified by the pinned refresh builder.
+    original = work / "original.dex"
+    patched = work / "dispatch.dex"
+    with zipfile.ZipFile(fixture) as apk:
+        original.write_bytes(apk.read("classes.dex"))
+        base_hashes = payload_hashes(apk, lambda name: True)
+        dex_hashes = payload_hashes(apk, DEX_ENTRY.fullmatch)
+        libraries = payload_hashes(apk, native_library)
+    subprocess.run([java, "-Xmx2g", "-cp", apkeditor, ROOT / "tools/PatchNavigationDispatch.java",
+                    fixture, patched], check=True)
+    verify_dispatch(build_tools, original, patched)
+    verify_component_contracts(build_tools, original)
+    companion = compile_navigation(java, build_tools, android_jar, work)
+    replacements = {"classes.dex": patched.read_bytes(), "classes5.dex": companion}
+    unaligned, aligned = work / "unaligned.apk", work / "aligned.apk"
+    replace_payload(fixture, unaligned, replacements, dex_hashes, libraries)
+    run_build_tool(build_tools, "zipalign", "-P", "16", "4", unaligned, aligned)
+    run_build_tool(build_tools, "zipalign", "-c", "-P", "16", "4", aligned)
+    for name, payload in replacements.items():
+        base_hashes[name] = hashlib.sha256(payload).hexdigest()
+    with zipfile.ZipFile(aligned) as apk:
+        require(apk.testzip() is None and payload_hashes(apk, lambda name: True) == base_hashes,
+                "Navigation fixture altered other payload bytes")
+    aligned.chmod(0o600)
+    os.link(aligned, output)
+    with output.open("rb") as package:
+        print("Unsigned opt-in navigation integration fixture SHA-256 " + sha256(package))
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("working_apkm", type=Path)
+    parser.add_argument("output", type=Path)
+    parser.add_argument("--apkeditor", type=Path, required=True)
+    parser.add_argument("--build-tools", type=Path, required=True)
+    parser.add_argument("--android-jar", type=Path, required=True)
+    parser.add_argument("--java", default="java")
+    args = parser.parse_args()
+    try:
+        build_navigation(args.working_apkm, args.output, args.apkeditor, args.build_tools,
+                         args.android_jar, args.java)
+    except (OSError, ValueError, KeyError, subprocess.CalledProcessError, zipfile.BadZipFile) as error:
+        print(f"Navigation fixture build failed: {error}", file=sys.stderr)
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

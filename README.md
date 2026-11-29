@@ -2,7 +2,7 @@
 
 Ziel dieses Projekts ist eine nachvollziehbare, layoutbasierte TV-Bedienung der vorhandenen Apple Music Android-App für Google TV (insbesondere Philips 55OLED708/12). Die neue Navigation soll den früheren geometrischen Fokus- und Suchscroll-Ansatz vollständig ersetzen. Echte Komponentenaktionen und native Fokuszustände werden von der logischen Navigation und animierten Scrollposition getrennt.
 
-**Status:** Der Navigationskern und Modelltests liegen vor. Der Build der unsignierten, statisch geprüften ARMv7-TV-Basis ist reproduzierbar. Die Abnahme im laufenden Apple Music steht aus. Details stehen im [Implementierungsstand](docs/IMPLEMENTATION_STATUS.md).
+**Status:** Der Navigationskern, die gemeinsam nutzbaren nativen Bindungsports und der opt-in Eingabeeinstieg liegen vor; der unsignierte ARMv7-Integrationsbuild ist statisch geprüft. Die konkrete Anbindung aller Seitenowner und die Abnahme im laufenden Apple Music stehen aus. Details stehen im [Implementierungsstand](docs/IMPLEMENTATION_STATUS.md).
 
 ## Verbindliche Dokumentation
 
@@ -11,6 +11,7 @@ Ziel dieses Projekts ist eine nachvollziehbare, layoutbasierte TV-Bedienung der 
 | [AGENTS.md](AGENTS.md) | Verbindliche Arbeitsanweisungen und Sicherheitsregeln für Codex und andere Coding-Agenten |
 | [Gesamtplanung](docs/APPLE-MUSIC-TV-SPEZIFIKATION.md) | Technische Soll-Spezifikation: Architektur, Stilregeln, konkrete Seiten-/Tastenkanten, Positionierungsanker, Sonderfälle, P0–P10 und 52 Abnahmetests |
 | [Ausgangsbasis](docs/BASELINE.md) | Erwartete Originaldatei, Referenzprojekt, Verifikations- und Build-Gates |
+| [Native Bindungsschicht](docs/NATIVE_BINDING_CONTRACT.md) | Native API-Verträge, Window-/Scope- und Holder-Lifecycle, Position- und Fokusports, Wiederaufnahme der konkreten Original-Owner |
 | [Implementierungsstand](docs/IMPLEMENTATION_STATUS.md) | Zu aktualisierender Fortschritts-, Test- und Blocker-Nachweis |
 
 ## Implementierungsreihenfolge
