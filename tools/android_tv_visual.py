@@ -33,9 +33,9 @@ def number(value, low, high):
     return type(value) in (int, float) and low <= value <= high
 
 
-def interval(value):
+def interval(value, low=0, high=1):
     return (isinstance(value, list) and len(value) == 2
-            and all(number(part, 0, 1) for part in value) and value[0] < value[1])
+            and all(number(part, low, high) for part in value) and value[0] < value[1])
 
 
 def rect(value):
@@ -60,14 +60,19 @@ def validate_visual(spec, key_count, slug):
     need(number(spec.get("max_input_bracket_ms", 350), 20, 900), "Invalid input clock bracket")
     tracks = spec["tracks"]
     need(isinstance(tracks, dict) and 1 <= len(tracks) <= 8, "A visual step needs 1–8 tracks")
+    luma_tracks = set()
     for name, track in tracks.items():
-        need(slug(name) and isinstance(track, dict)
-             and set(track) == {"region", "rgb", "tolerance", "min_pixels"}, "Invalid visual track fields")
-        need(rect(track["region"]) and isinstance(track["rgb"], list) and len(track["rgb"]) == 3
-             and all(type(channel) is int and 0 <= channel <= 255 for channel in track["rgb"])
-             and type(track["tolerance"]) is int and 0 <= track["tolerance"] <= 64
-             and type(track["min_pixels"]) is int and 1 <= track["min_pixels"] <= 200_000,
-             "Invalid visual track color, geometry or pixel count")
+        need(slug(name) and isinstance(track, dict) and rect(track.get("region")), "Invalid visual track or region")
+        if set(track) == {"region", "percentile"}:
+            need(number(track["percentile"], 1, 99), "Invalid luma percentile")
+            luma_tracks.add(name)
+        else:
+            need(set(track) == {"region", "rgb", "tolerance", "min_pixels"}
+                 and isinstance(track["rgb"], list) and len(track["rgb"]) == 3
+                 and all(type(channel) is int and 0 <= channel <= 255 for channel in track["rgb"])
+                 and type(track["tolerance"]) is int and 0 <= track["tolerance"] <= 64
+                 and type(track["min_pixels"]) is int and 1 <= track["min_pixels"] <= 200_000,
+                 "Invalid visual track color, geometry or pixel count")
     checks = spec["checks"]
     need(isinstance(checks, list) and 1 <= len(checks) <= 16, "A visual step needs 1–16 assertions")
     ids = set()
@@ -77,15 +82,20 @@ def validate_visual(spec, key_count, slug):
         ids.add(check["id"])
         base = {"id", "kind", "track"}
         kind = check.get("kind")
-        if kind in ("visible", "absent", "inside", "no-overlap"):
+        need((check["track"] in luma_tracks) == (kind == "brightness"), "Assertion uses the wrong type of visual track")
+        if kind in ("visible", "absent", "inside", "no-overlap", "gap"):
             fields = base | {"phase"}
             if kind == "inside":
                 fields.add("region")
                 need(rect(check.get("region")), "Inside assertion requires a rectangle")
-            if kind == "no-overlap":
+            if kind in ("no-overlap", "gap"):
                 fields.add("other")
-                need(isinstance(check.get("other"), str) and check["other"] in tracks
+                need(isinstance(check.get("other"), str) and check["other"] in (tracks.keys() - luma_tracks)
                      and check["other"] != check["track"], "Overlap assertion requires distinct tracks")
+            if kind == "gap":
+                fields.update(("axis", "range"))
+                need(check.get("axis") in ("x", "y") and interval(check.get("range"), -1, 1),
+                     "Gap assertion requires an axis and a signed range")
             need(set(check) == fields and isinstance(check["phase"], str) and check["phase"] in PHASES,
                  "Invalid spatial assertion fields or phase")
         elif kind == "arrival":
@@ -94,6 +104,14 @@ def validate_visual(spec, key_count, slug):
         elif kind == "static":
             need(set(check) == base | {"max_drift"} and number(check["max_drift"], 0, 0.10),
                  "Static assertion requires a maximum drift")
+        elif kind == "scale":
+            need(set(check) == base | {"width_ratio", "height_ratio", "phase"}
+                 and check["phase"] in ("after", "final") and interval(check["width_ratio"], 0.1, 4)
+                 and interval(check["height_ratio"], 0.1, 4), "Scale assertion needs valid width and height ratios")
+        elif kind == "brightness":
+            need(set(check) == base | {"ratio", "min_baseline", "phase"} and check["phase"] in ("after", "final")
+                 and interval(check["ratio"], 0.1, 4) and number(check["min_baseline"], 1, 255),
+                 "Brightness assertion needs a valid baseline minimum and luma ratio")
         elif kind == "motion":
             fields = {"axis", "start", "end", "min_intermediate", "max_jump", "max_reversal",
                       "max_stall_ms", "onset_ms", "deadline_ms"}
@@ -255,13 +273,18 @@ def read_video(video, ffprobe, command):
     return times, pts, (width, height), maximum_drift
 
 
+def crop_region(frame, region):
+    height, width, _channels = frame.shape
+    x0, y0, x1, y1 = region
+    left, top = int(x0 * width), int(y0 * height)
+    return frame[top:math.ceil(y1 * height), left:math.ceil(x1 * width)], left, top
+
+
 def detect(frame, track):
     import numpy as np
 
     height, width, _channels = frame.shape
-    x0, y0, x1, y1 = track["region"]
-    left, top = int(x0 * width), int(y0 * height)
-    crop = frame[top:math.ceil(y1 * height), left:math.ceil(x1 * width)]
+    crop, left, top = crop_region(frame, track["region"])
     rgb = np.asarray(track["rgb"], dtype=np.int16)
     matches = np.all(np.abs(crop.astype(np.int16) - rgb) <= track["tolerance"], axis=-1)
     y, x = np.nonzero(matches)
@@ -269,6 +292,14 @@ def detect(frame, track):
         return None
     return (float((x.min() + left) / width), float((y.min() + top) / height),
             float((x.max() + left + 1) / width), float((y.max() + top + 1) / height))
+
+
+def sample_luma(frame, track):
+    import numpy as np
+
+    crop, _, _ = crop_region(frame, track["region"])
+    # Rec.709 encoded luma, relative to the same ROI in the baseline frame. No RGB mask.
+    return float(np.percentile(crop @ np.array([0.2126, 0.7152, 0.0722]), track["percentile"]))
 
 
 def write_png(path, frame):
@@ -298,12 +329,13 @@ def evaluate(check, samples, brackets, finish_ns, final_ms):
     final = [sample for sample in after if sample["elapsed_realtime_ns"] >= finish_ns - final_ms * NS_PER_MS]
     phases = {"before": initial, "after": after, "final": final, "all": samples}
     kind, name = check["kind"], check["track"]
-    before_box = initial[-1]["boxes"][name]
+    before_box = initial[-1]["boxes"].get(name)
     violations = []
     metrics = {}
-    if kind in ("visible", "absent", "inside", "no-overlap"):
+    if kind in ("visible", "absent", "inside", "no-overlap", "gap", "scale", "brightness"):
+        measures = []
         for sample in phases[check["phase"]]:
-            box = sample["boxes"][name]
+            box = sample["boxes"].get(name)
             if kind == "visible":
                 valid = box is not None
             elif kind == "absent":
@@ -312,14 +344,40 @@ def evaluate(check, samples, brackets, finish_ns, final_ms):
                 region = check["region"]
                 valid = box is not None and all(box[i] >= region[i] for i in (0, 1)) \
                     and all(box[i] <= region[i] for i in (2, 3))
-            else:
+            elif kind == "no-overlap":
                 other = sample["boxes"][check["other"]]
                 valid = box is not None and other is not None and (
                     min(box[2], other[2]) <= max(box[0], other[0])
                     or min(box[3], other[3]) <= max(box[1], other[1]))
+            elif kind == "gap":
+                other = sample["boxes"][check["other"]]
+                axis = 0 if check["axis"] == "x" else 1
+                val = other[axis] - box[axis + 2] if box is not None and other is not None else None
+                if val is not None:
+                    measures.append(val)
+                valid = val is not None and within(val, check["range"])
+            elif kind == "scale":
+                valid = before_box is not None and box is not None
+                if valid:
+                    x, y = ((box[axis + 2] - box[axis]) / (before_box[axis + 2] - before_box[axis]) for axis in (0, 1))
+                    measures.append((x, y))
+                    valid = within(x, check["width_ratio"]) and within(y, check["height_ratio"])
+            else:
+                baseline = initial[-1]["luma"][name]
+                valid = baseline >= check["min_baseline"]
+                if valid:
+                    ratio = sample["luma"][name] / baseline
+                    measures.append(ratio)
+                    valid = within(ratio, check["ratio"])
             if not valid:
                 violations.append(sample["frame"])
         metrics["failed_frames"] = violations
+        if measures:
+            if kind == "scale":
+                metrics["width_ratio_range"], metrics["height_ratio_range"] = [
+                    [round(min(axis), 4), round(max(axis), 4)] for axis in zip(*measures)]
+            else:
+                metrics["measured_range"] = [round(min(measures), 4), round(max(measures), 4)]
     elif kind == "static":
         if before_box is None or any(sample["boxes"][name] is None for sample in after):
             violations.append("track missing")
@@ -467,10 +525,13 @@ def analyze_video(video, spec, brackets, screen_size, command, ffmpeg="ffmpeg", 
         need(raw.stat().st_size == count * analysis_width * analysis_height * 3,
              "Decoded video frame count does not match frame timestamps")
         decoded = np.memmap(raw, dtype=np.uint8, mode="r", shape=(count, analysis_height, analysis_width, 3))
+        color_tracks = {name: track for name, track in spec["tracks"].items() if "rgb" in track}
+        luma_tracks = {name: track for name, track in spec["tracks"].items() if "percentile" in track}
         for offset, frame in enumerate(decoded):
             index = start_index + offset
             samples.append({"frame": index, "elapsed_realtime_ns": times[index], "video_pts_ns": pts[index],
-                            "boxes": {name: detect(frame, track) for name, track in spec["tracks"].items()}})
+                            "boxes": {name: detect(frame, track) for name, track in color_tracks.items()},
+                            "luma": {name: sample_luma(frame, track) for name, track in luma_tracks.items()}})
         checks = [evaluate(check, samples, brackets, finish, spec.get("final_ms", 120)) for check in spec["checks"]]
         observed_checks = {check["id"]: check for check in checks}
         checks += [evaluate_order(rule, observed_checks, times) for rule in spec.get("order", [])]

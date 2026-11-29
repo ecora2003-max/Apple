@@ -9,7 +9,7 @@ import unittest
 from unittest.mock import patch
 import xml.etree.ElementTree as ET
 
-from test_android_tv import CheckError, PACKAGE, Tv, crash_signals, load_scenarios, matches
+from test_android_tv import CheckError, PACKAGE, Tv, crash_signals, leanback_component, load_scenarios, matches
 
 SCREEN = ET.fromstring("""
 <hierarchy>
@@ -68,6 +68,12 @@ class HarnessTest(unittest.TestCase):
 """
         self.assertEqual(crash_signals(log, 20), ["ANR", "Java/process crash", "native crash"])
         self.assertEqual(crash_signals(log, 21), [])
+
+    def test_leanback_uses_the_apk_component(self):
+        badging = "leanback-launchable-activity: name='com.example.tv.Television'  label='' icon='' banner=''"
+        self.assertEqual(leanback_component(badging, "com.example.tv"), "com.example.tv/com.example.tv.Television")
+        with self.assertRaisesRegex(CheckError, "Leanback launchable"):
+            leanback_component("launchable-activity: name='com.example.tv.Phone'", "com.example.tv")
 
     def test_probe_requires_instrumentation_native_result(self):
         with tempfile.TemporaryDirectory() as directory:

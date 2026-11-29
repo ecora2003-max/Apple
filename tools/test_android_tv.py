@@ -10,6 +10,7 @@ import json
 import os
 from pathlib import Path
 import re
+import shlex
 import subprocess
 import struct
 import sys
@@ -63,6 +64,12 @@ def abi_set(path):
     with ZipFile(path) as apk:
         return {part.split("/")[1] for part in apk.namelist()
                 if part.startswith("lib/") and part.endswith(".so")}
+
+
+def leanback_component(badging, package):
+    match = re.search(r"^leanback-launchable-activity: name='([A-Za-z0-9_.$]+)'", badging, re.M)
+    require(match, "Fixture does not declare a Leanback launchable activity")
+    return f"{package}/{match[1]}"
 
 
 def file_hash(path):
@@ -426,17 +433,22 @@ class Tv:
         badging = decoded(command([self.args.aapt, "dump", "badging", str(apk)]).stdout)
         require(re.search(rf"^package: name='{re.escape(package)}' ", badging, re.M),
                 "Fixture package does not match the chosen runtime test mode")
-        require(re.search(r"^leanback-launchable-activity:", badging, re.M),
-                "The private fixture does not declare a Leanback launchable activity")
+        component = leanback_component(badging, package)
         self.report["apk_version_code"] = re.search(r"versionCode='(\d+)'", badging)[1]
         self.install(apk, package)
         self.installed_app = package
         self.started = int(self.shell("date", "+%s"))
         self.record("app.launch")
-        launch = self.shell("am", "start", "-W", "-a", "android.intent.action.MAIN", "-c",
-                            "android.intent.category.LEANBACK_LAUNCHER", "-p", package, timeout=45)
+        # The TV launcher opens a component explicitly. A launcher filter need not declare DEFAULT.
+        launched = self.adb("shell", "am", "start", "-W", "-a", "android.intent.action.MAIN", "-c",
+                            "android.intent.category.LEANBACK_LAUNCHER", "-n", shlex.quote(component),
+                            timeout=45, check=False)
+        launch = decoded(launched.stdout + launched.stderr)
         (self.out / "app-launch.txt").write_text(launch + "\n", encoding="utf-8")
-        require("Status: ok" in launch and package in launch, "Fixture Leanback launch failed")
+        if launched.returncode or "Status: ok" not in launch or package not in launch:
+            if package == SYNTHETIC_VISUAL:
+                self.report["synthetic_launch_diagnostic"] = launch[:1024]
+            raise CheckError("Fixture Leanback launch failed; see app-launch.txt")
         require(bool(poll(15, lambda: self.shell("pidof", package, check=False))),
                 "Fixture process did not stay up after launch")
         self.report["app_launch"] = "passed"
@@ -459,7 +471,8 @@ class Tv:
         (self.out / "logcat.txt").write_bytes(full.stdout)
         self.report["crash_signals"] = crash_signals(decoded(full.stdout), self.started, self.installed_app)
         require(not self.report["crash_signals"], "App crash or ANR detected")
-        require((self.out / "app-final.png").is_file(), "Final app screenshot missing")
+        if self.report["app_launch"] == "passed":
+            require((self.out / "app-final.png").is_file(), "Final app screenshot missing")
 
     def close(self):
         if self.owned:

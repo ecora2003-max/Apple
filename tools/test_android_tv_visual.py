@@ -146,6 +146,33 @@ Flags,IntendedVsync,FrameDeadline,FrameCompleted,
 ---PROFILEDATA---"""
         self.assertEqual(visual.hardware_frames(stats), {"valid_rows": 2, "missed_deadlines": 1})
 
+    def test_scale_brightness_and_layout_gap_use_distinct_observations(self):
+        region = {"region": [0, 0, 1, 1], "percentile": 50}
+        initial_image = np.full((10, 20, 3), 200, dtype=np.uint8)
+        final_image = np.full_like(initial_image, 160)
+        # A few saturated pixels should not skew the ROI's median brightness.
+        final_image[0, :, :] = 255
+        luma = [visual.sample_luma(image, region) for image in (initial_image, final_image)]
+        top = (0.0, 0.0, 1.0, 0.17)
+        initial = {"frame": 0, "elapsed_realtime_ns": 90_000_000, "luma": {"peer": luma[0]},
+                   "boxes": {"target": (0.20, 0.30, 0.40, 0.50), "header": top}}
+        final = {"frame": 1, "elapsed_realtime_ns": 290_000_000, "luma": {"peer": luma[1]},
+                 "boxes": {"target": (0.193, 0.293, 0.407, 0.507), "header": top}}
+        checks = [
+            {"id": "focus-scale", "kind": "scale", "track": "target", "phase": "final",
+             "width_ratio": [1.06, 1.08], "height_ratio": [1.06, 1.08]},
+            {"id": "peer-dim", "kind": "brightness", "track": "peer", "phase": "final",
+             "ratio": [0.75, 0.85], "min_baseline": 40},
+            {"id": "header-gap", "kind": "gap", "track": "header", "other": "target", "axis": "y",
+             "range": [0.12, 0.14], "phase": "all"},
+        ]
+        result = [visual.evaluate(check, [initial, final], [[100_000_000, 120_000_000]], 290_000_000, 40)
+                  for check in checks]
+        self.assertEqual([check["status"] for check in result], ["passed"] * 3)
+        self.assertEqual(result[0]["width_ratio_range"], [1.07, 1.07])
+        self.assertEqual(result[1]["measured_range"], [0.8, 0.8])
+        self.assertEqual(result[2]["measured_range"], [0.123, 0.13])
+
 
 if __name__ == "__main__":
     unittest.main()
