@@ -26,7 +26,7 @@ Statuswerte: offen, in Arbeit, teilweise vorbereitet, blockiert, implementiert (
 
 ## Abnahmetest-Protokoll
 
-Verbindliche Test-IDs mit exakten Kriterien im [Hauptdokument, Abschnitt 14](APPLE-MUSIC-TV-SPEZIFIKATION.md#14-abnahmekatalog-und-teststrategie): N01–N28, F01–F06, M01–M07, D01–D03, R01–R02. Alle 46 sind initial offen.
+Verbindliche Test-IDs mit exakten Kriterien im [Hauptdokument, Abschnitt 14](APPLE-MUSIC-TV-SPEZIFIKATION.md#14-abnahmekatalog-und-teststrategie): N01–N34, F01–F06, M01–M07, D01–D03, R01–R02. Alle 52 sind initial offen. N29–N34 ergänzen die seitlichen Top-Aktionsblasen (Zurück und alle conditional Toolbar-Actions).
 
 | Datum | Paket / Test-ID | Ergebnis | Befehl / Commit / Geräte- oder anderer Nachweis | Offene Abweichung |
 |---|---|---|---|---|
@@ -45,6 +45,7 @@ Status laut Spezifikation: reachable-and-tested, reachable-pending, conditional,
 ## Änderungsentscheidungen / Blocker
 
 - Privater APKM-Dateizugriff muss in der späteren Codex-Arbeitsumgebung vorliegen.
+- Original-Toolbar-Menüs für Zurück und zusätzliche native Actions inventarisiert, siehe Gesamtplanung Abschnitt 4.3; tatsächliche Sichtbarkeit auf dem TV und N29–N34 bleiben offen.
 - Nicht alle server-/kontobedingten UI-Routen sind bestätigt.
 - Gerätekalibrierung von Fokus-/Animationsparametern steht aus.
 - Reale Signatur- und Upgrade-Kompatibilität nicht geprüft.
