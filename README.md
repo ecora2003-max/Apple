@@ -9,7 +9,7 @@ Ziel dieses Projekts ist eine nachvollziehbare, layoutbasierte TV-Bedienung der 
 | Datei | Zweck |
 |---|---|
 | [AGENTS.md](AGENTS.md) | Verbindliche Arbeitsanweisungen und Sicherheitsregeln für Codex und andere Coding-Agenten |
-| [Gesamtplanung](docs/APPLE-MUSIC-TV-SPEZIFIKATION.md) | Technische Soll-Spezifikation: Architektur, Stilregeln, konkrete Seiten-/Tastenkanten, Positionierungsanker, Sonderfälle, P0–P10 und 46 Abnahmetests |
+| [Gesamtplanung](docs/APPLE-MUSIC-TV-SPEZIFIKATION.md) | Technische Soll-Spezifikation: Architektur, Stilregeln, konkrete Seiten-/Tastenkanten, Positionierungsanker, Sonderfälle, P0–P10 und 52 Abnahmetests |
 | [Ausgangsbasis](docs/BASELINE.md) | Erwartete Originaldatei, Referenzprojekt, Verifikations- und Build-Gates |
 | [Implementierungsstand](docs/IMPLEMENTATION_STATUS.md) | Zu aktualisierender Fortschritts-, Test- und Blocker-Nachweis |
 
