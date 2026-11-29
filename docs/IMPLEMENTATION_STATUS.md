@@ -1,6 +1,14 @@
 # Implementierungsstand
 
-**Stand 29.11.2026 – kombinierte zweite Integrationswelle: statisch geprüft, Laufzeitabnahme der echten App offen.** Die TV-/ARMv7-Laufzeitsonde auf GitHub ist erfolgreich. Die neu integrierten Teilowner sind nicht mit vollständiger Routenabdeckung oder Freigabe gleichzusetzen.
+**Stand 29.11.2026 – kombinierte dritte Integrationswelle: statisch geprüft, Laufzeitabnahme der echten App offen.** Die TV-/ARMv7-Laufzeitsonde auf GitHub ist erfolgreich. Die neu integrierten Teilowner sind nicht mit vollständiger Routenabdeckung oder Freigabe gleichzusetzen.
+
+## Dritte Integrationswelle (Teile P4, P6, P7)
+
+- Native Mediathek-Unterseiten-Listen/Raster, skalare und abschnittsbezogene nachgewiesene Modelle; Gruppen-/Editvarianten offen. [NAV-027](../DECISIONS.md).
+- Ergebnis-Kategorie-Tabs im tatsächlichen Pager, Originalauswahl und native Klicks; Result-Body noch offen. Einspaltiger Radio-Sendeplan mit echten Modellindizes und Lockup-Aktion, alternative Layouts offen. [NAV-028, NAV-030](../DECISIONS.md).
+- Queue/History-Modell und tatsächliche Zeilenbindung; Reorder und Lyrics offen. [NAV-029](../DECISIONS.md).
+- **27 JVM-Suiten, Android SDK/D8, kombinierte DEX-Stufenprüfung, 78 genaue Bridge-Deskriptoren, Atmos-Zielmethode, alle 25 ARMv7-Bibliotheken, ZIP-Payload und Alignment bestanden.** Unsigniertes privates Integrationsfixture SHA-256 `f06cf7cfe0a8cc11ba3e3764b551701fe14fb33f6fef6e78c3ac45ae3fde4d5d`. Die echte Apple-Music-Laufzeit ist weiterhin nicht ausgeführt.
+- [Abnahmestatus](acceptance-status.json), 52 voneinander unabhängige Prüfkriterien mit separatem Evidenzniveau. Aktuell 0 echte App-, 0 echte visuelle und 0 Philips-Abnahmen. Die TV-/ABI-Sonde ist nachgewiesen. Erstes synthetisches Recording-CI 46316334124: Installation erfolgreich, Leanback-Startauflösung fehlgeschlagen; korrigierter Lauf [46316953762](https://github.com/ecora2003-max/Apple/actions/runs/46316953762) in Arbeit.
 
 ## Zweite Integrationswelle (Teile P4 und P6)
 
@@ -30,7 +38,7 @@ Offene Arbeit: weitere P4 Neu/Radio und Suchergebnisse, P5 andere Detail-/Artist
 
 ## Aktueller nächster Schritt
 
-Fortsetzungsphase 3 (P4): die Pilotowner für Hauptleiste und Suchübersicht ausbauen, seitliche Aktionen, Mediathek, Suchverlauf und IME anschließen; die übrigen Render-/Holder-Owner danach nach den gemeinsamen Verträgen integrieren. Dazu die Übergabe der Originalmodell-IDs, Originalaktionen, nativen FocusRequester, Holder-Callbacks und Positionsanker im laufenden Paket prüfen. Siehe [Native Bindungsschicht](NATIVE_BINDING_CONTRACT.md). Die Laufzeitprüfung von P0 benötigt ein per ADB erreichbares Gerät mit ARMv7-Unterstützung. Der physische Philips war in der Umgebung nicht verbunden. Prüfsummen und erwartetes Zertifikat stehen in [BASELINE.md](BASELINE.md).
+Weitere native Anbindungen in den parallel bearbeiteten Paketen P4–P9 vervollständigen; nächste Welle: normaler Radio-/Neu-Inhalt, Suchergebnislisten, Artist-/Compose-Details, Lyrics und verbleibende Mediathekverwaltung. Gemeinsame Owner- und DEX-Verträge in jeder Welle prüfen. Für private tatsächliche UI-/Video-Abnahme ist eine autorisierte ARMv7-fähige Emulatorumgebung mit KVM oder ein zugänglicher Philips nötig; öffentliche CI verarbeitet nur eigene synthetische Fixtures. Keine Freigabe ohne Laufzeitnachweis.
 
 ## Fortsetzungsphase 1 – Arbeitsumgebung und Wiederholungsnachweis
 

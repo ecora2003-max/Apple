@@ -262,7 +262,7 @@ public final class FeedRetryOwner {
         }
     }
 
-    private static final class Api {
+    static class Api {
         final Class<?> observer, function, requester;
         final Method start, end, remembered, remember, consume, action, requesterModifier, focusModifier;
         final Method createState, getState, setState, graphics, scaleX, scaleY;

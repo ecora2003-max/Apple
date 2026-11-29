@@ -1,0 +1,32 @@
+name: Acceptance evidence inventory
+
+on:
+  push:
+    paths:
+      - '.github/workflows/acceptance-inventory.yml'
+      - 'tools/check_acceptance_coverage.py'
+      - 'docs/acceptance-status.json'
+      - 'docs/APPLE-MUSIC-TV-SPEZIFIKATION.md'
+      - 'docs/decision-notes/**'
+  pull_request:
+    paths:
+      - '.github/workflows/acceptance-inventory.yml'
+      - 'tools/check_acceptance_coverage.py'
+      - 'docs/acceptance-status.json'
+      - 'docs/APPLE-MUSIC-TV-SPEZIFIKATION.md'
+      - 'docs/decision-notes/**'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  inventory:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Check acceptance IDs and evidence levels
+        run: python3 -B tools/check_acceptance_coverage.py

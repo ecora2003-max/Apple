@@ -108,7 +108,13 @@ Die Anhänge erfassen die Änderungen nach `4a8b3f8`. Ihr Prüfstand bezieht sic
 | NAV-023 | P6 expandierter Song-Pane mit echten Steuerungsgruppen und nativem Seek-Modus (sofortige Änderung, kein fingierter Rollback). | [P6 Player](docs/decision-notes/p6-player.md); Modell/SDK/DEX, Laufzeit offen. |
 | NAV-024 | P4 tatsächliche New/Radio Retry-Aktion ausschließlich am modellbestätigten Fehlerfall. | [P4 Feed](docs/decision-notes/p4-feed.md); statisch, Normalfeed offen. |
 | NAV-025 | Native Cloud-Suchvorschläge, Scope-Tab und ursprüngliche Query-Epoch, im gemeinsamen Editor-Owner. | [P4 Vorschläge](docs/decision-notes/p4-search-hints.md); statisch/Modell, weitere Ergebnisse/Laufzeit offen. |
-| NAV-026 | Dynamische visuelle Abnahme und echte aufgezeichnete Frames, animationsaktiviert; separate öffentliche synthetische und private App-Nachweise. | [Abnahmevertrag](docs/VISUAL_ACCEPTANCE.md), Host-Tests; TV-Recording-CI in Arbeit. |
+| NAV-026 | Dynamische visuelle Abnahme und echte aufgezeichnete Frames, animationsaktiviert; separate öffentliche synthetische und private App-Nachweise. | [Abnahmevertrag](docs/VISUAL_ACCEPTANCE.md), [Messentscheidungen](docs/decision-notes/visual-testing.md), Hosttests; TV-Recording-CI in Arbeit. |
+
+| NAV-027 | Native Mediathek-Unterlisten: deklarierte Z6.d-Modellreihenfolge, absolute Adapterindizes und bestätigte Medien-ID, keine Bildschirmzielsuche. | [P7 Listen](docs/decision-notes/p7-library-lists.md); Modell/DEX, aktuelle Bindung und Laufzeit offen. |
+| NAV-028 | Native Search-Result-Kategorien mit exakter Adapterreihenfolge, TabView-Aktion und Auswahlindikator. | [P4 Kategorien](docs/decision-notes/p4-results-categories.md); Modell/DEX, Result-Body und Laufzeit offen. |
+| NAV-029 | Native Queue-Titel/History und echte Medien-Instanz-ID; unabhängiger Panel-Lifecycle. | [P6 Player](docs/decision-notes/p6-player.md); Modell/DEX, Reorder/Context und Laufzeit offen. |
+| NAV-030 | Einspaltiger echter Radio-Sendeplan mit Lazy-State und verifiziertem Lockup-Callback. | [P4 Feed](docs/decision-notes/p4-feed.md); DEX, weitere Layouts und Laufzeit offen. |
+| NAV-031 | Abnahme-Inventar mit 52 Spezifikations-IDs; bestanden nur mit nach Art differenziertem tatsächlichen Nachweis. | [Statusmatrix](docs/acceptance-status.json), `python3 tools/check_acceptance_coverage.py`; aktuell kein tatsächlicher Apple-Music-/Philips-Pass. |
 
 ## Pflege
 

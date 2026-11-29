@@ -26,6 +26,10 @@ from verify_modal_owner import verify_modal_owner, verify_modal_window_contract
 from verify_player_panel_owner import verify_player_panel_owner
 from verify_feed_retry_owner import verify_feed_retry_owner
 from verify_search_suggestions import verify_search_suggestions
+from verify_library_list_owner import verify_library_list_owner
+from verify_queue_panel_owner import verify_queue_panel_owner
+from verify_search_result_categories import verify_search_result_categories
+from verify_radio_schedule_owner import verify_radio_schedule_owner
 
 ROOT = Path(__file__).resolve().parent.parent
 BRIDGE = "Ltv/applemusic/navigation/host/AndroidWindowNavigation;"
@@ -293,10 +297,21 @@ def patch_fixture(fixture, output, apkeditor, build_tools, android_jar, java, wo
     final_three = work / "search-suggestions.dex"
     execute_patcher("PatchSearchSuggestionOwner", retry_three, final_three)
     verify_search_suggestions(build_tools, retry_three, final_three)
-    verify_atmos_preserved(build_tools, original_search, final_three)
-    verify_modal_window_contract(build_tools, final_one, retry_two, material_four)
-    replacements = {"classes.dex": final_one.read_bytes(), "classes2.dex": retry_two.read_bytes(),
-                    "classes3.dex": final_three.read_bytes()}
+    list_two, queue_two = work / "library-list.dex", work / "queue-panel.dex"
+    execute_patcher("PatchLibraryListOwner", retry_two, list_two)
+    verify_library_list_owner(build_tools, retry_two, list_two)
+    execute_patcher("PatchQueuePanelOwner", list_two, queue_two)
+    verify_queue_panel_owner(build_tools, list_two, queue_two)
+    categories_three = work / "search-result-categories.dex"
+    execute_patcher("PatchSearchResultCategoryOwner", final_three, categories_three)
+    verify_search_result_categories(build_tools, final_three, categories_three)
+    schedule_one, schedule_three = work / "radio-schedule-1.dex", work / "radio-schedule-3.dex"
+    execute_patcher("PatchRadioScheduleOwner", final_one, schedule_one, categories_three, schedule_three)
+    verify_radio_schedule_owner(build_tools, final_one, schedule_one, categories_three, schedule_three)
+    verify_atmos_preserved(build_tools, original_search, schedule_three)
+    verify_modal_window_contract(build_tools, schedule_one, queue_two, material_four)
+    replacements = {"classes.dex": schedule_one.read_bytes(), "classes2.dex": queue_two.read_bytes(),
+                    "classes3.dex": schedule_three.read_bytes()}
     references = set()
     for payload in replacements.values():
         references.update(bridge_references(payload))
