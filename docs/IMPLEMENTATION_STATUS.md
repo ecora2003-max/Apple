@@ -1,16 +1,16 @@
 # Implementierungsstand
 
-**Stand 29.11.2026:** Nur Planung in diesem neuen Repository hinterlegt. Noch keine neue Implementierung, kein getesteter Build und keine aktualisierte APK.
+**Stand 29.11.2026:** Planung hinterlegt; vorbereitende Atmos-Arbeitsbasis auf Drive erstellt und statisch geprüft. Noch keine neue Navigationsimplementierung, kein Gerätetest und kein freigegebener TV-Releasebuild.
 
 ## Aktueller nächster Schritt
 
-**P0**: Original-APKM aus dem autorisierten Drive-Ordner bereitstellen, Identität/Splits/Signatur/Prüfsumme verifizieren und Referenzmodifikationen analysieren. Siehe [BASELINE.md](BASELINE.md). Metadaten sind gefunden; die eigentliche Originaldatei wurde in diesem Repository-Planungsdurchlauf nicht heruntergeladen oder verifiziert.
+**P0**: Original-APKM und Atmos-Arbeitsbasis aus dem privaten Drive-Ordner bereitstellen; Original-SHA und Original-Splits sind im Vorbereitungsworkspace geprüft, der DEX-Patch der ARMv7-Arbeitsbasis ist statisch bestätigt. Siehe [BASELINE.md](BASELINE.md) für Namen, Prüfsummen, Patch und Signatur. In der Codex-Umgebung diese Dateien erneut verifizieren, den Altstands-Diff und die verbleibenden Kompatibilitäts-/Geräteprüfungen durchführen.
 
 ## Arbeitspakete
 
 | Paket | Inhalt | Status | Nachweis |
 |---|---|---|---|
-| P0 | Originalbasis und Entfernung alter Navigation | Offen – Byteprüfung und Altstands-Diff erforderlich | — |
+| P0 | Originalbasis und Entfernung alter Navigation | Teilweise vorbereitet – Altstands-Diff und Laufzeitprüfung offen | Original- und Atmos-Arbeitsbasis: statische Paketprüfung, siehe BASELINE.md |
 | P1 | NavigationGraph, InputRouter, FocusController, Adapter, History | Offen | — |
 | P2 | Native Fokus-/Auswahl-/Zustandsdarstellung | Offen | — |
 | P3 | Anker, Positionierung, Animation, Clip und Lazy-Adapter | Offen | — |
@@ -22,7 +22,7 @@
 | P9 | Sonderseiten und vollständige Routenabdeckung | Offen | — |
 | P10 | Integration, Abnahme, Gerätetest, Release | Offen | — |
 
-Statuswerte: offen, in Arbeit, blockiert, implementiert (Nachweis ausstehend), abgenommen. Ein Paket ist erst abgenommen, wenn seine notwendigen Tests tatsächlich bestanden sind. Tests, die wegen Gerätemangel nicht möglich sind, bleiben ausdrücklich offen.
+Statuswerte: offen, in Arbeit, teilweise vorbereitet, blockiert, implementiert (Nachweis ausstehend), abgenommen. Ein Paket ist erst abgenommen, wenn seine notwendigen Tests tatsächlich bestanden sind. Tests, die wegen Gerätemangel nicht möglich sind, bleiben ausdrücklich offen.
 
 ## Abnahmetest-Protokoll
 
