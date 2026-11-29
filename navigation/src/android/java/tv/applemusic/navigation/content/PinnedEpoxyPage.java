@@ -1,0 +1,929 @@
+package tv.applemusic.navigation.content;
+
+import android.animation.ValueAnimator;
+import android.app.Activity;
+import android.content.Context;
+import android.content.res.ColorStateList;
+import android.content.res.Configuration;
+import android.graphics.Color;
+import android.graphics.ColorFilter;
+import android.graphics.ColorMatrix;
+import android.graphics.ColorMatrixColorFilter;
+import android.graphics.Rect;
+import android.graphics.drawable.Drawable;
+import android.os.Handler;
+import android.os.Looper;
+import android.util.Log;
+import android.view.View;
+import android.view.ViewGroup;
+import android.view.ViewTreeObserver;
+import android.view.accessibility.AccessibilityManager;
+import android.widget.ImageView;
+
+import java.lang.reflect.Field;
+import java.lang.reflect.Method;
+import java.lang.reflect.Proxy;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Collections;
+import java.util.HashSet;
+import java.util.IdentityHashMap;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import java.util.Set;
+import java.util.WeakHashMap;
+import java.util.function.Consumer;
+
+import tv.applemusic.navigation.FocusController;
+import tv.applemusic.navigation.NavigationGraph;
+import tv.applemusic.navigation.NavigationGraph.Key;
+import tv.applemusic.navigation.NavigationGraph.Node;
+import tv.applemusic.navigation.NavigationHistory;
+import tv.applemusic.navigation.RegisteredComponentAdapter;
+import tv.applemusic.navigation.WindowRouteCoordinator;
+import tv.applemusic.navigation.host.AndroidWindowNavigation;
+import tv.applemusic.navigation.host.NativeScrollAxis;
+import tv.applemusic.navigation.host.NativeViewControl;
+import tv.applemusic.navigation.position.PositionController;
+import tv.applemusic.navigation.position.PositionPlanner;
+import tv.applemusic.navigation.position.PositionPlanner.Span;
+import tv.applemusic.navigation.visual.AndroidViewFocusBinding;
+import tv.applemusic.navigation.visual.AndroidViewFocusTint;
+import tv.applemusic.navigation.visual.FocusPresentationGroup;
+import tv.applemusic.navigation.visual.FocusStyle;
+
+/** Ports for the actual 1614 outer Epoxy lists and their declared nested Carousel. */
+public final class PinnedEpoxyPage implements AutoCloseable, View.OnAttachStateChangeListener {
+    private static final String TAG = "TVEpoxyContent";
+    private static final long REALIZE_TIMEOUT = 1500L;
+    private static final int CARD_ARTWORK = 0x7f0a067b;
+    private static final int TRACK_ARTWORK = 0x7f0a0685;
+    private static final Map<Object, String> ROUTES = new WeakHashMap<>();
+    private static final Map<Object, NavigationHistory.Frame> ROUTE_FRAMES = new WeakHashMap<>();
+    private static int nextRoute;
+
+    public interface Specification {
+        Map<Key, ContentSections.Positioning> build(Model model, NavigationGraph.Builder graph)
+                throws ReflectiveOperationException;
+    }
+
+    /** Resource IDs identify controls only inside an already proven holder. Zero means the native holder root. */
+    public static final class Target {
+        final Key key;
+        final int row, column;
+        final int[] resources;
+        final Object parent, item;
+        final FocusStyle.Role role;
+
+        Target(Key key, int row, Object parent, int column, Object item, int[] resources,
+                FocusStyle.Role role) {
+            this.key = key;
+            this.row = row;
+            this.parent = parent;
+            this.column = column;
+            this.item = item;
+            this.resources = resources;
+            this.role = role;
+        }
+    }
+
+    /** Model order and identity come from the committed native adapter, never from mounted views. */
+    public final class Model {
+        public final List<?> rows;
+        public final String name;
+        private final Map<Key, Target> targets = new LinkedHashMap<>();
+        private final Map<String, VisualUnit> visualUnits = new LinkedHashMap<>();
+        private boolean deferEntry;
+
+        Model(List<?> rows) { this.rows = rows; name = route; }
+
+        public long id(Object model) throws ReflectiveOperationException { return api.id.getLong(model); }
+        public int layout(Object model) throws ReflectiveOperationException {
+            return (Integer) api.layout.invoke(model);
+        }
+        public long hash(String nativeId) throws ReflectiveOperationException {
+            return (Long) api.hash.invoke(null, nativeId);
+        }
+        public Object property(Object model, String field) throws ReflectiveOperationException {
+            return model.getClass().getField(field).get(model);
+        }
+        public Node row(String group, String id, int index, int resource, FocusStyle.Role role) {
+            return row(group, id, index, role, resource);
+        }
+        public Node row(String group, String id, int index, FocusStyle.Role role, int... resources) {
+            return add(group, id, index, -1, rows.get(index), resources, role);
+        }
+        public void waitForHeader(int index) throws ReflectiveOperationException {
+            deferEntry = outer.holder(index, rows.get(index)) == null;
+        }
+        public Node card(String group, String id, int index, int childIndex, Object child, int resource) {
+            return add(group, id, index, childIndex, child, new int[]{resource}, FocusStyle.Role.MEDIA);
+        }
+        private Node add(String group, String id, int index, int childIndex, Object item,
+                int[] resources, FocusStyle.Role role) {
+            Key key = new Key(route + "/" + group, id);
+            if (targets.put(key, new Target(key, index, rows.get(index), childIndex,
+                    item, resources, role)) != null) throw new IllegalArgumentException("Duplicate native key");
+            return new Node(key, role.name(), true);
+        }
+        public boolean hasNativeAction(int row, int... resources) throws ReflectiveOperationException {
+            View mounted = outer.holder(row, rows.get(row));
+            String actionId = Arrays.toString(resources);
+            if (mounted != null) {
+                // Optional header controls are resolved only from the actual binding.
+                View action = control(mounted, resources);
+                headerActions.computeIfAbsent(id(rows.get(row)), key -> new LinkedHashMap<>())
+                        .put(actionId, actionable(action));
+            }
+            Map<String, Boolean> known = headerActions.get(id(rows.get(row)));
+            return known != null && Boolean.TRUE.equals(known.get(actionId));
+        }
+        public void visualUnit(String group, int titleIndex, int listIndex, int gapResource) {
+            visualUnits.put(group, new VisualUnit(titleIndex, listIndex, gapResource));
+        }
+    }
+
+    private static final class VisualUnit {
+        final int title, list, gap;
+        VisualUnit(int title, int list, int gap) { this.title = title; this.list = list; this.gap = gap; }
+    }
+
+    private final Object fragment, controller, nativeAdapter;
+    private final Activity activity;
+    private final String route;
+    private final boolean enterOnShow;
+    private final int verticalGap;
+    private final Specification specification;
+    private final Api api;
+    private final WindowRouteCoordinator coordinator;
+    private final RegisteredComponentAdapter adapter;
+    private final Handler handler = new Handler(Looper.getMainLooper());
+    private final Runnable refresh = this::refreshSafely;
+    private final Runnable reconcile = this::reconcile;
+    private final FocusPresentationGroup presentation = new FocusPresentationGroup();
+    private final Map<Long, Map<String, Boolean>> headerActions = new LinkedHashMap<>();
+    private final Map<Key, Binding> bindings = new LinkedHashMap<>();
+    private final Map<View, Watch> shelves = new IdentityHashMap<>();
+    private final Map<String, Watch> mountedShelfIds = new LinkedHashMap<>();
+    private final Map<String, Integer> shelfOffsets = new LinkedHashMap<>();
+    private final Set<String> registeredContainers = new HashSet<>();
+    private final Watch outer;
+    private final Object modelListener;
+    private final ViewTreeObserver.OnGlobalFocusChangeListener focusListener = (before, after) -> scheduleFocus();
+    private final ViewTreeObserver.OnGlobalLayoutListener layoutListener = this::scheduleRefresh;
+    private final ViewTreeObserver.OnWindowFocusChangeListener windowListener = focused -> scheduleFocus();
+    private ViewTreeObserver observer;
+    private WindowRouteCoordinator.Handle handle;
+    private Model current;
+    private Map<Key, ContentSections.Positioning> positions = Collections.emptyMap();
+    private Key publishedEntry;
+    private boolean closed, started, didEnter;
+    private String positionedVisualGroup;
+    private FocusController.Request pending;
+    private Consumer<Boolean> pendingCallback;
+    private EpoxyFocusRealization realization;
+    private NavigationHistory.Frame saved, beforeAction;
+    private final Runnable timeout = () -> finish(false);
+
+    public static PinnedEpoxyPage attach(Object fragment, View view, Object controller, Object adapter,
+            String name, boolean enterOnShow, int verticalGap, Specification specification)
+            throws ReflectiveOperationException {
+        if (!(view instanceof ViewGroup)) return null;
+        Activity activity = (Activity) fragment.getClass().getMethod("getActivity").invoke(fragment);
+        if (activity == null || !"com.apple.android.music.common.MainActivity".equals(activity.getClass().getName())
+                || (activity.getResources().getConfiguration().uiMode & Configuration.UI_MODE_TYPE_MASK)
+                        != Configuration.UI_MODE_TYPE_TELEVISION) return null;
+        AccessibilityManager accessibility = (AccessibilityManager)
+                activity.getSystemService(Context.ACCESSIBILITY_SERVICE);
+        if (accessibility != null && accessibility.isTouchExplorationEnabled()) return null;
+        String route = ROUTES.computeIfAbsent(fragment, key -> name + "/" + ++nextRoute);
+        PinnedEpoxyPage page = new PinnedEpoxyPage(fragment, activity, (ViewGroup) view, controller,
+                adapter, route, enterOnShow, verticalGap, specification);
+        try {
+            page.start();
+            return page;
+        } catch (ReflectiveOperationException | RuntimeException error) {
+            page.close();
+            throw error;
+        }
+    }
+
+    private PinnedEpoxyPage(Object fragment, Activity activity, ViewGroup view, Object controller, Object nativeAdapter,
+            String route, boolean enterOnShow, int verticalGap, Specification specification)
+            throws ReflectiveOperationException {
+        this.fragment = fragment;
+        this.activity = activity;
+        this.controller = controller;
+        this.saved = ROUTE_FRAMES.remove(fragment);
+        this.route = route;
+        this.enterOnShow = enterOnShow;
+        this.verticalGap = verticalGap;
+        this.specification = specification;
+        api = new Api(controller.getClass().getClassLoader());
+        this.nativeAdapter = nativeAdapter;
+        if (api.controllerAdapter.invoke(controller) != nativeAdapter
+                || api.recyclerAdapter.invoke(view) != nativeAdapter) {
+            throw new IllegalArgumentException("Controller and RecyclerView adapter differ");
+        }
+        AndroidWindowNavigation window = AndroidWindowNavigation.forActivity(activity);
+        coordinator = window.session().regions();
+        adapter = new RegisteredComponentAdapter(window.session().focus(), new PositionController());
+        registerContainer(route);
+        outer = new Watch(view);
+        modelListener = listener(api.buildListener, (name, args) -> {
+            if ("a".equals(name)) scheduleRefresh();
+        });
+    }
+
+    private void start() throws ReflectiveOperationException {
+        api.addBuild.invoke(controller, modelListener);
+        started = true;
+        outer.start();
+        outer.recycler.addOnAttachStateChangeListener(this);
+        if (outer.recycler.isAttachedToWindow()) onViewAttachedToWindow(outer.recycler);
+    }
+
+    @Override public void onViewAttachedToWindow(View view) {
+        observer = view.getViewTreeObserver();
+        observer.addOnGlobalLayoutListener(layoutListener);
+        observer.addOnGlobalFocusChangeListener(focusListener);
+        observer.addOnWindowFocusChangeListener(windowListener);
+        scheduleRefresh();
+    }
+
+    @Override public void onViewDetachedFromWindow(View view) {
+        suspend();
+        stopObserving();
+    }
+
+    private void stopObserving() {
+        if (observer != null && observer.isAlive()) {
+            observer.removeOnGlobalLayoutListener(layoutListener);
+            observer.removeOnGlobalFocusChangeListener(focusListener);
+            observer.removeOnWindowFocusChangeListener(windowListener);
+        }
+        observer = null;
+    }
+
+    private void scheduleRefresh() {
+        if (!closed) {
+            handler.removeCallbacks(refresh);
+            handler.post(refresh);
+        }
+    }
+
+    private void scheduleFocus() {
+        if (!closed) {
+            handler.removeCallbacks(reconcile);
+            handler.post(reconcile);
+        }
+    }
+
+    private void refreshSafely() {
+        if (closed) return;
+        try {
+            refresh();
+        } catch (ReflectiveOperationException | RuntimeException stale) {
+            suspend();
+            Log.w(TAG, "Pinned model binding unavailable for " + route, stale);
+        }
+    }
+
+    private void refresh() throws ReflectiveOperationException {
+        if (!outer.recycler.isAttachedToWindow() || !outer.recycler.isShown() || !outer.recycler.isLaidOut()
+                || api.recyclerAdapter.invoke(outer.recycler) != nativeAdapter) {
+            suspend();
+            return;
+        }
+        outer.captureMounted();
+        List<?> nativeModels = (List<?>) api.models.invoke(nativeAdapter);
+        Model next = new Model(new ArrayList<>(nativeModels));
+        NavigationGraph.Builder builder = new NavigationGraph.Builder(route, "content");
+        Map<Key, ContentSections.Positioning> nextPositions = specification.build(next, builder);
+        NavigationGraph graph = builder.build();
+        Node entry = graph.entry(key -> null);
+        if (entry == null) {
+            suspend();
+            return;
+        }
+        Set<Key> top = new HashSet<>();
+        Set<String> groups = new HashSet<>();
+        Map<Key, RegisteredComponentAdapter.Slot> slots = new LinkedHashMap<>();
+        for (Target target : next.targets.values()) {
+            if (graph.available(target.key) == null) throw new IllegalArgumentException("Unreachable native target");
+            if (graph.move(target.key, NavigationGraph.Direction.UP, false, id -> null) == null) top.add(target.key);
+            groups.add(target.key.group);
+            String container = target.column < 0 ? route : shelfId(target.parent);
+            registerContainer(container);
+            slots.put(target.key, new RegisteredComponentAdapter.Slot(container, slotIndex(target)));
+        }
+        WindowRouteCoordinator.Exits exits = new WindowRouteCoordinator.Exits(top, groups,
+                Collections.emptySet(), groups);
+        boolean changed = !sameTopology(next, entry.key);
+        current = next;
+        positions = nextPositions;
+        adapter.setModel(slots);
+        bindMounted(next);
+        if (!coordinator.isRegistered(handle)) {
+            handle = coordinator.registerContent(graph, adapter, entry.key, exits);
+        } else if (changed) {
+            coordinator.updateContent(handle, graph, entry.key, exits);
+        }
+        publishedEntry = entry.key;
+        if (saved != null && coordinator.requestEntry(handle, saved)) {
+            saved = null;
+            didEnter = true;
+        } else if (saved == null && enterOnShow && !didEnter && !next.deferEntry) {
+            didEnter = coordinator.requestEntry(handle);
+        }
+        advancePending();
+        reconcile();
+    }
+
+    private boolean sameTopology(Model next, Key entry) {
+        if (current == null || !Objects.equals(entry, publishedEntry)
+                || !new ArrayList<>(current.targets.keySet()).equals(new ArrayList<>(next.targets.keySet()))) return false;
+        for (Target target : next.targets.values()) {
+            Target old = current.targets.get(target.key);
+            if (old.row != target.row || old.column != target.column || !Arrays.equals(old.resources, target.resources)) return false;
+        }
+        return true;
+    }
+
+    private void bindMounted(Model next) throws ReflectiveOperationException {
+        Map<Key, Mount> actual = new LinkedHashMap<>();
+        Set<View> actions = Collections.newSetFromMap(new IdentityHashMap<>());
+        Map<Integer, View> rows = new LinkedHashMap<>();
+        Set<View> activeShelves = Collections.newSetFromMap(new IdentityHashMap<>());
+        for (Target target : next.targets.values()) {
+            if (!rows.containsKey(target.row)) rows.put(target.row, outer.holder(target.row, target.parent));
+            View row = rows.get(target.row);
+            if (row == null) continue;
+            View holder = row;
+            if (target.column >= 0) {
+                if (!api.carousel.isInstance(row)) throw new IllegalArgumentException("Unexpected Carousel root");
+                boolean firstCardInShelf = activeShelves.add(row);
+                Watch watch = shelves.get(row);
+                if (watch == null) {
+                    watch = new Watch((ViewGroup) row);
+                    watch.start();
+                    shelves.put(row, watch);
+                }
+                if (firstCardInShelf) {
+                    watch.captureMounted();
+                    String id = shelfId(target.parent);
+                    if (watch.shelfId != null && !watch.shelfId.equals(id)) mountedShelfIds.remove(watch.shelfId, watch);
+                    watch.shelfId = id;
+                    mountedShelfIds.put(id, watch);
+                }
+                holder = watch.holder(target.column, target.item);
+            }
+            View action = control(holder, target.resources);
+            if (actionable(action) && action.isLaidOut()) {
+                if (!actions.add(action)) throw new IllegalArgumentException("Two model keys claim one native action");
+                actual.put(target.key, new Mount(action, row, holder));
+            }
+        }
+        for (View shelf : new ArrayList<>(shelves.keySet())) {
+            if (!activeShelves.contains(shelf)) retainOffsetAndClose(shelves.remove(shelf));
+        }
+        for (Key key : new ArrayList<>(bindings.keySet())) {
+            Binding old = bindings.get(key);
+            Mount mount = actual.get(key);
+            if (mount == null || old.mount.view != mount.view || !old.control.realized()) {
+                bindings.remove(key).close();
+            }
+        }
+        for (Map.Entry<Key, Mount> item : actual.entrySet()) {
+            Binding existing = bindings.get(item.getKey());
+            if (existing == null) bindings.put(item.getKey(), new Binding(next.targets.get(item.getKey()), item.getValue()));
+            else existing.control.refreshPresentation();
+        }
+    }
+
+    private void reconcile() {
+        if (closed) return;
+        Key focused = adapter.nativeFocusedKey();
+        if (focused != null && beforeAction != null && beforeAction.focus != null
+                && !focused.equals(beforeAction.focus.key)) beforeAction = null;
+        if (focused != null) coordinator.focused(handle, focused);
+        else coordinator.reconcile();
+        presentation.context(focused != null && coordinator.ownsInput(handle), true, reduceMotion());
+    }
+
+    private void suspend() {
+        if (handle != null) {
+            if (coordinator.ownsInput(handle)) rememberFrame(coordinator.capture());
+            else rememberFrame(beforeAction);
+            coordinator.remove(handle);
+            handle = null;
+        }
+        finish(false);
+        for (Binding binding : bindings.values()) binding.close();
+        bindings.clear();
+        for (Watch shelf : shelves.values()) retainOffsetAndClose(shelf);
+        shelves.clear();
+        beforeAction = null;
+        positionedVisualGroup = null;
+    }
+
+    @Override public void close() {
+        if (closed) return;
+        closed = true;
+        handler.removeCallbacksAndMessages(null);
+        suspend();
+        if (saved != null) ROUTE_FRAMES.put(fragment, saved);
+        stopObserving();
+        outer.recycler.removeOnAttachStateChangeListener(this);
+        outer.close();
+        if (started) {
+            try { api.removeBuild.invoke(controller, modelListener); }
+            catch (ReflectiveOperationException error) { Log.w(TAG, "Could not release model listener", error); }
+        }
+    }
+
+    private static boolean actionable(View view) {
+        return view != null && view.isAttachedToWindow() && view.isShown() && view.isEnabled()
+                && view.isClickable() && view.hasOnClickListeners();
+    }
+
+    private static View control(View root, int... resources) {
+        View result = root;
+        for (int resource : resources) {
+            if (result == null) return null;
+            if (resource != 0) result = result.findViewById(resource);
+        }
+        return result;
+    }
+
+    private static boolean reduceMotion() { return !ValueAnimator.areAnimatorsEnabled(); }
+
+    private void registerContainer(String id) {
+        if (registeredContainers.add(id)) adapter.registerContainer(id, new Container(id));
+    }
+
+    private String shelfId(Object nativeRow) throws IllegalAccessException {
+        return route + ":shelf:" + api.id.getLong(nativeRow);
+    }
+
+    private static int slotIndex(Target target) { return target.column < 0 ? target.row : target.column; }
+
+    private void rememberFrame(NavigationHistory.Frame frame) {
+        if (frame != null && route.equals(frame.route) && frame.focus != null
+                && current != null && current.targets.containsKey(frame.focus.key)) saved = frame;
+    }
+
+    private void retainOffsetAndClose(Watch watch) {
+        if (watch.shelfId != null && mountedShelfIds.remove(watch.shelfId, watch)) {
+            shelfOffsets.put(watch.shelfId, scrollMetrics(watch.recycler, true)[0]);
+        }
+        watch.close();
+    }
+
+    private final class Container implements RegisteredComponentAdapter.Container {
+        private final String id;
+        Container(String id) { this.id = id; }
+        @Override public void materialize(int index, FocusController.Request request, Consumer<Boolean> ready) {
+            finish(false);
+            Target target = current == null ? null : current.targets.get(request.target.key);
+            if (target == null || slotIndex(target) != index) {
+                ready.accept(false);
+                return;
+            }
+            pending = request;
+            pendingCallback = ready;
+            realization = new EpoxyFocusRealization(target.key, target.row, target.column);
+            handler.postDelayed(timeout, REALIZE_TIMEOUT);
+            try {
+                advancePending();
+            } catch (ReflectiveOperationException | RuntimeException stale) { finish(false); }
+        }
+
+        @Override public void cancel(FocusController.Request request) {
+            if (pending == request) finish(false);
+        }
+
+        @Override public void position(RegisteredComponentAdapter.Control target, FocusController.Request request,
+                Consumer<RegisteredComponentAdapter.Plan> ready) {
+            Binding binding = bindings.get(request.target.key);
+            if (binding != null && binding.control == target && !request.isCancelled()) {
+                try { ready.accept(measuredPlan(request, binding)); }
+                catch (ReflectiveOperationException | RuntimeException stale) {
+                    ready.accept(new RegisteredComponentAdapter.Plan(null, null, reduceMotion()));
+                }
+            }
+        }
+
+        @Override public int offset() {
+            if (route.equals(id)) return scrollMetrics(outer.recycler, false)[0];
+            Watch shelf = mountedShelfIds.get(id);
+            return shelf == null ? shelfOffsets.getOrDefault(id, 0) : scrollMetrics(shelf.recycler, true)[0];
+        }
+    }
+
+    private void advancePending() throws ReflectiveOperationException {
+        if (pending == null || pending.isCancelled() || current == null) return;
+        Target target = current.targets.get(pending.target.key);
+        if (target == null) {
+            finish(false);
+            return;
+        }
+        Binding binding = bindings.get(target.key);
+        View row = outer.holder(target.row, target.parent);
+        Watch nested = shelves.get(row);
+        boolean nestedReady = nested != null && api.recyclerAdapter.invoke(row) != null;
+        boolean childAttached = nestedReady && nested.holder(target.column, target.item) != null;
+        EpoxyFocusRealization.Step step = realization.observe(target.key, target.row, target.column,
+                row != null, nestedReady, childAttached, binding != null && binding.control.usable());
+        switch (step) {
+            case JUMP_ROW: api.jump.invoke(outer.recycler, target.row); break;
+            case JUMP_CARD: api.jump.invoke(row, target.column); break;
+            case READY: finish(true); break;
+            case INVALIDATED: finish(false); break;
+            case WAIT: break;
+        }
+    }
+
+    private void finish(boolean available) {
+        Consumer<Boolean> callback = pendingCallback;
+        pending = null;
+        pendingCallback = null;
+        realization = null;
+        handler.removeCallbacks(timeout);
+        if (callback != null) callback.accept(available);
+    }
+
+    private static final class Mount {
+        final View view, row, holder;
+        Mount(View view, View row, View holder) { this.view = view; this.row = row; this.holder = holder; }
+    }
+
+    private final class Binding implements AutoCloseable {
+        final Target target;
+        final Mount mount;
+        final NativeViewControl control;
+        final int originalFocusable;
+
+        Binding(Target target, Mount mount) {
+            this.target = target;
+            this.mount = mount;
+            View view = mount.view;
+            originalFocusable = view.getFocusable();
+            view.setFocusable(View.FOCUSABLE);
+            control = new NativeViewControl(adapter, target.key, route, "content", view, this::activate);
+            control.bindPresentation(presentation, target.role, view,
+                    () -> new AndroidViewFocusBinding.Flags(view.isSelected(), view.isActivated(), false, false),
+                    new ContentDrawing(view, target.role, target.column >= 0));
+        }
+
+        private boolean activate() {
+            if (closed || bindings.get(target.key) != this || !mount.view.isFocused() || !actionable(mount.view)) return false;
+            try {
+                Target live = current.targets.get(target.key);
+                if (live == null || !matchesCommitted(nativeAdapter, live.row, live.parent)
+                        || outer.holder(live.row, live.parent) != mount.row) return false;
+                if (live.column >= 0) {
+                    Watch shelf = shelves.get(mount.row);
+                    if (shelf == null || !matchesCommitted(api.recyclerAdapter.invoke(mount.row), live.column, live.item)
+                            || shelf.holder(live.column, live.item) != mount.holder) return false;
+                }
+                NavigationHistory.Frame origin = coordinator.capture();
+                beforeAction = origin != null && route.equals(origin.route) ? origin : null;
+                boolean invoked = mount.view.performClick();
+                if (!invoked) beforeAction = null;
+                return invoked;
+            } catch (ReflectiveOperationException invalid) { return false; }
+        }
+
+        @Override public void close() {
+            control.close();
+            if (mount.view.getFocusable() == View.FOCUSABLE) mount.view.setFocusable(originalFocusable);
+        }
+    }
+
+    /** Native drawable/tint stays attached to the existing action or artwork; no extra focus View. */
+    private static final class ContentDrawing implements AndroidViewFocusBinding.Drawing {
+        private final AndroidViewFocusTint tint;
+        private final ImageView artwork;
+        private ColorFilter applied;
+        private Drawable drawable;
+
+        ContentDrawing(View view, FocusStyle.Role role, boolean card) {
+            tint = new AndroidViewFocusTint(view, ColorStateList.valueOf(Color.rgb(96, 96, 96)));
+            View nativeArtwork = role == FocusStyle.Role.MEDIA
+                    ? view.findViewById(card ? CARD_ARTWORK : TRACK_ARTWORK) : null;
+            artwork = nativeArtwork instanceof ImageView ? (ImageView) nativeArtwork : null;
+        }
+
+        @Override public void present(FocusStyle.Presentation value) {
+            tint.present(value);
+            if (artwork == null || value.contentBrightness >= 1) {
+                clearArtwork();
+                return;
+            }
+            if (applied != null && artwork.getColorFilter() == applied && artwork.getDrawable() == drawable) return;
+            clearArtwork();
+            if (artwork.getColorFilter() != null || artwork.getDrawable() == null) return;
+            ColorMatrix matrix = new ColorMatrix();
+            float brightness = (float) value.contentBrightness;
+            matrix.setScale(brightness, brightness, brightness, 1);
+            drawable = artwork.getDrawable();
+            applied = new ColorMatrixColorFilter(matrix);
+            artwork.setColorFilter(applied);
+        }
+
+        @Override public void clear() {
+            tint.clear();
+            clearArtwork();
+        }
+
+        private void clearArtwork() {
+            if (applied != null && artwork.getColorFilter() == applied) artwork.clearColorFilter();
+            applied = null;
+            drawable = null;
+        }
+    }
+
+    private boolean matchesCommitted(Object nativeListAdapter, int index, Object expected)
+            throws ReflectiveOperationException {
+        if (!api.epoxyAdapter.isInstance(nativeListAdapter)) return false;
+        List<?> rows = (List<?>) api.models.invoke(nativeListAdapter);
+        return index >= 0 && index < rows.size() && matchesModel(rows.get(index), expected);
+    }
+
+    private boolean matchesModel(Object bound, Object expected) throws IllegalAccessException {
+        return bound != null && bound.getClass() == expected.getClass()
+                && api.id.getLong(bound) == api.id.getLong(expected)
+                && (bound == expected || expected.equals(bound));
+    }
+
+    private final class Watch implements AutoCloseable {
+        final ViewGroup recycler;
+        final Object callbacks;
+        final Set<View> mounted = Collections.newSetFromMap(new IdentityHashMap<>());
+        final Map<Integer, Object> attached = new LinkedHashMap<>();
+        String shelfId;
+
+        Watch(ViewGroup recycler) {
+            this.recycler = recycler;
+            callbacks = listener(api.childListener, (name, args) -> {
+                if ("d".equals(name)) mounted.add((View) args[0]);
+                if ("b".equals(name)) mounted.remove(args[0]);
+                scheduleRefresh();
+            });
+        }
+
+        void start() throws ReflectiveOperationException {
+            api.addChild.invoke(recycler, callbacks);
+            // Synchronize only the natively mounted direct holder callbacks on a carousel
+            // that has already been attached. No descendant discovery or coordinate search.
+            for (int index = 0; index < recycler.getChildCount(); index++) mounted.add(recycler.getChildAt(index));
+        }
+
+        void captureMounted() throws ReflectiveOperationException {
+            attached.clear();
+            for (View view : mounted.toArray(new View[0])) {
+                if (view.getParent() != recycler || !view.isAttachedToWindow()) continue;
+                Object holder = api.forRoot.invoke(recycler, view);
+                if (!api.epoxyHolder.isInstance(holder)) continue;
+                int index = (Integer) api.holderIndex.invoke(holder);
+                if (index >= 0 && api.atIndex.invoke(recycler, index) == holder) attached.put(index, holder);
+            }
+        }
+
+        View holder(int index, Object expected) throws ReflectiveOperationException {
+            Object holder = attached.get(index);
+            if (!api.epoxyHolder.isInstance(holder) || (Integer) api.holderIndex.invoke(holder) != index) return null;
+            View view = (View) api.holderRoot.get(holder);
+            Object bound = api.holderModel.get(holder);
+            if (!mounted.contains(view) || view.getParent() != recycler || !view.isAttachedToWindow()
+                    || !matchesModel(bound, expected)) return null;
+            return view;
+        }
+
+        @Override public void close() {
+            try {
+                Object listeners = api.childListeners.get(recycler);
+                if (listeners instanceof List) ((List<?>) listeners).remove(callbacks);
+            } catch (ReflectiveOperationException error) { Log.w(TAG, "Could not release holder callbacks", error); }
+            mounted.clear();
+            attached.clear();
+        }
+    }
+
+    private static final class Api {
+        final Class<?> carousel, epoxyHolder, epoxyAdapter, buildListener, childListener;
+        final Field id, holderModel, holderRoot, childListeners;
+        final Method models, layout, hash, addBuild, removeBuild, controllerAdapter, recyclerAdapter,
+                atIndex, forRoot, holderIndex, addChild, jump, stop;
+
+        Api(ClassLoader loader) throws ReflectiveOperationException {
+            Class<?> recycler = Class.forName("androidx.recyclerview.widget.RecyclerView", false, loader);
+            Class<?> holder = Class.forName("androidx.recyclerview.widget.RecyclerView$D", false, loader);
+            Class<?> controller = Class.forName("com.airbnb.epoxy.r", false, loader);
+            Class<?> model = Class.forName("com.airbnb.epoxy.w", false, loader);
+            carousel = Class.forName("com.apple.android.music.common.recyclerview.AbsolutePeekCarousel", false, loader);
+            epoxyHolder = Class.forName("com.airbnb.epoxy.K", false, loader);
+            buildListener = Class.forName("com.airbnb.epoxy.d0", false, loader);
+            childListener = Class.forName("androidx.recyclerview.widget.RecyclerView$p", false, loader);
+            id = model.getField("a");
+            layout = model.getMethod("l");
+            hash = Class.forName("Ci.e", false, loader).getMethod("f", CharSequence.class);
+            holderRoot = holder.getField("a");
+            holderModel = epoxyHolder.getField("u");
+            childListeners = recycler.getField("i0");
+            addBuild = controller.getMethod("addModelBuildListener", buildListener);
+            removeBuild = controller.getMethod("removeModelBuildListener", buildListener);
+            controllerAdapter = controller.getMethod("getAdapter");
+            epoxyAdapter = Class.forName("com.airbnb.epoxy.s", false, loader);
+            models = epoxyAdapter.getMethod("x");
+            recyclerAdapter = recycler.getMethod("getAdapter");
+            atIndex = recycler.getMethod("J", int.class);
+            forRoot = recycler.getMethod("N", View.class);
+            holderIndex = holder.getMethod("b");
+            addChild = recycler.getMethod("h", childListener);
+            jump = recycler.getMethod("q0", int.class);
+            stop = recycler.getMethod("y0");
+        }
+    }
+
+    private interface Event { void accept(String name, Object[] args); }
+
+    private static Object listener(Class<?> type, Event event) {
+        return Proxy.newProxyInstance(type.getClassLoader(), new Class<?>[]{type}, (proxy, method, args) -> {
+            switch (method.getName()) {
+                case "hashCode": return System.identityHashCode(proxy);
+                case "equals": return proxy == args[0];
+                case "toString": return TAG;
+                default: event.accept(method.getName(), args); return null;
+            }
+        });
+    }
+
+    private RegisteredComponentAdapter.Plan measuredPlan(FocusController.Request request, Binding binding)
+            throws ReflectiveOperationException {
+        ContentSections.Positioning policy = positions.get(binding.target.key);
+        if (policy == null) return new RegisteredComponentAdapter.Plan(null, null, reduceMotion());
+        View recycler = outer.recycler;
+        View focused = binding.mount.view;
+        View row = binding.mount.row;
+        PositionController.Placement horizontal = null, vertical = null;
+        boolean sameShelf = policy.visualGroup != null && policy.visualGroup.equals(positionedVisualGroup);
+        if (binding.target.column >= 0 && policy.shelfLeading) {
+            api.stop.invoke(row);
+            Span card = span(binding.mount.holder, row, true);
+            Span viewport = viewport(row, true);
+            int[] metrics = scrollMetrics(row, true);
+            PositionPlanner.AxisSnapshot axis = axis(viewport, metrics);
+            String shelf = shelfId(binding.target.parent);
+            Integer oldOffset = restore(request, shelf);
+            double desired = oldOffset == null
+                    ? PositionPlanner.shelfLeading(axis, card, span(focused, row, true), viewport.leading)
+                    : PositionPlanner.ensureVisible(axis(viewport, metrics, oldOffset), shifted(card, metrics[0] - oldOffset));
+            horizontal = placement(row, binding.mount.holder, focused, true, metrics, desired);
+        }
+        boolean horizontalStep = request.direction == NavigationGraph.Direction.LEFT
+                || request.direction == NavigationGraph.Direction.RIGHT;
+        if (!sameShelf || !horizontalStep) {
+            api.stop.invoke(recycler);
+            Span viewport = viewport(recycler, false);
+            Span focusBounds = span(focused, recycler, false);
+            PositionController.Placement offset = verticalPlacement(request, binding, policy,
+                    recycler, row, focused, viewport, focusBounds, sameShelf);
+            vertical = offset;
+        }
+        positionedVisualGroup = policy.visualGroup;
+        return new RegisteredComponentAdapter.Plan(horizontal, vertical, reduceMotion());
+    }
+
+    private PositionController.Placement verticalPlacement(FocusController.Request request, Binding binding,
+            ContentSections.Positioning policy, View recycler, View row, View focused,
+            Span viewport, Span focusBounds, boolean sameShelf) throws ReflectiveOperationException {
+        int[] metrics = scrollMetrics(recycler, false);
+        PositionPlanner.AxisSnapshot axis = axis(viewport, metrics);
+        Integer oldOffset = restore(request, route);
+        double desired;
+        if (oldOffset != null) {
+            desired = PositionPlanner.ensureVisible(axis(viewport, metrics, oldOffset),
+                    shifted(focusBounds, metrics[0] - oldOffset));
+        } else if (request.alignToStart) {
+            desired = PositionPlanner.absoluteStart(axis);
+        } else if (policy.vertical == ContentSections.Anchor.ROW_BOTTOM) {
+            desired = PositionPlanner.rowBottom(axis, span(row, recycler, false), focusBounds, gap(verticalGap));
+        } else if (policy.vertical == ContentSections.Anchor.VISUAL_GROUP_BOTTOM) {
+            VisualUnit unit = current.visualUnits.get(policy.visualGroup);
+            if (unit == null) return null;
+            View title = rowAt(unit.title), carousel = rowAt(unit.list);
+            if (carousel == null || unit.title >= 0 && title == null) {
+                desired = PositionPlanner.ensureVisible(axis, focusBounds);
+            } else if (sameShelf && focusBounds.leading >= viewport.leading && focusBounds.trailing <= viewport.trailing) {
+                return null;
+            } else {
+                Span contents = span(carousel, recycler, false);
+                Span whole = title == null ? contents
+                        : new Span(span(title, recycler, false).leading, contents.trailing);
+                desired = PositionPlanner.visualGroupBottom(axis, whole, focusBounds, gap(unit.gap));
+            }
+        } else {
+            desired = PositionPlanner.ensureVisible(axis, focusBounds);
+        }
+        return placement(recycler, binding.mount.row, focused, false, metrics, desired);
+    }
+
+    private View rowAt(int index) throws ReflectiveOperationException {
+        return index >= 0 ? outer.holder(index, current.rows.get(index)) : null;
+    }
+
+    private static Integer restore(FocusController.Request request, String container) {
+        return request.restoreFrame == null ? null : request.restoreFrame.scrollOffsets.get(container);
+    }
+
+    private int gap(int resource) {
+        return resource == 0 ? 0 : activity.getResources().getDimensionPixelSize(resource);
+    }
+
+    private static PositionPlanner.AxisSnapshot axis(Span viewport, int[] metrics) {
+        return axis(viewport, metrics, metrics[0]);
+    }
+
+    private static PositionPlanner.AxisSnapshot axis(Span viewport, int[] metrics, int current) {
+        return new PositionPlanner.AxisSnapshot(viewport, 0, metrics[1], current);
+    }
+
+    private static Span shifted(Span bounds, int shift) {
+        return new Span(bounds.leading + shift, bounds.trailing + shift);
+    }
+
+    private static Span viewport(View recycler, boolean horizontal) {
+        int minimum = horizontal ? recycler.getPaddingStart() : recycler.getPaddingTop();
+        int end = horizontal ? recycler.getWidth() - recycler.getPaddingEnd()
+                : recycler.getHeight() - recycler.getPaddingBottom();
+        Rect visible = new Rect();
+        if (recycler.getLocalVisibleRect(visible)) {
+            if (!horizontal) {
+                minimum = Math.max(minimum, visible.top);
+                end = Math.min(end, visible.bottom);
+            } else if (recycler.getLayoutDirection() == View.LAYOUT_DIRECTION_RTL) {
+                minimum = Math.max(minimum, recycler.getWidth() - visible.right);
+                end = Math.min(end, recycler.getWidth() - visible.left);
+            } else {
+                minimum = Math.max(minimum, visible.left);
+                end = Math.min(end, visible.right);
+            }
+        }
+        return new Span(minimum, Math.max(end, minimum));
+    }
+
+    /** Layout positions are used only for placement of an already selected, verified target. */
+    private static Span span(View target, View recycler, boolean horizontal) {
+        int start = 0;
+        View current = target;
+        while (current != recycler) {
+            if (!(current.getParent() instanceof View)) throw new IllegalStateException("Detached measured target");
+            View parent = (View) current.getParent();
+            start += horizontal ? current.getLeft() - parent.getScrollX() : current.getTop() - parent.getScrollY();
+            current = parent;
+        }
+        int size = horizontal ? target.getWidth() : target.getHeight();
+        if (horizontal && recycler.getLayoutDirection() == View.LAYOUT_DIRECTION_RTL) {
+            start = recycler.getWidth() - start - size;
+        }
+        return new Span(start, start + size);
+    }
+
+    private static int[] scrollMetrics(View recycler, boolean horizontal) {
+        String axis = horizontal ? "Horizontal" : "Vertical";
+        try {
+            Class<?> type = recycler.getClass();
+            int offset = (Integer) type.getMethod("compute" + axis + "ScrollOffset").invoke(recycler);
+            int extent = (Integer) type.getMethod("compute" + axis + "ScrollExtent").invoke(recycler);
+            int range = (Integer) type.getMethod("compute" + axis + "ScrollRange").invoke(recycler);
+            return new int[]{Math.max(0, offset), Math.max(offset, range - extent)};
+        } catch (ReflectiveOperationException unavailable) {
+            return new int[]{0, 0};
+        }
+    }
+
+    private static PositionController.Placement placement(View recycler, View anchor, View focused,
+            boolean horizontal, int[] metrics, double desired) {
+        double initialAnchor = span(anchor, recycler, horizontal).leading;
+        int orientation = horizontal && recycler.getLayoutDirection() == View.LAYOUT_DIRECTION_RTL ? -1 : 1;
+        double[] last = {metrics[0]};
+        java.util.function.DoubleSupplier actual = () -> {
+            if (focused.isFocused() && anchor.isAttachedToWindow()) {
+                try { last[0] = metrics[0] + initialAnchor - span(anchor, recycler, horizontal).leading; }
+                catch (IllegalStateException detached) { /* Keep the last measured value. */ }
+            }
+            return last[0];
+        };
+        NativeScrollAxis nativeAxis = new NativeScrollAxis(actual, () -> metrics[1], requested -> {
+            if (!focused.isFocused() || !anchor.isAttachedToWindow()) return;
+            int delta = orientation * (int) Math.round(requested - actual.getAsDouble());
+            if (horizontal && recycler.canScrollHorizontally(Integer.signum(delta))) recycler.scrollBy(delta, 0);
+            if (!horizontal && recycler.canScrollVertically(Integer.signum(delta))) recycler.scrollBy(0, delta);
+        });
+        return new PositionController.Placement(nativeAxis, desired);
+    }
+}

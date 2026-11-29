@@ -1,28 +1,59 @@
 package tv.applemusic.navigation.compose;
 
+import static tv.applemusic.navigation.NavigationGraph.Direction.LEFT;
+import static tv.applemusic.navigation.NavigationGraph.Direction.RIGHT;
+import static tv.applemusic.navigation.compose.ComposeTabRow.LEADING;
+import static tv.applemusic.navigation.compose.ComposeTabRow.MENU;
+import static tv.applemusic.navigation.compose.ComposeTabRow.NEW_PLAYLIST;
+import static tv.applemusic.navigation.compose.ComposeTabRow.OVERFLOW;
+
 import java.util.Arrays;
+import java.util.Collections;
 import java.util.HashSet;
+import java.util.List;
+import java.util.Map;
 
 import tv.applemusic.navigation.NavigationGraph;
-import tv.applemusic.navigation.input.InputRouter;
 
 public final class ComposeTabRowTest {
     public static void main(String[] args) {
-        // Native menu plus arbitrary model order; disabled nodes are not directional targets.
-        ComposeTabRow row = new ComposeTabRow(Arrays.asList("menu", "tab:HOME", "tab:NEW", "tab:RADIO"),
-                new HashSet<>(Arrays.asList("menu", "tab:HOME", "tab:RADIO")), "tab:HOME");
-        check(row.graph().move(ComposeTabRow.key("tab:HOME"), NavigationGraph.Direction.RIGHT, false,
-                group -> null).node.key.equals(ComposeTabRow.key("tab:RADIO")));
-        check(row.graph().move(ComposeTabRow.key("tab:HOME"), NavigationGraph.Direction.LEFT, false,
-                group -> null).node.key.equals(ComposeTabRow.key("menu")));
-        check(row.owns(InputRouter.Key.OK, ComposeTabRow.key("tab:HOME")));
-        check(row.owns(InputRouter.Key.RIGHT, ComposeTabRow.key("tab:HOME")));
-        check(!row.owns(InputRouter.Key.RIGHT, ComposeTabRow.key("tab:RADIO")));
-        check(!row.owns(InputRouter.Key.LEFT, ComposeTabRow.key("menu")));
-        check(!row.owns(InputRouter.Key.DOWN, ComposeTabRow.key("tab:HOME")));
-        check(!row.owns(InputRouter.Key.UP, ComposeTabRow.key("tab:HOME")));
-        check(!row.owns(InputRouter.Key.OK, ComposeTabRow.key("tab:NEW")));
-        System.out.println("Compose top row: 9 assertions passed");
+        String home = "tab:HOME";
+        String radio = "tab:RADIO";
+        String library = "tab:LIBRARY";
+        String search = "tab:SEARCH";
+        List<String> nativeCenter = Arrays.asList(MENU, home, radio, library, search);
+        List<String> sideButtons = ComposeTabRow.order(true, nativeCenter,
+                Arrays.asList(NEW_PLAYLIST, "side:disabled"), true);
+        NavigationGraph graph = new ComposeTabRow(sideButtons,
+                new HashSet<>(Arrays.asList(LEADING, MENU, home, library, search, NEW_PLAYLIST, OVERFLOW)),
+                library).graph();
+        check(graph.entry(group -> null).key.equals(ComposeTabRow.key(library)));
+        check(move(graph, MENU, LEFT).equals(LEADING));
+        check(move(graph, LEADING, RIGHT).equals(MENU));
+        check(move(graph, home, RIGHT).equals(library));
+        check(move(graph, search, RIGHT).equals(NEW_PLAYLIST));
+        check(move(graph, NEW_PLAYLIST, RIGHT).equals(OVERFLOW));
+        check(move(graph, OVERFLOW, LEFT).equals(NEW_PLAYLIST));
+        check(graph.move(ComposeTabRow.key(LEADING), LEFT, false, group -> null) == null);
+        check(graph.move(ComposeTabRow.key(OVERFLOW), RIGHT, false, group -> null) == null);
+
+        List<String> narrow = ComposeTabRow.order(false, nativeCenter, Collections.emptyList(), true);
+        check(narrow.equals(Arrays.asList(MENU, home, radio, library, search, OVERFLOW)));
+        NavigationGraph narrowGraph = new ComposeTabRow(narrow, new HashSet<>(narrow), search).graph();
+        check(move(narrowGraph, search, RIGHT).equals(OVERFLOW));
+        check(narrowGraph.entry(group -> null).key.equals(ComposeTabRow.key(search)));
+        Map<String, Double> centers = ComposeTabRow.sideCenters(0, 1200, 400, 800, 16, 44,
+                LEADING, Arrays.asList(NEW_PLAYLIST, OVERFLOW));
+        check(centers.get(LEADING) == 362);
+        check(centers.get(NEW_PLAYLIST) == 838);
+        check(centers.get(OVERFLOW) == 898);
+        check(ComposeTabRow.sideCenters(370, 880, 400, 800, 16, 44,
+                LEADING, Arrays.asList(NEW_PLAYLIST, OVERFLOW)).isEmpty());
+        System.out.println("Compose native toolbar: 16 assertions passed");
+    }
+
+    private static String move(NavigationGraph graph, String id, NavigationGraph.Direction direction) {
+        return graph.move(ComposeTabRow.key(id), direction, false, group -> null).node.key.item;
     }
 
     private static void check(boolean value) {

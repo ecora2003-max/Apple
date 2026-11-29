@@ -17,7 +17,12 @@ from build_refresh_fixture import (build_fixture, ABSOLUTE_CODE_ADDRESS, DEX_ADD
 from build_tv_basis import APKEDITOR_SHA256, check_archive_hash, native_library, payload_hashes, replace_payload
 from verify_search_owner import verify_owner
 from verify_compose_owner import verify_compose_owner
-from verify_baseline import DEX_ENTRY, MIN_API, require, run_build_tool, sha256
+from verify_baseline import DEX_ENTRY, MIN_API, dex_type, dex_string, u32, require, run_build_tool, sha256
+from verify_search_editor import verify_search_editor, verify_search_editor_back
+from verify_library_content_owner import verify_library_content_owner
+from verify_epoxy_content_owners import verify_owner as verify_epoxy_owner, HOME_HOOKS, DETAIL_HOOKS
+from verify_mini_player_owner import verify_mini_player_owner
+from verify_modal_owner import verify_modal_owner, verify_modal_window_contract
 
 ROOT = Path(__file__).resolve().parent.parent
 BRIDGE = "Ltv/applemusic/navigation/host/AndroidWindowNavigation;"
@@ -135,7 +140,26 @@ def verify_component_contracts(build_tools, original):
             "Pinned RecyclerView/Compose native contract changed")
 
 
-def compile_navigation(java, build_tools, android_jar, work):
+def bridge_references(data):
+    """Collect exact project bridge method references in native DEX method_id tables."""
+    count, start = struct.unpack_from("<II", data, 88)
+    types = {}
+    def raw_type(index):
+        if index not in types:
+            types[index] = dex_type(data, index)
+        return types[index]
+    for offset in range(start, start + count * 8, 8):
+        owner, proto, name = struct.unpack_from("<HHI", data, offset)
+        if not raw_type(owner).startswith(b"Ltv/applemusic/navigation/"):
+            continue
+        _, result, params = struct.unpack_from("<III", data, u32(data, 76) + proto * 12)
+        arguments = b"".join(raw_type(struct.unpack_from("<H", data, params + 4 + i * 2)[0])
+                             for i in range(u32(data, params))) if params else b""
+        yield (raw_type(owner).decode("ascii"), dex_string(data, name).decode("ascii"),
+               (b"(" + arguments + b")" + raw_type(result)).decode("ascii"))
+
+
+def compile_navigation(java, build_tools, android_jar, work, references=()):
     classes = work / "classes"
     output = work / "dex"
     classes.mkdir()
@@ -183,7 +207,9 @@ def compile_navigation(java, build_tools, android_jar, work):
             descriptor = line.rsplit("'", 2)[1]
         elif line.startswith("access ") and "(PUBLIC STATIC)" in line:
             found.add((owner, name, descriptor))
-    require(expected_methods <= found, "Companion missing exact public static bridge signature")
+    expected_methods.update(references)
+    require(expected_methods <= found, "Companion missing exact public static bridge signature: "
+            + str(sorted(expected_methods - found)))
     return path.read_bytes()
 
 
@@ -205,10 +231,14 @@ def patch_fixture(fixture, output, apkeditor, build_tools, android_jar, java, wo
     top_one, top_two = work / "top-one.dex", work / "top-two.dex"
     original_search = work / "original-search.dex"
     patched_search = work / "search-owner.dex"
+    editor_three, top_three = work / "search-editor.dex", work / "top-three.dex"
+    final_one = work / "search-back.dex"
+    material_four = work / "material-four.dex"
     with zipfile.ZipFile(fixture) as apk:
         original.write_bytes(apk.read("classes.dex"))
         original_refresh.write_bytes(apk.read("classes2.dex"))
         original_search.write_bytes(apk.read("classes3.dex"))
+        material_four.write_bytes(apk.read("classes4.dex"))
         base_hashes = payload_hashes(apk, lambda name: True)
         dex_hashes = payload_hashes(apk, DEX_ENTRY.fullmatch)
         libraries = payload_hashes(apk, native_library)
@@ -219,13 +249,39 @@ def patch_fixture(fixture, output, apkeditor, build_tools, android_jar, java, wo
     subprocess.run([java, "-Xmx2g", "-cp", apkeditor, ROOT / "tools/PatchSearchLandingOwner.java",
                     fixture, patched_search], check=True)
     verify_owner(build_tools, original_search, patched_search)
-    subprocess.run([java, "-Xmx2g", "-cp", apkeditor, ROOT / "tools/PatchComposeTopOwner.java",
-                    patched, original_refresh, top_one, top_two], check=True)
-    verify_compose_owner(build_tools, patched, top_one, original_refresh, top_two)
-    companion = compile_navigation(java, build_tools, android_jar, work)
-    replacements = {"classes.dex": top_one.read_bytes(), "classes2.dex": top_two.read_bytes(),
-                    "classes3.dex": patched_search.read_bytes(),
-                    "classes5.dex": companion}
+    def execute_patcher(name, *args):
+        subprocess.run([java, "-Xmx2g", "-cp", apkeditor, ROOT / "tools" / (name + ".java"),
+                        *args], check=True)
+    execute_patcher("PatchSearchEditorOwner", patched_search, editor_three)
+    verify_search_editor(build_tools, patched_search, editor_three)
+    execute_patcher("PatchComposeTopOwner", patched, original_refresh, top_one, top_two,
+                    editor_three, top_three)
+    verify_compose_owner(build_tools, patched, top_one, original_refresh, top_two,
+                         editor_three, top_three)
+    execute_patcher("PatchSearchEditorOwner", "--back", top_one, final_one)
+    verify_search_editor_back(build_tools, top_one, final_one)
+    previous_two = top_two
+    for name, output_name, verify in (
+        ("PatchLibraryContentOwner", "library-content", verify_library_content_owner),
+        ("PatchHomeContentOwner", "home-content", lambda bt, old, new: verify_epoxy_owner(bt, old, new, HOME_HOOKS)),
+        ("PatchLegacyDetailOwner", "legacy-detail", lambda bt, old, new: verify_epoxy_owner(bt, old, new, DETAIL_HOOKS)),
+        ("PatchMiniPlayerOwner", "mini-player", verify_mini_player_owner),
+        ("PatchModalOwner", "action-sheet", verify_modal_owner),
+    ):
+        next_two = work / (output_name + ".dex")
+        execute_patcher(name, previous_two, next_two)
+        verify(build_tools, previous_two, next_two)
+        previous_two = next_two
+        print(f"Verified native patch stage {output_name}", flush=True)
+    verify_modal_window_contract(build_tools, final_one, previous_two, material_four)
+    replacements = {"classes.dex": final_one.read_bytes(), "classes2.dex": previous_two.read_bytes(),
+                    "classes3.dex": top_three.read_bytes()}
+    references = set()
+    for payload in replacements.values():
+        references.update(bridge_references(payload))
+    companion = compile_navigation(java, build_tools, android_jar, work, references)
+    replacements["classes5.dex"] = companion
+    print(f"Verified {len(references)} exact native-to-companion method descriptors.", flush=True)
     for name, payload in replacements.items():
         require(payload[:4] == b"dex\n" and payload[7] == 0 and
                 struct.unpack_from("<I", payload, 32)[0] == len(payload) and

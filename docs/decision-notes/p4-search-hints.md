@@ -1,0 +1,7 @@
+# P4-Suchvorschläge und Ergebnisscope
+
+Arbeitsstand für 7.0.0/1614. Ergänzung zu NAV-008, NAV-010 und `p4-search.md`; Soll § 6.5. Die Vorschläge und die Ergebnis-Pager besitzen getrennte native Controller. Eine Einbindung muss die bereits getestete Editor-/IME-Zuständigkeit beibehalten.
+
+- Der native Editor erstellt `SearchViewPagerFragment` unter `SEARCH_VIEW_PAGER_FRAGMENT_TAG` im festen Inhaltscontainer, sobald eine Eingabe Suchinhalt erhält. Dessen tatsächliche `TabLayout`- und `ViewPager2`-Modelle unterscheiden den Apple-Music- und Mediathek-Scope ohne Textauswertung. Umschalten bleibt der nativen Tab-Aktion vorbehalten.
+- `SearchHintsEpoxyController` publiziert für Apple Music `Ea.e` (Textvorschlag) und `Ea.g` (Medientreffer). Beide verwenden den echten Zeilenklick. `Ea.d.l` bzw. `Ea.f.U` binden den Suchpräfix des publizierten Modells; dessen Ansicht muss zur aktuellen nativen Query gehören. Die Mediathek hat `Search2LibraryFragment` und `SearchLibraryTopHintsEpoxyController`. Die vollständigen Ergebnis-Reihen nutzen `Search2ResultsPageFragment` und `SearchResultsEpoxyController`.
+- Die nächste unabhängige Integration beginnt mit dem nativen Vorschlagsmodell und den tatsächlichen Scope-Tabs. Die bisherigen Phase-2-/P4-Hooks bleiben Voraussetzung. Ergebnis-Shelves, Kontovarianten und sichtbare Tastaturverhalten bleiben bis zu einem separaten Besitzer-/Gerätenachweis offen.

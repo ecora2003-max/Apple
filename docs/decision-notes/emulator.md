@@ -15,3 +15,5 @@
 ## CI-Fortsetzung
 
 Run 46314357318: Hosttests, Java/SDK, KVM und TV-Image-Installation erfolgreich. QEMU-Startvorprüfung scheiterte vor JNI-Ausführung an fehlendem `libpulse.so.0`. Workflow installiert fehlende Hostbibliotheken explizit; nächster Probe-Lauf bleibt eine separate ABI-Prüfung.
+
+**Erfolgreicher TV-/ABI-Lauf:** [46314883629](https://github.com/ecora2003-max/Apple/actions/runs/46314883629), Commit `90e2909`. Runner Ubuntu 24.04, KVM 12, Android Emulator 37.3.10.0, Google TV API 34 r3 x86 mit `libndk_translation.so`; 1920×1080, 320 dpi. ADB online, `armv7_jni=passed`, `status=passed`, `app_launch=not-run`, keine Apple-Music-Szenarien. Die beiden fehlgeschlagenen Installations-/Host-Setup-Läufe wurden behoben. Private App-Laufzeit braucht weiterhin eine autorisierte private Runner-/APK-Übergabe.

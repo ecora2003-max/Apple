@@ -1,6 +1,22 @@
 # Implementierungsstand
 
-**Stand 29.11.2026 – Fortsetzungsphase 2: zentrale Integration mit nativen Pilotownern umgesetzt und statisch geprüft; Laufzeitabnahme offen.** Die gemeinsame Android-Integrationsschicht, der opt-in Eingabeeinstieg, der SearchLanding-Owner und die Compose-Tabzeile sind miteinander eingebunden.
+**Stand 29.11.2026 – kombinierte erste Integrationswelle nach Fortsetzungsphase 2: statisch geprüft, Laufzeitabnahme der echten App offen.** Die TV-/ARMv7-Laufzeitsonde auf GitHub ist erfolgreich. Die neu integrierten Teilowner sind nicht mit vollständiger Routenabdeckung oder Freigabe gleichzusetzen.
+
+## Erste Integrationswelle (P1–P8, Teilabdeckung)
+
+| Bereich | Statisch belegter Umfang / Offene Prüfung |
+|---|---|
+| Kern | Gemeinsamer Fenstergraph, atomare Panel- und Modalübergänge, vollständige Key-sequence-Ownership; unabhängige Auditkorrekturen mit zehn Cross-Region- und sechs Modal-Szenarien. [NAV-016](../DECISIONS.md), [Audit](decision-notes/route-coordinator.md). |
+| P4 Top | Native Compose-Tab-/Side-Owner und Positionsbindung, bedingte Varianten und Laufzeit offen. [Toolbar](decision-notes/p4-toolbar.md). |
+| P4 Suche | Genre, Suchfeld, Verlauf, native IME und PreIME-Back; tatsächliche Hinweise/Results und Laufzeit offen. [Suche](decision-notes/p4-search.md). |
+| P4 Mediathek | Native Kategorien, Pins und Recently Added Grid/Artwork, Refresh bleibt erhalten; genaue Scrollanimation und N10–12 am Gerät offen. [Mediathek](decision-notes/p4-library.md). |
+| P4 Startseite / P5 Legacy | Nativ geordnete unterstützte Empfehlungs-Shelves und bestimmte Album/Playlist-Header, Tracks, Related Shelves. Weitere Compose-/Artist-/Layout-Varianten offen. [Home/Detail](decision-notes/p4-home-p5-legacy.md). |
+| P6 Mini | Native kompakte Playerleiste und Handoff, weitere Vollbild-/Queue-/Lyrics-Owner in Entwicklung. [Player](decision-notes/p6-player.md). |
+| P8 ActionSheet | Standard-ActionSheet ohne Header mit nativer Zeilenreihenfolge, Originalklick, Back, Ursprung. Weitere Modals und tatsächliche Laufzeit offen. [Modals](decision-notes/p8-modals.md). |
+| Kombinierte Prüfung | 22 JVM-Suiten, Android SDK 35, D8 API30, vollständige sequentielle native Patchverifikation (51 genaue Bridge-Deskriptoren), ZIP-Payload-Prüfung und Alignment bestanden. Finales privates unsigniertes Fixture SHA-256 `9f0f42c709402cae1de8bfddf4632438a234b3b73c2a3de8061fee6e242bf6d7`; 25 ARMv7-Libs unverändert. Atmos-Zielmethode per unverändertem Methodencode außerhalb erlaubter Hooks erhalten. Kein Release. |
+| Laufzeit | [CI 46314883629](https://github.com/ecora2003-max/Apple/actions/runs/46314883629): Google TV API34, 1920×1080, JNI ARMv7 tatsächlich bestanden. Private App-Installation nicht ausgeführt; visuelle Video-Infrastruktur in Arbeit. |
+
+Offene Arbeit: weitere P4 Neu/Radio und Suchergebnisse, P5 andere Detail-/Artist-/Chart-/Room-Varianten, P6 Vollbild/Queue/Lyrics/Video, P7 Unterseiten/Verwaltung, P8 Einstellungen/weitere Modals und P9 Abdeckung. P10 erst nach nachgewiesener Geräteabnahme. Keine tatsächliche Apple-Music-Laufzeit, keine Veröffentlichung oder Drive-Freigabe.
 
 **Fortsetzungsphase 1 abgeschlossen:** Der Codex-Arbeitsstand `443289f` wurde übernommen; die lokal vorhandenen, gepinnten APKM-Archive wurden erneut verifiziert. 77 JVM-Modellszenarien, Android-SDK-Kompilierung, D8 und die statischen Basis-/Refresh-Builds sind erneut bestanden. Der bisherige TV-Signaturschlüssel ist in der Fortsetzungsumgebung lokal verfügbar und durch eine Signaturprobe bestätigt. Die übrige native App-Anbindung und die Geräteabnahme bleiben offen.
 
@@ -74,7 +90,7 @@ Statuswerte: offen, in Arbeit, teilweise vorbereitet, blockiert, implementiert (
 
 ## Automatisierte Android-TV-Laufzeitprüfung
 
-[Harness und Teststrategie](ANDROID_TV_TESTING.md), [NAV-014](../DECISIONS.md#fortsetzungsphase-2): 6 Hosttests bestanden, Probe-Java/DEX und Manifest statisch geprüft. Der frühere Ernährungsprojekt-Referenzlauf auf KVM wurde bestätigt (keine TV-ARMv7-Abnahme). Erster [CI-Lauf 46313610631](https://github.com/ecora2003-max/Apple/actions/runs/46313610631): Hosttests/KVM erfolgreich; SDK-Setup wegen fehlendem sdkmanager abgebrochen. Gepinnte Setup-Actions ergänzt, Wiederholung offen; private App-Installation/Start, D-Pad-Szenarien und alle 52 Runtime-Abnahmen offen. Keine private APK oder Nutzerdaten im CI-Workflow.
+[Harness und Teststrategie](ANDROID_TV_TESTING.md), [NAV-014](../DECISIONS.md#fortsetzungsphase-2): 6 Hosttests bestanden, Probe-Java/DEX und Manifest statisch geprüft. Der frühere Ernährungsprojekt-Referenzlauf auf KVM wurde bestätigt (keine TV-ARMv7-Abnahme). Erster [CI-Lauf 46313610631](https://github.com/ecora2003-max/Apple/actions/runs/46313610631): Hosttests/KVM erfolgreich; SDK-Setup wegen fehlendem sdkmanager abgebrochen. Gepinnte Setup-Actions ergänzt; nach zweitem Lauf mit fehlendem libpulse wurde auch die Hostbibliothek installiert und CI 46314883629 hat TV/ARMv7-JNI tatsächlich bestanden; private App-Installation/Start, D-Pad-Szenarien und alle 52 Runtime-Abnahmen offen. Keine private APK oder Nutzerdaten im CI-Workflow.
 
 ## Abnahmetest-Protokoll
 

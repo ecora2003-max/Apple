@@ -14,12 +14,32 @@ DECORATE = "decorate:(Ljava/lang/Object;Ljava/lang/Object;Ljava/lang/Object;Z)Lj
 TAG_MENU = "tagMenu:(Ljava/lang/Object;Ljava/lang/Object;)V"
 TAG_TAB = "tagTab:(Ljava/lang/Object;Ljava/lang/Object;Ljava/lang/Object;)V"
 MODEL = "model:(Ljava/lang/Object;Ljava/lang/Object;)V"
+INVOKE2 = "(Ljava/lang/Object;Ljava/lang/Object;)Ljava/lang/Object;"
+INVOKE3 = "(Ljava/lang/Object;Ljava/lang/Object;Ljava/lang/Object;)Ljava/lang/Object;"
+LIBRARY = "Lcom/apple/android/music/library3/LibraryComposeContentFragment;"
 BRANCH_TARGET = re.compile(r"([0-9a-f]{4,}) // [+-][0-9a-f]+$")
 
 
+def callback(registers, name, args, result="V"):
+    signature = "".join("Ljava/lang/Object;" if arg == "O" else arg for arg in args)
+    return f"invoke-static {{{registers}}}, {BRIDGE}.{name}:({signature}){result}"
+
+
+def bridge(registers, name, args):
+    return (3, (callback(registers, name, args),))
+
+
+def modifier(registers, name, args, register):
+    return (6, (callback(registers, name, args, "Ljava/lang/Object;"),
+                f"move-result-object v{register}", f"check-cast v{register}, LO0/i;"))
+
+
+def selected_color(registers, register):
+    return (4, (callback(registers, "selectedColor", "JO", "J"), f"move-result-wide v{register}"))
+
+
 def decoration(registers):
-    return (6, (f"invoke-static {{{registers}}}, {BRIDGE}.{DECORATE}",
-                "move-result-object v4", "check-cast v4, LO0/i;"))
+    return modifier(registers, "decorate", "OOOZ", 4)
 
 
 DISPATCH_HOOKS = {
@@ -33,9 +53,36 @@ REFRESH_HOOKS = {
     (FRAGMENT, "f1", "(Lz0/m;I)V"):
         {0x4F: (3, (f"invoke-static {{v10, v1}}, {BRIDGE}.{TAG_MENU}",))},
     (FRAGMENT, "g1", "(Lcom/apple/android/music/common/A;JLpi/l;Lz0/m;I)V"):
-        {pc: (3, (f"invoke-static {{v1, v2, v9}}, {BRIDGE}.{TAG_TAB}",)) for pc in (0xB4, 0x117)},
+        {0x5F: bridge("v1, v10", "selected", "OO"),
+         **{pc: (3, (f"invoke-static {{v1, v2, v9}}, {BRIDGE}.{TAG_TAB}",))
+            for pc in (0xB4, 0x117)}},
     ("Lcom/apple/android/music/common/fragment/j;", "invoke", "(Ljava/lang/Object;Ljava/lang/Object;)Ljava/lang/Object;"):
-        {0x178: (3, (f"invoke-static {{v6, v0}}, {BRIDGE}.{MODEL}",))},
+        {0xF0: modifier("v1, v6, v3, v7", "drawRow", "OOOO", 1),
+         0x178: (3, (f"invoke-static {{v6, v0}}, {BRIDGE}.{MODEL}",))},
+    (FRAGMENT, "onDestroyView", "()V"): {0: bridge("v9", "destroy", "O")},
+    (FRAGMENT[:-1] + "$a;", "invoke", INVOKE2): {0x13D: selected_color("v2, v3, v5", 2)},
+    (FRAGMENT[:-1] + "$b;", "invoke", INVOKE3): {0x8F: selected_color("v3, v4, v2", 3)},
+    (LIBRARY, "v1", "(Ljava/util/List;Lz0/m;I)V"):
+        {0x2AE: bridge("v0, v10", "libraryPlaylist", "OO"),
+         0x416: bridge("v0, v7", "libraryMenu", "OO")},
+}
+
+SIDE_HOOKS = {
+    ("LAa/C$a;", "invoke", INVOKE2):
+        {0x3D: bridge("v10, v4, v7", "sharedShell", "OOO"),
+         0x84: bridge("v10, v0", "childShell", "OO"),
+         0x93: bridge("v10, v11", "childShell", "OO"),
+         0xB9: bridge("v1, v4, v7", "sharedShell", "OOO")},
+    ("LAa/w;", "invoke", INVOKE2): {0x4C: bridge("v7, v4", "leading", "OO")},
+    ("LAa/y;", "invoke", INVOKE3):
+        {0xD4: bridge("v11, v6, v10", "trailing", "OOI"),
+         0x118: bridge("v11, v3", "sharedMore", "OO")},
+    ("LAa/B;", "invoke", INVOKE3): {0xE3: bridge("v0, v6, v10", "sharedOverflow", "OOO")},
+    ("LAa/C;", "o", "(LO0/i;LS/I0;Ljava/util/List;Lz0/m;II)V"):
+        {0xF6: bridge("v8, v4, v9", "libraryOverflow", "OOO")},
+    ("LAa/C;", "e", "(LO0/i;LS/I0;Lpi/a;LV0/z;LH0/h;Lz0/m;II)V"):
+        {0x207: modifier("v4, v9, v13", "placeSide", "OOO", 4),
+         0x269: modifier("v4, v9, v13", "decorateSide", "OOO", 4)},
 }
 
 
@@ -138,6 +185,8 @@ def verify_pair(build_tools, original, patched, expected):
                 f"Original Compose instructions or branch targets changed: {description}")
 
 
-def verify_compose_owner(build_tools, original1, patched1, original2, patched2):
+def verify_compose_owner(build_tools, original1, patched1, original2, patched2, original3=None, patched3=None):
     verify_pair(build_tools, original1, patched1, DISPATCH_HOOKS)
     verify_pair(build_tools, original2, patched2, REFRESH_HOOKS)
+    if original3 is not None and patched3 is not None:
+        verify_pair(build_tools, original3, patched3, SIDE_HOOKS)

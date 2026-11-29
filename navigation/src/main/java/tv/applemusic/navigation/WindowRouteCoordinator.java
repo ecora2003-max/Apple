@@ -56,7 +56,7 @@ public final class WindowRouteCoordinator {
         }
     }
 
-    private enum Zone { TOP, CONTENT, BOTTOM }
+    private enum Zone { TOP, CONTENT, BOTTOM, PANEL }
 
     public static final class Handle {
         private final Zone zone;
@@ -67,6 +67,8 @@ public final class WindowRouteCoordinator {
         private Handle origin;
         private NavigationHistory.Frame originFrame;
         private boolean explicitEntry;
+        private InputRouter.Target panelMode;
+        private Handle previousHandoff;
         private Handle(Zone zone, NavigationGraph graph, RegisteredComponentAdapter adapter,
                 Key entry, Exits exits) {
             this.zone = zone;
@@ -94,7 +96,8 @@ public final class WindowRouteCoordinator {
     private final BoundNavigationSession session;
     private final Composite adapter = new Composite();
     private final List<Handle> contents = new ArrayList<>();
-    private Handle top, bottom, handoff;
+    private Handle top, bottom, panel, handoff;
+    private NavigationHistory.Frame panelReturn;
     private BoundNavigationSession.Scope scope;
     private NavigationGraph composed;
     private boolean refreshing;
@@ -115,11 +118,46 @@ public final class WindowRouteCoordinator {
         return register(Zone.CONTENT, graph, adapter, entry, exits);
     }
 
+    /** Actual expanded player is a separate window region; underlying main
+     * and bars remain registered but cannot participate in its navigation. */
+    public boolean canRegisterPanel() {
+        return !closed && panel == null && (handoff == null || handoff == bottom)
+                && (!session.hasActiveScope() || session.isActive(scope));
+    }
+
+    public Handle registerPanel(NavigationGraph graph, RegisteredComponentAdapter adapter,
+            Key entry, InputRouter.Target mode) {
+        if (!canRegisterPanel())
+            throw new IllegalStateException("Another native panel owns the window");
+        Handle next = new Handle(Zone.PANEL, graph, adapter, entry, Exits.none());
+        // Re-entering Song from a native Queue/Lyrics pane is still the same
+        // expanded sheet lifetime. Preserve the earliest underlying origin.
+        next.originFrame = panelReturn != null ? panelReturn : capture();
+        panelReturn = null;
+        next.previousHandoff = handoff;
+        next.panelMode = mode;
+        panel = next;
+        if (handoff != null) {
+            // Do not resume the suspended underlying graph (which may have
+            // deferred native focus) while the actual sheet is already expanded.
+            session.leave(scope);
+            scope = null;
+            clearHandoff();
+        }
+        refresh();
+        return next;
+    }
+
+    public boolean updatePanel(Handle handle, NavigationGraph graph, Key entry) {
+        return update(Zone.PANEL, handle, graph, entry, Exits.none());
+    }
+
     private Handle register(Zone zone, NavigationGraph graph, RegisteredComponentAdapter localAdapter,
             Key entry, Exits exits) {
         if (closed) throw new IllegalStateException("Window closed");
         Handle handle = new Handle(zone, graph, localAdapter, entry, exits);
         Handle replaced = zone == Zone.TOP ? top : zone == Zone.BOTTOM ? bottom : null;
+        boolean pendingPanelReturn = replaced != null && replaced == handoff && panelReturn != null;
         if (replaced == handoff && replaced != null) clearHandoff();
         if (zone == Zone.TOP) top = handle;
         else if (zone == Zone.BOTTOM) bottom = handle;
@@ -127,9 +165,10 @@ public final class WindowRouteCoordinator {
             handle.origin = content();
             handle.originFrame = capture();
             contents.add(handle);
-            if (handoff != null && !isVisibleRegion(handoff)) clearHandoff();
+            if (panel == null && handoff != null && !isVisibleRegion(handoff)) clearHandoff();
         }
-        refresh();
+        if (panel == null) refresh();
+        if (pendingPanelReturn) restorePanelOrigin();
         return handle;
     }
 
@@ -146,12 +185,12 @@ public final class WindowRouteCoordinator {
     private boolean update(Zone zone, Handle handle, NavigationGraph graph, Key entry, Exits exits) {
         if (!isRegistered(handle) || handle.zone != zone) return false;
         handle.replace(graph, entry, exits);
-        refresh();
+        if (isVisibleRegion(handle)) refresh();
         return true;
     }
 
     public boolean isRegistered(Handle handle) {
-        return !closed && handle != null && (handle == top || handle == bottom || contents.contains(handle));
+        return !closed && handle != null && (handle == top || handle == bottom || handle == panel || contents.contains(handle));
     }
 
     private Handle content() {
@@ -159,7 +198,8 @@ public final class WindowRouteCoordinator {
     }
 
     private boolean isVisibleRegion(Handle handle) {
-        return isRegistered(handle) && (handle.zone != Zone.CONTENT || content() == handle);
+        return isRegistered(handle) && (panel != null ? panel == handle
+                : handle.zone != Zone.CONTENT || content() == handle);
     }
 
     public boolean ownsInput(Handle handle) {
@@ -169,14 +209,30 @@ public final class WindowRouteCoordinator {
 
     public void remove(Handle handle) {
         if (!isRegistered(handle)) return;
+        if (handle == panel) {
+            if (handoff == panel) clearHandoff();
+            panelReturn = handle.originFrame;
+            panel = null;
+            Handle nativeBottom = handle.previousHandoff;
+            if (nativeBottom != null && nativeBottom == bottom) {
+                handoff = nativeBottom;
+                if (session.isActive(scope)) session.setNativeInput(scope, true);
+            }
+            refresh();
+            if (handoff == null) restorePanelOrigin();
+            return;
+        }
+        if (panel != null && handle == panel.previousHandoff) panel.previousHandoff = null;
         boolean restoreOrigin = handle == content() && handle.explicitEntry
                 && handle.origin != null && isRegistered(handle.origin)
                 && handle.originFrame != null;
+        boolean pendingPanelReturn = handoff == handle && panelReturn != null;
         if (handoff == handle) clearHandoff();
         if (handle == top) top = null;
         else if (handle == bottom) bottom = null;
         else contents.remove(handle);
-        refresh();
+        if (panel == null) refresh();
+        if (pendingPanelReturn) restorePanelOrigin();
         // Only an explicitly entered detail can restore its exact still registered
         // origin. A replaced tab or destroyed owner may not revive an old route.
         if (restoreOrigin && content() == handle.origin && composed != null
@@ -199,15 +255,20 @@ public final class WindowRouteCoordinator {
      * and recomposition alone never cause a navigation request.
      */
     public boolean requestEntry(Handle handle) {
-        if (!isVisibleRegion(handle) || handle.zone != Zone.CONTENT || refreshing
+        return requestEntry(handle, null);
+    }
+
+    public boolean requestEntry(Handle handle, NavigationHistory.Frame restore) {
+        if (!isVisibleRegion(handle) || handle.zone != Zone.CONTENT && handle.zone != Zone.PANEL || refreshing
                 || handoff != null || session.hasActiveScope() && !session.isActive(scope)) return false;
         handle.explicitEntry = true;
         List<Handle> regions = liveRegions();
         if (session.isActive(scope)) session.focus().invalidateNativeModel(adapter);
-        NavigationGraph graph = compose(regions, content(), handle.entry);
+        NavigationGraph graph = compose(regions, panel == null ? content() : null, handle.entry);
         adapter.replace(regions);
         composed = graph;
-        scope = session.enter(graph, adapter, null, inputMode(), null);
+        scope = session.enter(graph, adapter, null, inputMode(),
+                restore != null && restore.matches(graph) ? restore : null);
         return true;
     }
 
@@ -228,6 +289,12 @@ public final class WindowRouteCoordinator {
 
     /** Exact owner may delegate to native IME/popup; stale owner cannot resume another. */
     public boolean setNativeInput(Handle handle, boolean nativeInput) {
+        // A native collapse may arrive before the full-panel owner detaches.
+        // Remember the actual lower-sheet state without giving it panel input.
+        if (panel != null && handle != null && handle == bottom) {
+            panel.previousHandoff = nativeInput ? bottom : null;
+            return true;
+        }
         if (!isVisibleRegion(handle) || session.hasActiveScope() && !session.isActive(scope)) return false;
         if (nativeInput) {
             if (handoff != null && handoff != handle) return false;
@@ -236,8 +303,17 @@ public final class WindowRouteCoordinator {
         }
         if (handoff != handle) return false;
         clearHandoff();
+        if (panelReturn != null) restorePanelOrigin();
         reconcile();
         return true;
+    }
+
+    private void restorePanelOrigin() {
+        NavigationHistory.Frame frame = panelReturn;
+        panelReturn = null;
+        if (frame == null || composed == null || !frame.matches(composed)
+                || session.hasActiveScope() && !session.isActive(scope)) return;
+        scope = session.enter(composed, adapter, null, inputMode(), frame);
     }
 
     private void clearHandoff() {
@@ -252,7 +328,7 @@ public final class WindowRouteCoordinator {
     /** Restore only the actual originating route, never a replacement page. */
     public void restore(NavigationHistory.Frame frame) {
         if (frame == null || composed == null || !frame.matches(composed)
-                || !session.isActive(scope)) return;
+                || session.hasActiveScope() && !session.isActive(scope)) return;
         scope = session.enter(composed, adapter, null, inputMode(), frame);
         if (handoff != null) session.setNativeInput(scope, true);
     }
@@ -263,13 +339,18 @@ public final class WindowRouteCoordinator {
         session.leave(scope);
         scope = null;
         contents.clear();
-        top = bottom = handoff = null;
+        top = bottom = panel = handoff = null;
+        panelReturn = null;
         adapter.routes.clear();
         composed = null;
     }
 
     private List<Handle> liveRegions() {
         List<Handle> regions = new ArrayList<>();
+        if (panel != null) {
+            regions.add(panel);
+            return regions;
+        }
         if (top != null) regions.add(top);
         Handle main = content();
         if (main != null) regions.add(main);
@@ -289,7 +370,7 @@ public final class WindowRouteCoordinator {
     }
 
     private NavigationGraph compose(List<Handle> regions, Handle main, Key nativeKey) {
-        Handle base = main != null ? main : top != null ? top : bottom;
+        Handle base = panel != null ? panel : main != null ? main : top != null ? top : bottom;
         NavigationGraph.Builder builder = new NavigationGraph.Builder(base.graph.route, base.graph.scope);
         for (Handle handle : regions) builder.includeRegion(handle.graph);
         if (main != null) {
@@ -328,7 +409,7 @@ public final class WindowRouteCoordinator {
                 return;
             }
             Key nativeKey = nativeKey();
-            NavigationGraph graph = compose(regions, content(), nativeKey);
+            NavigationGraph graph = compose(regions, panel == null ? content() : null, nativeKey);
             // Native work belonging to the old key→adapter mapping must be cancelled
             // before publishing a new mapping; late callbacks cannot enter a removed region.
             boolean active = session.isActive(scope);
@@ -336,20 +417,19 @@ public final class WindowRouteCoordinator {
             adapter.replace(regions);
             NavigationGraph old = composed;
             composed = graph;
+            if (panel == null && panelReturn != null && !panelReturn.matches(graph)) panelReturn = null;
             if (!active) {
                 if (nativeKey != null && handoff == null && !session.hasActiveScope()) {
                     scope = session.enter(graph, adapter, null, inputMode(), null);
                 }
             } else if (old != null && old.route.equals(graph.route) && old.scope.equals(graph.scope)) {
                 session.update(scope, graph);
-            } else if (nativeKey != null) {
+            } else if (nativeKey != null && handoff == null) {
                 scope = session.enter(graph, adapter, null, inputMode(), null);
-                if (handoff != null && isVisibleRegion(handoff)) session.setNativeInput(scope, true);
-                else handoff = null;
             } else {
                 session.leave(scope);
                 scope = null;
-                handoff = null;
+                if (handoff != null && !isVisibleRegion(handoff)) handoff = null;
             }
         } finally {
             refreshing = false;
@@ -358,6 +438,7 @@ public final class WindowRouteCoordinator {
 
     private InputRouter.Target inputMode() {
         NavigationInputTarget standard = new NavigationInputTarget(session.focus(), null);
+        if (panel != null) return panel.panelMode == null ? standard : panel.panelMode;
         return new InputRouter.Target() {
             @Override public InputRouter.Policy policy(InputRouter.Key key) {
                 Handle main = content();

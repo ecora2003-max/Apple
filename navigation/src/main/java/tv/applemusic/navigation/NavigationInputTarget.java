@@ -19,6 +19,10 @@ public final class NavigationInputTarget implements InputRouter.Target {
         if (!focus.isBound()) {
             return InputRouter.Policy.DELEGATE;
         }
+        // Empty/disabled models or failed realization are still native surfaces.
+        // A pending, valid logical target may continue to consume directions.
+        if (focus.logicalFocus() == null && (key.isDirection() || key == InputRouter.Key.OK))
+            return InputRouter.Policy.DELEGATE;
         NavigationGraph.Direction direction = direction(key);
         if (direction != null) {
             return focus.reservesHold(direction) ? InputRouter.Policy.HOLD : InputRouter.Policy.REPEAT;

@@ -39,13 +39,14 @@ import java.util.function.Consumer;
 import tv.applemusic.navigation.BoundNavigationSession;
 import tv.applemusic.navigation.FocusController;
 import tv.applemusic.navigation.NavigationGraph;
-import tv.applemusic.navigation.NavigationInputTarget;
 import tv.applemusic.navigation.RegisteredComponentAdapter;
+import tv.applemusic.navigation.WindowRouteCoordinator;
+import tv.applemusic.navigation.compose.PinnedTopComposeOwner;
 import tv.applemusic.navigation.host.AndroidWindowNavigation;
 import tv.applemusic.navigation.host.NativeScrollAxis;
 import tv.applemusic.navigation.host.NativeViewControl;
 import tv.applemusic.navigation.host.PinnedRecyclerLayout;
-import tv.applemusic.navigation.input.InputRouter;
+import tv.applemusic.navigation.player.MiniPlayerOwner;
 import tv.applemusic.navigation.position.IndexedContainer;
 import tv.applemusic.navigation.position.PositionController;
 import tv.applemusic.navigation.position.PositionPlanner;
@@ -62,7 +63,7 @@ import tv.applemusic.navigation.visual.FocusStyle;
  */
 public final class SearchLandingOwner implements AutoCloseable,
         View.OnAttachStateChangeListener, ViewTreeObserver.OnGlobalFocusChangeListener,
-        ViewTreeObserver.OnWindowFocusChangeListener {
+        ViewTreeObserver.OnWindowFocusChangeListener, ViewTreeObserver.OnPreDrawListener {
     private static final String TAG = "TVSearchNavigation";
     private static final int HEADER_ROOT = 0x7f0a03f5;
     private static final int SEARCH_FIELD = 0x7f0a032b;
@@ -72,6 +73,9 @@ public final class SearchLandingOwner implements AutoCloseable,
     private static final String ROW = "com.apple.android.music.Y0";
     private static final String CONTROLLER = "com.apple.android.music.search2.SearchLandingEpoxyController";
     private static final Map<Object, SearchLandingOwner> OWNERS = new IdentityHashMap<>();
+    private static final WindowRouteCoordinator.Exits EXITS = new WindowRouteCoordinator.Exits(
+            Collections.singleton(GenreLandingModel.FIELD), Collections.emptyList(),
+            Collections.emptyList(), Collections.singleton(GenreLandingModel.GRID), GenreLandingModel.FIELD);
 
     private final Object fragment;
     private final Activity activity;
@@ -79,6 +83,8 @@ public final class SearchLandingOwner implements AutoCloseable,
     private final View recycler;
     private final View field;
     private final View fieldBackground;
+    private final SearchHeaderPosition headerPosition;
+    private final Method isResumed;
     private final Object controller;
     private final Object modelListener;
     private final Method readModels;
@@ -109,9 +115,13 @@ public final class SearchLandingOwner implements AutoCloseable,
     private final Map<View, TileBinding> targets = new IdentityHashMap<>();
     private final Rect originalClip;
     private Rect activeClip;
+    private int baseTopPadding;
+    private int addedTopPadding;
+    private boolean openingEditor;
+    private boolean restoreAfterEditor;
     private ViewTreeObserver observer;
-    private BoundNavigationSession session;
-    private BoundNavigationSession.Scope scope;
+    private WindowRouteCoordinator regions;
+    private WindowRouteCoordinator.Handle region;
     private RegisteredComponentAdapter adapter;
     private IndexedContainer indexed;
     private GenreLandingModel model;
@@ -169,6 +179,8 @@ public final class SearchLandingOwner implements AutoCloseable,
         this.recycler = recycler;
         this.controller = controller;
         View header = root.findViewById(HEADER_ROOT);
+        isResumed = fragment.getClass().getMethod("isResumed");
+        headerPosition = new SearchHeaderPosition(header);
         field = header.findViewById(SEARCH_FIELD);
         fieldBackground = header.findViewById(FIELD_BACKGROUND);
         if (field == null || fieldBackground == null || !field.hasOnClickListeners() || !CONTROLLER.equals(controller.getClass().getName())) {
@@ -188,8 +200,8 @@ public final class SearchLandingOwner implements AutoCloseable,
                 case "a":
                     // Suspend the exact owner until the newly committed model and
                     // mounted identities are verified. No old control activation.
-                    if (Looper.myLooper() == Looper.getMainLooper() && session != null) {
-                        session.setNativeInput(scope, true);
+                    if (Looper.myLooper() == Looper.getMainLooper() && regions != null) {
+                        regions.setNativeInput(region, true);
                     }
                     scheduleRefresh();
                     return null;
@@ -232,6 +244,7 @@ public final class SearchLandingOwner implements AutoCloseable,
         readRange = nativeRecycler.getMethod("computeVerticalScrollRange");
         readExtent = nativeRecycler.getMethod("computeVerticalScrollExtent");
         originalClip = recycler.getClipBounds();
+        baseTopPadding = recycler.getPaddingTop();
     }
 
     private void start() throws ReflectiveOperationException {
@@ -250,7 +263,8 @@ public final class SearchLandingOwner implements AutoCloseable,
     }
 
     private void attachWindow() {
-        session = AndroidWindowNavigation.forActivity(activity).session();
+        BoundNavigationSession session = AndroidWindowNavigation.forActivity(activity).session();
+        regions = session.regions();
         adapter = new RegisteredComponentAdapter(session.focus(), new PositionController());
         indexed = new IndexedContainer(new PinnedRecyclerLayout(recycler, this::offset,
                 new PinnedRecyclerLayout.Placement() {
@@ -276,6 +290,7 @@ public final class SearchLandingOwner implements AutoCloseable,
         observer = root.getViewTreeObserver();
         observer.addOnGlobalFocusChangeListener(this);
         observer.addOnWindowFocusChangeListener(this);
+        observer.addOnPreDrawListener(this);
         // Seed only the declared Recycler adapter's direct mounted holder registry
         // if a native layout already exists. No descendant search or target ranking.
         ViewGroup group = (ViewGroup) recycler;
@@ -287,6 +302,48 @@ public final class SearchLandingOwner implements AutoCloseable,
     }
 
     @Override public void onViewDetachedFromWindow(View view) { closeSafely(this); }
+
+    @Override public boolean onPreDraw() {
+        if (closed || regions == null) return true;
+        try {
+            if (!nativeRouteVisible()) {
+                releaseScope();
+                return true;
+            }
+            if (!headerPosition.settle(PinnedTopComposeOwner.bottomInWindow(activity))) return false;
+            if (model != null) {
+                updateClip();
+                if (!settleFirstGenreRow()) return false;
+                if (!regions.isRegistered(region)) scheduleRefresh();
+            }
+            if (restoreAfterEditor && root.hasWindowFocus() && field.isShown() && !field.isLayoutRequested()) {
+                restoreAfterEditor = false;
+                field.requestFocus();
+            }
+        } catch (ReflectiveOperationException | RuntimeException unavailable) {
+            closeSafely(this);
+        }
+        return true;
+    }
+
+    /** Only a native overview click that led to this same Activity owns a return. */
+    static Runnable claimEditorReturn(Activity activity) {
+        for (SearchLandingOwner owner : OWNERS.values()) {
+            if (!owner.closed && owner.activity == activity && owner.openingEditor) {
+                owner.openingEditor = false;
+                return () -> {
+                    if (owner.closed || owner.activity.isFinishing()) return;
+                    owner.restoreAfterEditor = true;
+                    owner.root.invalidate();
+                };
+            }
+        }
+        return () -> {};
+    }
+
+    private boolean nativeRouteVisible() throws ReflectiveOperationException {
+        return root.isShown() && Boolean.TRUE.equals(isResumed.invoke(fragment));
+    }
 
     private void recordMountedRoot(View row) {
         if (closed || mountedRoots.put(row, Boolean.TRUE) != null) return;
@@ -363,7 +420,6 @@ public final class SearchLandingOwner implements AutoCloseable,
         Map<View, GenreLandingModel.Tile> actual = mountedTiles(byIndex, next);
         boolean same = sameModel(next);
         if (!same) {
-            releaseScope();
             clearBindings();
             model = next;
             adapter.setModel(next.slots());
@@ -392,16 +448,17 @@ public final class SearchLandingOwner implements AutoCloseable,
         }
         applyVerifiedRowFocus();
         updateClip();
-        if (session.isActive(scope)) session.setNativeInput(scope, false);
+        if (!nativeRouteVisible()) return;
+        if (!regions.isRegistered(region)) {
+            region = regions.registerContent(model.graph(null), adapter, GenreLandingModel.FIELD, EXITS);
+        } else if (!same) {
+            regions.updateContent(region, model.graph(null), GenreLandingModel.FIELD, EXITS);
+        }
+        regions.setNativeInput(region, false);
         View focused = activity.getCurrentFocus();
         TileBinding binding = targets.get(focused);
-        if (binding != null && binding.ready()) {
-            if (!session.isActive(scope)) enter(binding.key);
-            else session.nativeFocus(scope, binding.key);
-        } else if (session.isActive(scope)
-                && Objects.equals(session.focus().logicalFocus(), session.focus().confirmedFocus())) {
-            releaseScope();
-        }
+        if (binding != null && binding.ready()) regions.focused(region, binding.key);
+        regions.reconcile();
         refreshPresentationContext();
     }
 
@@ -487,56 +544,19 @@ public final class SearchLandingOwner implements AutoCloseable,
         binding.start();
     }
 
-    private void enter(NavigationGraph.Key key) {
-        if (closed || model == null || session.isActive(scope)) return;
-        NavigationInputTarget standard = new NavigationInputTarget(session.focus(), null);
-        InputRouter.Target mode = new InputRouter.Target() {
-            @Override public InputRouter.Policy policy(InputRouter.Key key) {
-                // The upper toolbar and system Back remain native until their own
-                // explicit owner is wired, but never search inside the genre graph.
-                if (key == InputRouter.Key.UP
-                        && GenreLandingModel.FIELD.equals(session.focus().logicalFocus())) {
-                    return InputRouter.Policy.DELEGATE;
-                }
-                return standard.policy(key);
-            }
-            @Override public void onInput(InputRouter.Key key, InputRouter.Gesture gesture,
-                    int repeatIndex, long heldMillis) {
-                standard.onInput(key, gesture, repeatIndex, heldMillis);
-            }
-        };
-        scope = session.enter(model.graph(key), adapter, null, mode, null);
-        refreshPresentationContext();
-    }
-
     @Override public void onGlobalFocusChanged(View old, View next) {
         if (closed || model == null) return;
-        try { adoptOrRelease(next); }
-        catch (RuntimeException stale) { closeSafely(this); }
-    }
-
-    private void adoptOrRelease(View next) {
-        TileBinding target = targets.get(next);
-        if (target != null && target.ready() && next.isFocused()) {
-            if (!session.isActive(scope)) enter(target.key);
-            // The existing NativeViewControl adapter observes the same exact View.
-            return;
-        }
-        if (session.isActive(scope)
-                && !Objects.equals(session.focus().logicalFocus(), session.focus().confirmedFocus())
-                && (next == null || next == recycler || withinRecycler(next))) return;
-        // Only a pending indexed move may retain input across a transient loss.
-        releaseScope();
-    }
-
-    // Scope membership only; no destination selection from parent chains or coordinates.
-    private boolean withinRecycler(View candidate) {
-        ViewParent parent = candidate.getParent();
-        while (parent instanceof View) {
-            if (parent == recycler) return true;
-            parent = parent.getParent();
-        }
-        return false;
+        handler.post(() -> {
+            if (closed || !regions.isRegistered(region)) return;
+            try {
+                TileBinding binding = targets.get(next);
+                if (binding != null && binding.ready() && next.isFocused()) regions.focused(region, binding.key);
+                regions.reconcile();
+                refreshPresentationContext();
+            } catch (RuntimeException unavailable) {
+                closeSafely(this);
+            }
+        });
     }
 
     @Override public void onWindowFocusChanged(boolean hasFocus) {
@@ -546,12 +566,12 @@ public final class SearchLandingOwner implements AutoCloseable,
 
     private void refreshPresentationContext() {
         presentation.context(!closed && root.hasWindowFocus()
-                && session != null && session.isInputOwned(scope), true, reducedMotion());
+                && regions != null && regions.ownsInput(region), true, reducedMotion());
     }
 
     private void releaseScope() {
-        if (session != null) session.leave(scope);
-        scope = null;
+        if (regions != null) regions.remove(region);
+        region = null;
         presentation.context(false, true, reducedMotion());
     }
 
@@ -591,14 +611,43 @@ public final class SearchLandingOwner implements AutoCloseable,
         if (!recycler.isLaidOut() || !field.isLaidOut()) return;
         int fieldEnd = unscaledTop(fieldBackground, root) + fieldBackground.getHeight();
         int recyclerTop = unscaledTop(recycler, root);
-        // The native list already owns its row spacing. Keep artwork below the
-        // fixed header; exact toolbar/player and cross-page gap placement is P3/P4.
+        // The native list owns its row spacing. Clip between the fixed header
+        // plus native gutter and the actual collapsed player, when present.
         int gutter = activity.getResources().getDimensionPixelSize(GRID_GUTTER);
         int clipTop = Math.max(0, Math.min(recycler.getHeight(), fieldEnd + gutter - recyclerTop));
-        Rect next = new Rect(0, clipTop, recycler.getWidth(), recycler.getHeight());
+        int clipBottom = recycler.getHeight();
+        int player = MiniPlayerOwner.topInWindow(activity);
+        if (player >= 0) {
+            int[] location = new int[2];
+            recycler.getLocationInWindow(location);
+            clipBottom = Math.max(clipTop, Math.min(clipBottom, player - location[1]));
+        }
+        Rect next = new Rect(0, clipTop, recycler.getWidth(), clipBottom);
         if (originalClip != null && !next.intersect(originalClip)) next.setEmpty();
-        recycler.setClipBounds(next);
+        if (!Objects.equals(recycler.getClipBounds(), next)) recycler.setClipBounds(next);
         activeClip = next;
+    }
+
+    /** Correct the original leading padding once at the natural start, before drawing. */
+    private boolean settleFirstGenreRow() {
+        if (activeClip == null || model.tiles().isEmpty() || recycler.canScrollVertically(-1)) return true;
+        GenreLandingModel.Tile first = model.tiles().get(0);
+        for (TileBinding binding : targets.values()) {
+            if (!binding.key.equals(first.key) || !binding.ready()
+                    || !(binding.view.getParent() instanceof View)) continue;
+            View row = (View) binding.view.getParent();
+            if (recycler.getPaddingTop() != baseTopPadding + addedTopPadding) {
+                baseTopPadding = recycler.getPaddingTop();
+                addedTopPadding = 0;
+            }
+            int next = Math.max(0, recycler.getPaddingTop() + activeClip.top - unscaledTop(row, recycler));
+            if (next == recycler.getPaddingTop()) return true;
+            addedTopPadding = next - baseTopPadding;
+            recycler.setPadding(recycler.getPaddingLeft(), next, recycler.getPaddingRight(),
+                    recycler.getPaddingBottom());
+            return false;
+        }
+        return true;
     }
 
     private void planPlacement(RegisteredComponentAdapter.Control control,
@@ -697,8 +746,14 @@ public final class SearchLandingOwner implements AutoCloseable,
         if (observer != null && observer.isAlive()) {
             observer.removeOnGlobalFocusChangeListener(this);
             observer.removeOnWindowFocusChangeListener(this);
+            observer.removeOnPreDrawListener(this);
         }
         observer = null;
+        headerPosition.restore();
+        if (recycler.getPaddingTop() == baseTopPadding + addedTopPadding) {
+            recycler.setPadding(recycler.getPaddingLeft(), baseTopPadding,
+                    recycler.getPaddingRight(), recycler.getPaddingBottom());
+        }
         try { releaseScope(); }
         catch (RuntimeException ignored) { Log.w(TAG, "Could not release search scope"); }
         try { clearBindings(); }
@@ -755,7 +810,10 @@ public final class SearchLandingOwner implements AutoCloseable,
                     GenreLandingModel.SCOPE, view, () -> {
                         if (disposed || targets.get(view) != this || !view.isFocused()
                                 || !view.hasOnClickListeners()) return false;
-                        return view.performClick();
+                        if (index < 0) openingEditor = true;
+                        boolean clicked = view.performClick();
+                        if (index < 0 && !clicked) openingEditor = false;
+                        return clicked;
                     });
             AndroidViewFocusBinding.Drawing drawing = artwork instanceof ImageView
                     ? new ArtworkDrawing((ImageView) artwork) : index < 0
@@ -775,7 +833,7 @@ public final class SearchLandingOwner implements AutoCloseable,
         private void reportBound() {
             if (!ready()) return;
             if (index >= 0) indexed.onItemBound(key, index);
-            if (!closed && view.isFocused() && !session.isActive(scope)) enter(key);
+            if (!closed && view.isFocused() && regions.isRegistered(region)) regions.focused(region, key);
         }
 
         @Override public void onViewAttachedToWindow(View v) {

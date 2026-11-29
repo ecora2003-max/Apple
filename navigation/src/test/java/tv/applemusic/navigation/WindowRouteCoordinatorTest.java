@@ -25,10 +25,12 @@ public final class WindowRouteCoordinatorTest {
         final Window window;
         boolean available = true;
         int clicks;
+        int requests;
         Control(Window window) { this.window = window; }
         @Override public boolean usable() { return available; }
         @Override public boolean focused() { return window.focused == this; }
         @Override public FocusController.FocusResult requestFocus(FocusController.Request request) {
+            requests++;
             window.focus(this);
             return FocusController.FocusResult.CONFIRMED;
         }
@@ -99,7 +101,11 @@ public final class WindowRouteCoordinatorTest {
         explicitDetailEntryAndModalRestore();
         unavailableBottomCannotCaptureInput();
         independentNativeFocusCapturesContentOrigin();
-        System.out.println("WindowRouteCoordinatorTest: 6 cross-region model scenarios passed");
+        exclusivePanelRestoresUnderlyingWindow();
+        modalAfterNativeFocusClearRestoresOrigin();
+        panelNativeHandoffReplacementAndReturn();
+        panelAcquisitionNeverResumesOldGraph();
+        System.out.println("WindowRouteCoordinatorTest: 10 cross-region model scenarios passed");
     }
 
     private static WindowRouteCoordinator.Exits exits(Region main, Key fixedDown) {
@@ -219,6 +225,103 @@ public final class WindowRouteCoordinatorTest {
         check(w.regions.setNativeInput(low, false), "matching panel releases");
         check(w.regions.ownsInput(h), "main resumes on actual focus");
         check(!w.session.focus().move(Direction.DOWN, true), "hidden player has no held edge");
+    }
+
+    private static void exclusivePanelRestoresUnderlyingWindow() {
+        Window w = new Window();
+        Region main = new Region(w, "library", "grid", "one", "two");
+        Region bottom = new Region(w, "mini", "mini-controls", "play");
+        WindowRouteCoordinator.Handle m = w.regions.registerContent(main.graph(Layout.VERTICAL, "one"),
+                main.adapter, main.key("one"), exits(main, null));
+        WindowRouteCoordinator.Handle b = w.regions.registerBottom(bottom.graph(Layout.HORIZONTAL, "play"),
+                bottom.adapter, bottom.key("play"));
+        main.nativeFocus("two", m);
+        w.regions.setNativeInput(b, true);
+        Region player = new Region(w, "full", "player-controls", "play", "next");
+        WindowRouteCoordinator.Handle p = w.regions.registerPanel(player.graph(Layout.HORIZONTAL, "play"),
+                player.adapter, player.key("play"), null);
+        check(w.regions.requestEntry(p), "explicit panel entry");
+        check(w.regions.ownsInput(p) && !w.regions.ownsInput(m), "only expanded panel owns input");
+        move(w, Direction.RIGHT, false, player.key("next"));
+        w.regions.remove(p);
+        check(!w.regions.ownsInput(m), "native sheet transition still owns input");
+        check(w.regions.setNativeInput(b, false), "collapsed sheet hands back input");
+        check(main.key("two").equals(w.session.focus().confirmedFocus()), "exact pre-panel focus restored");
+        w.regions.setNativeInput(b, true);
+        p = w.regions.registerPanel(player.graph(Layout.HORIZONTAL, "play"),
+                player.adapter, player.key("play"), null);
+        w.regions.requestEntry(p);
+        check(w.regions.setNativeInput(b, false), "collapse may precede panel detach");
+        w.regions.remove(p);
+        check(w.regions.ownsInput(m), "out-of-order native collapse does not leave stuck handoff");
+    }
+
+    private static void modalAfterNativeFocusClearRestoresOrigin() {
+        Window w = new Window();
+        Region main = new Region(w, "library", "grid", "one", "two");
+        WindowRouteCoordinator.Handle m = w.regions.registerContent(main.graph(Layout.VERTICAL, "one"),
+                main.adapter, main.key("one"), exits(main, null));
+        main.nativeFocus("two", m);
+        NavigationHistory.Frame origin = w.regions.capture();
+        w.focus(null);
+        w.regions.reconcile();
+        check(!w.session.hasActiveScope(), "original dialog opener cleared native focus first");
+        w.session.suspend();
+        w.regions.restore(origin);
+        w.session.resume();
+        check(main.key("two").equals(w.session.focus().confirmedFocus()), "same valid frame returned after native clear");
+    }
+
+    private static void panelNativeHandoffReplacementAndReturn() {
+        for (boolean replace : new boolean[]{false, true}) {
+            Window w = new Window();
+            Region main = new Region(w, "library", "grid", "one", "two");
+            Region bottom = new Region(w, "mini", "mini-controls", "play");
+            WindowRouteCoordinator.Handle m = w.regions.registerContent(main.graph(Layout.VERTICAL, "one"),
+                    main.adapter, main.key("one"), exits(main, null));
+            WindowRouteCoordinator.Handle b = w.regions.registerBottom(bottom.graph(Layout.HORIZONTAL, "play"),
+                    bottom.adapter, bottom.key("play"));
+            main.nativeFocus("two", m);
+            w.regions.setNativeInput(b, true);
+            Region player = new Region(w, "full", "player-controls", "play", "next");
+            WindowRouteCoordinator.Handle p = w.regions.registerPanel(player.graph(Layout.HORIZONTAL, "play"),
+                    player.adapter, player.key("play"), null);
+            w.regions.requestEntry(p);
+            w.regions.remove(p);
+            // Song hidden by Queue, then shown again before the sheet actually collapses.
+            p = w.regions.registerPanel(player.graph(Layout.HORIZONTAL, "play"),
+                    player.adapter, player.key("play"), null);
+            w.regions.requestEntry(p);
+            w.regions.remove(p);
+            if (replace) {
+                Region replacement = new Region(w, "mini", "new-mini", "play");
+                w.regions.registerBottom(replacement.graph(Layout.HORIZONTAL, "play"),
+                        replacement.adapter, replacement.key("play"));
+            } else w.regions.remove(b);
+            check(main.key("two").equals(w.session.focus().confirmedFocus()),
+                    "panel origin survives native pane round trip and bottom lifecycle change");
+        }
+    }
+
+    private static void panelAcquisitionNeverResumesOldGraph() {
+        Window w = new Window();
+        Region main = new Region(w, "library", "grid", "one", "two");
+        Region bottom = new Region(w, "mini", "mini-controls", "play");
+        WindowRouteCoordinator.Handle m = w.regions.registerContent(main.graph(Layout.VERTICAL, "one"),
+                main.adapter, main.key("one"), exits(main, null));
+        WindowRouteCoordinator.Handle b = w.regions.registerBottom(bottom.graph(Layout.HORIZONTAL, "play"),
+                bottom.adapter, bottom.key("play"));
+        main.nativeFocus("two", m);
+        w.regions.setNativeInput(b, true);
+        w.regions.updateBottom(b, bottom.graph(Layout.HORIZONTAL, "play"), bottom.key("play"));
+        w.focus(null);
+        int requests = main.controls.get(main.key("two")).requests + main.controls.get(main.key("one")).requests;
+        Region full = new Region(w, "full", "full-controls", "play");
+        WindowRouteCoordinator.Handle p = w.regions.registerPanel(full.graph(Layout.HORIZONTAL, "play"),
+                full.adapter, full.key("play"), null);
+        w.regions.requestEntry(p);
+        check(requests == main.controls.get(main.key("two")).requests + main.controls.get(main.key("one")).requests,
+                "panel acquisition cannot issue a deferred request to hidden Main");
     }
 
     private static void independentNativeFocusCapturesContentOrigin() {
