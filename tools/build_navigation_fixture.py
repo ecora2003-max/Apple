@@ -63,6 +63,12 @@ from verify_new_feed_return import verify_new_feed_return
 from verify_home_feed_contract import verify_home_feed_contract
 from verify_compose_album_options import verify as verify_album_options, HOOKS as ALBUM_OPTION_HOOKS
 from verify_playback_settings_owners import verify_playback_settings_owners
+from verify_queue_reorder_owner import verify_queue_reorder_owner
+from verify_playlist_title_owner import verify_playlist_title_owner, verify_playlist_title_editor
+from verify_download_location_preference_owner import verify_download_location_preference_owner
+from verify_replay_dialog_owner import verify_replay_dialog_owner
+from verify_artist_info_dialog_owner import verify_artist_info_dialog_owner
+from verify_audio_quality_confirmation_owner import verify_audio_quality_confirmation_window, verify_audio_quality_confirmation_button
 
 ROOT = Path(__file__).resolve().parent.parent
 BRIDGE = "Ltv/applemusic/navigation/host/AndroidWindowNavigation;"
@@ -428,10 +434,31 @@ def patch_fixture(fixture, output, apkeditor, build_tools, android_jar, java, wo
     verify_album_options(build_tools, gift_three, options_three, ALBUM_OPTION_HOOKS)
     execute_patcher("PatchPlaybackSettingsOwners", options_three, playback_three)
     verify_playback_settings_owners(build_tools, options_three, playback_three)
-    verify_atmos_preserved(build_tools, original_search, playback_three)
-    verify_modal_window_contract(build_tools, schedule_one, feed_two, material_four)
-    replacements = {"classes.dex": schedule_one.read_bytes(), "classes2.dex": feed_two.read_bytes(),
-                    "classes3.dex": playback_three.read_bytes()}
+    queue_two, title_two = work / "queue-reorder.dex", work / "playlist-title.dex"
+    execute_patcher("PatchQueueReorderOwner", feed_two, queue_two)
+    verify_queue_reorder_owner(build_tools, feed_two, queue_two)
+    execute_patcher("PatchPlaylistTitleOwner", "title", queue_two, title_two)
+    verify_playlist_title_owner(build_tools, queue_two, title_two)
+    location_three, replay_three, title_three = (work / "download-location.dex",
+                                                   work / "replay-dialog.dex", work / "playlist-editor.dex")
+    execute_patcher("PatchDownloadLocationPreferenceOwner", playback_three, location_three)
+    verify_download_location_preference_owner(build_tools, playback_three, location_three)
+    execute_patcher("PatchReplayDialogOwner", location_three, replay_three)
+    verify_replay_dialog_owner(build_tools, location_three, replay_three)
+    execute_patcher("PatchPlaylistTitleOwner", "editor", replay_three, title_three)
+    verify_playlist_title_editor(build_tools, replay_three, title_three)
+    quality_one, quality_three = work / "quality-window.dex", work / "quality-buttons.dex"
+    execute_patcher("PatchAudioQualityConfirmationOwner", "window", schedule_one, quality_one)
+    verify_audio_quality_confirmation_window(build_tools, schedule_one, quality_one)
+    execute_patcher("PatchAudioQualityConfirmationOwner", "button", title_three, quality_three)
+    verify_audio_quality_confirmation_button(build_tools, title_three, quality_three)
+    artist_two, artist_three = work / "artist-info-two.dex", work / "artist-info-three.dex"
+    execute_patcher("PatchArtistInfoDialogOwner", title_two, artist_two, quality_three, artist_three)
+    verify_artist_info_dialog_owner(build_tools, title_two, artist_two, quality_three, artist_three)
+    verify_atmos_preserved(build_tools, original_search, artist_three)
+    verify_modal_window_contract(build_tools, quality_one, artist_two, material_four)
+    replacements = {"classes.dex": quality_one.read_bytes(), "classes2.dex": artist_two.read_bytes(),
+                    "classes3.dex": artist_three.read_bytes()}
     references = set()
     for payload in replacements.values():
         references.update(bridge_references(payload))

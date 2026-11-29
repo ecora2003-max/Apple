@@ -8,6 +8,8 @@ import android.content.res.Configuration;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.ViewTreeObserver;
+import android.widget.ImageView;
+import android.widget.Toast;
 
 import java.lang.reflect.Field;
 import java.util.ArrayList;
@@ -26,12 +28,14 @@ import tv.applemusic.navigation.BoundNavigationSession;
 import tv.applemusic.navigation.FocusController;
 import tv.applemusic.navigation.NavigationGraph;
 import tv.applemusic.navigation.NavigationHistory;
+import tv.applemusic.navigation.NavigationInputTarget;
 import tv.applemusic.navigation.RegisteredComponentAdapter;
 import tv.applemusic.navigation.WindowRouteCoordinator;
 import tv.applemusic.navigation.host.AndroidWindowNavigation;
 import tv.applemusic.navigation.host.NativeScrollAxis;
 import tv.applemusic.navigation.host.NativeViewControl;
 import tv.applemusic.navigation.host.PinnedRecyclerLayout;
+import tv.applemusic.navigation.mode.NativeEditMode;
 import tv.applemusic.navigation.position.IndexedContainer;
 import tv.applemusic.navigation.position.PositionController;
 import tv.applemusic.navigation.position.PositionPlanner;
@@ -48,6 +52,8 @@ import static tv.applemusic.navigation.player.QueuePanelNavigation.TRANSPORT;
 public final class QueuePanelOwner implements View.OnAttachStateChangeListener,
         ViewTreeObserver.OnGlobalLayoutListener, ViewTreeObserver.OnGlobalFocusChangeListener,
         ViewTreeObserver.OnWindowFocusChangeListener {
+    private static final int DRAG_HANDLE = 0x7f0a0706;
+    private static final String LOCAL_TRACK_HOLDER = "ga.j";
     private static final int QUEUE_LIST = 0x7f0a0919;
     private static final String PARENT = "com.apple.android.music.player.fragment.PlayerMainFragment";
     private static final String STATIONARY = "queue-fixed";
@@ -61,6 +67,8 @@ public final class QueuePanelOwner implements View.OnAttachStateChangeListener,
     private final Object sheet;
     private final Field sheetState;
     private final QueueNativeBindings nativeModel;
+    private final NativeEditMode reorderMode = new NativeEditMode();
+    private final QueueReorderBinding reorder;
     private final Runnable frame = this::refresh;
     private final Map<NavigationGraph.Key, View> header = new LinkedHashMap<>();
     private final Map<NavigationGraph.Key, View> footer = new LinkedHashMap<>();
@@ -77,12 +85,18 @@ public final class QueuePanelOwner implements View.OnAttachStateChangeListener,
     private NavigationHistory.Frame paneRestore;
     private ViewTreeObserver observer;
     private List<?> source;
+    private Set<NavigationGraph.Key> reorderTracks = new HashSet<>();
+    private Set<NavigationGraph.Key> previousReorder = new HashSet<>();
+    private boolean reorderHooksPresent;
+    private boolean previewChanged;
+    private boolean modelGraphDirty;
+    private boolean reorderEditable;
     private Map<Integer, QueueNativeBindings.Row> rows = new LinkedHashMap<>();
     private Set<NavigationGraph.Key> previous = new HashSet<>();
     private boolean previousRtl;
     private boolean hidden;
 
-    private QueuePanelOwner(View root, ViewGroup recycler, Activity activity, Object sheet, Field sheetState,
+    private QueuePanelOwner(Object fragment, View root, ViewGroup recycler, Activity activity, Object sheet, Field sheetState,
             QueueNativeBindings nativeModel) {
         this.root = root;
         this.recycler = recycler;
@@ -90,6 +104,16 @@ public final class QueuePanelOwner implements View.OnAttachStateChangeListener,
         this.sheet = sheet;
         this.sheetState = sheetState;
         this.nativeModel = nativeModel;
+        QueueReorderBinding binding;
+        try {
+            binding = new QueueReorderBinding(nativeModel, fragment, () -> {
+                previewChanged = true;
+                schedule();
+            });
+        } catch (ReflectiveOperationException ignored) {
+            binding = null;
+        }
+        reorder = binding;
         add(header, HEADER, "favorite", 0x7f0a06fb);
         add(header, HEADER, "more", 0x7f0a0700);
         add(footer, TRANSPORT, "previous", 0x7f0a08ec);
@@ -115,7 +139,7 @@ public final class QueuePanelOwner implements View.OnAttachStateChangeListener,
             if (state.getType() != int.class) return;
             QueueNativeBindings model = new QueueNativeBindings((ViewGroup) list);
             detach(fragment);
-            QueuePanelOwner owner = new QueuePanelOwner(root, (ViewGroup) list, activity, sheet, state, model);
+            QueuePanelOwner owner = new QueuePanelOwner(fragment, root, (ViewGroup) list, activity, sheet, state, model);
             owner.hidden = (boolean) fragment.getClass().getMethod("isHidden").invoke(fragment);
             FRAGMENTS.put(fragment, owner);
             ADAPTERS.put(model.adapter, owner);
@@ -165,6 +189,31 @@ public final class QueuePanelOwner implements View.OnAttachStateChangeListener,
             // This holder has no verified action identity.
         }
         owner.schedule();
+    }
+
+    /** Runs before the native differ can read the locally previewed order on a background thread. */
+    public static void beforeQueueSubmission(Object adapter) {
+        QueuePanelOwner owner = ADAPTERS.get(adapter);
+        if (owner == null || owner.reorder == null) return;
+        owner.reorderHooksPresent = true;
+        boolean interrupted = owner.reorderMode.isActive();
+        owner.reorderMode.invalidate();
+        if (interrupted && owner.root.hasWindowFocus() && owner.root.isShown()) {
+            boolean german = "de".equals(owner.root.getResources().getConfiguration().getLocales().get(0).getLanguage());
+            Toast.makeText(owner.activity, german ? "Warteschlange aktualisiert. Verschieben beendet."
+                    : "Queue updated. Reordering ended.", Toast.LENGTH_SHORT).show();
+        }
+        owner.schedule();
+    }
+
+    /** Gives an original touch drag the committed order before its callback records an index. */
+    public static void beforeNativeQueueDrag(Object callback) {
+        for (QueuePanelOwner owner : ADAPTERS.values()) {
+            if (owner.reorder != null && owner.reorder.ownsDragCallback(callback)) {
+                owner.reorderMode.invalidate();
+                return;
+            }
+        }
     }
 
     private static Activity activity(Context context) {
@@ -238,10 +287,15 @@ public final class QueuePanelOwner implements View.OnAttachStateChangeListener,
 
     @Override public void onGlobalLayout() { refresh(); }
 
-    @Override public void onWindowFocusChanged(boolean hasFocus) { updatePresentation(); }
+    @Override public void onWindowFocusChanged(boolean hasFocus) {
+        if (!hasFocus) reorderMode.invalidate();
+        updatePresentation();
+    }
 
     @Override public void onGlobalFocusChanged(View before, View after) {
         if (handle == null) return;
+        if (recycler.isInLayout()) schedule();
+        else reorderMode.modelChanged();
         NavigationGraph.Key key = adapter.nativeFocusedKey();
         if (key != null) session.regions().focused(handle, key);
         updatePresentation();
@@ -263,8 +317,13 @@ public final class QueuePanelOwner implements View.OnAttachStateChangeListener,
         try {
             List<?> committed = nativeModel.committed();
             if (committed == null) return;
-            boolean changed = committed != source;
-            if (changed) rebuild(committed);
+            reorderMode.modelChanged();
+            boolean editable = reorderHooksPresent && nativeModel.editableList() != null;
+            boolean modelChanged = committed != source || editable != reorderEditable;
+            boolean reordered = previewChanged;
+            previewChanged = false;
+            reorderEditable = editable;
+            if (modelChanged || reordered) rebuild(committed);
             Map<Integer, BoundRow> mounted = currentHolders();
 
             Set<NavigationGraph.Key> available = new HashSet<>();
@@ -278,19 +337,36 @@ public final class QueuePanelOwner implements View.OnAttachStateChangeListener,
                 if (enabled) available.add(row.key);
             }
             fixedTargets(footer, targets, available);
+            Set<NavigationGraph.Key> handles = new HashSet<>();
+            for (NavigationGraph.Key key : reorderTracks) {
+                BoundRow mountedHandle = nativeRows.get(QueuePanelNavigation.reorderKey(key));
+                if (mountedHandle != null && visible(mountedHandle.action)) handles.add(key);
+            }
             NavigationGraph.Key entry = QueuePanelNavigation.first(targets, PLAY);
             if (entry == null) return;
 
             boolean rtl = root.getLayoutDirection() == View.LAYOUT_DIRECTION_RTL;
+            boolean graphChanged = modelChanged || reordered || modelGraphDirty
+                    || rtl != previousRtl || !available.equals(previous) || !handles.equals(previousReorder);
             if (handle == null || !session.regions().isRegistered(handle)) {
-                handle = session.regions().registerPanel(QueuePanelNavigation.graph(targets, rtl), adapter, entry, null);
+                handle = session.regions().registerPanel(
+                        QueuePanelNavigation.graph(targets, handles, rtl), adapter, entry,
+                        new PlayerEditInput(new NavigationInputTarget(session.focus(), null), reorderMode));
                 if (session.regions().requestEntry(handle, paneRestore)) paneRestore = null;
-            } else if (changed || rtl != previousRtl || !available.equals(previous)) {
-                session.regions().updatePanel(handle, QueuePanelNavigation.graph(targets, rtl), entry);
+            } else if (graphChanged) {
+                modelGraphDirty = reorderMode.isActive();
+                if (!modelGraphDirty) {
+                    session.regions().updatePanel(handle, QueuePanelNavigation.graph(targets, handles, rtl), entry);
+                }
             }
             previous = available;
+            previousReorder = handles;
             previousRtl = rtl;
-            mounted.forEach((index, row) -> rowsContainer.onItemBound(row.row.key, index));
+            mounted.forEach((index, row) -> {
+                rowsContainer.onItemBound(row.row.key, index);
+                NavigationGraph.Key dragKey = QueuePanelNavigation.reorderKey(row.row.key);
+                if (handles.contains(row.row.key)) rowsContainer.onItemBound(dragKey, index);
+            });
             updatePresentation();
         } catch (ReflectiveOperationException | IllegalArgumentException ignored) {
             removePanel();
@@ -310,6 +386,14 @@ public final class QueuePanelOwner implements View.OnAttachStateChangeListener,
         if (!ambiguous.isEmpty()) {
             nextRows.values().removeIf(row -> ambiguous.contains(row.key));
         }
+        Set<NavigationGraph.Key> editTracks = new HashSet<>();
+        if (reorderEditable) {
+            Map<Integer, Integer> types = new HashMap<>();
+            nextRows.forEach((index, row) -> types.put(index, row.type));
+            nextRows.forEach((index, row) -> {
+                if (QueuePanelNavigation.canReorder(index, types)) editTracks.add(row.key);
+            });
+        }
         Map<NavigationGraph.Key, RegisteredComponentAdapter.Slot> slots = new HashMap<>();
         for (NavigationGraph.Key key : header.keySet()) {
             slots.put(key, new RegisteredComponentAdapter.Slot(STATIONARY, slots.size()));
@@ -317,8 +401,13 @@ public final class QueuePanelOwner implements View.OnAttachStateChangeListener,
         for (NavigationGraph.Key key : footer.keySet()) {
             slots.put(key, new RegisteredComponentAdapter.Slot(STATIONARY, slots.size()));
         }
-        nextRows.forEach((index, row) -> slots.put(row.key, new RegisteredComponentAdapter.Slot(ROWS, index)));
+        nextRows.forEach((index, row) -> {
+            RegisteredComponentAdapter.Slot slot = new RegisteredComponentAdapter.Slot(ROWS, index);
+            slots.put(row.key, slot);
+            if (editTracks.contains(row.key)) slots.put(QueuePanelNavigation.reorderKey(row.key), slot);
+        });
         adapter.setModel(slots);
+        reorderTracks = editTracks;
         rows = nextRows;
         source = committed;
     }
@@ -334,31 +423,53 @@ public final class QueuePanelOwner implements View.OnAttachStateChangeListener,
             QueueNativeBindings.Row bound = binding.getValue();
             if (expected == null || expected.type != bound.type || !expected.key.equals(bound.key)) continue;
             View action = nativeModel.action(expected, itemView);
-            if (action != null) mounted.put(index, new BoundRow(expected, itemView, action));
+            if (action != null) {
+                mounted.put(index, new BoundRow(expected, itemView, action, expected.key));
+            }
         }
         Map<NavigationGraph.Key, BoundRow> mountedByKey = new HashMap<>();
-        for (BoundRow binding : mounted.values()) mountedByKey.put(binding.row.key, binding);
+        for (BoundRow binding : mounted.values()) {
+            mountedByKey.put(binding.key, binding);
+            if (!reorderTracks.contains(binding.key)) continue;
+            Object holder = nativeModel.holder(binding.itemView);
+            View handleView = binding.itemView.findViewById(DRAG_HANDLE);
+            if (holder != null && LOCAL_TRACK_HOLDER.equals(holder.getClass().getName())
+                    && handleView instanceof ImageView && visible(handleView)) {
+                NavigationGraph.Key handleKey = QueuePanelNavigation.reorderKey(binding.key);
+                mountedByKey.put(handleKey, new BoundRow(binding.row, binding.itemView, handleView, handleKey));
+            }
+        }
         for (Iterator<Map.Entry<NavigationGraph.Key, BoundRow>> iter = nativeRows.entrySet().iterator(); iter.hasNext();) {
             Map.Entry<NavigationGraph.Key, BoundRow> old = iter.next();
             BoundRow updated = mountedByKey.get(old.getKey());
-            if (updated == null || old.getValue().action != updated.action) {
+            if (updated == null || old.getValue().action != updated.action
+                    || !old.getValue().control.realized()) {
                 old.getValue().control.close();
                 releaseFocusable(old.getValue().action);
                 iter.remove();
             }
         }
-        for (BoundRow row : mounted.values()) {
-            BoundRow current = nativeRows.get(row.row.key);
-            if (current == null) {
-                if (clickable(row.row.key, row.action)) ensureFocusable(row.action);
-                row.control = bind(row.row.key, row.action, row.row.track, () ->
-                        canActivateRow(row.row.key, row.action) && row.action.performClick());
-                nativeRows.put(row.row.key, row);
-            } else if (clickable(row.row.key, row.action)) {
-                ensureFocusable(row.action);
-            }
+        for (BoundRow row : mountedByKey.values()) {
+            boolean dragHandle = !row.key.equals(row.row.key);
+            if (dragHandle || clickable(row.key, row.action)) ensureFocusable(row.action);
+            if (nativeRows.containsKey(row.key)) continue;
+            row.control = bind(row.key, row.action, row.row.track && !dragHandle, () -> dragHandle
+                    ? beginReorder(row) : canActivateRow(row.key, row.action) && row.action.performClick());
+            nativeRows.put(row.key, row);
         }
         return mounted;
+    }
+
+    private boolean beginReorder(BoundRow row) {
+        if (!reorderAvailable(row) || !reorder.target(row.row.key, (ImageView) row.action,
+                () -> reorderAvailable(row))) return false;
+        return reorderMode.begin(reorder, NativeEditMode.Rules.reorder(180));
+    }
+
+    private boolean reorderAvailable(BoundRow row) {
+        return reorder != null && handle != null && expanded() && !hidden && root.hasWindowFocus()
+                && session.regions().ownsInput(handle) && nativeRows.get(row.key) == row
+                && visible(row.action) && row.action.isFocused() && reorderTracks.contains(row.row.key);
     }
 
     private boolean canActivateRow(NavigationGraph.Key key, View view) {
@@ -441,6 +552,7 @@ public final class QueuePanelOwner implements View.OnAttachStateChangeListener,
     }
 
     private void removePanel() {
+        reorderMode.invalidate();
         if (handle != null) session.regions().remove(handle);
         handle = null;
         updatePresentation();
@@ -451,6 +563,9 @@ public final class QueuePanelOwner implements View.OnAttachStateChangeListener,
         for (View view : originalFocusable.keySet().toArray(new View[0])) releaseFocusable(view);
         presentation.clear();
         previous.clear();
+        previousReorder.clear();
+        modelGraphDirty = false;
+        reorderEditable = false;
         source = null;
     }
 
@@ -463,12 +578,14 @@ public final class QueuePanelOwner implements View.OnAttachStateChangeListener,
         final QueueNativeBindings.Row row;
         final View itemView;
         final View action;
+        final NavigationGraph.Key key;
         NativeViewControl control;
 
-        BoundRow(QueueNativeBindings.Row row, View itemView, View action) {
+        BoundRow(QueueNativeBindings.Row row, View itemView, View action, NavigationGraph.Key key) {
             this.row = row;
             this.itemView = itemView;
             this.action = action;
+            this.key = key;
         }
     }
 

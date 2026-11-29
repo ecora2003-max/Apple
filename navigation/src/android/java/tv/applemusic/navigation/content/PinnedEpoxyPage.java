@@ -116,6 +116,7 @@ public final class PinnedEpoxyPage implements AutoCloseable, View.OnAttachStateC
         public final String name;
         private final Map<Key, Target> targets = new LinkedHashMap<>();
         private final Map<String, VisualUnit> visualUnits = new LinkedHashMap<>();
+        private final Set<Key> nativeOk = new HashSet<>();
         private boolean deferEntry;
 
         Model(List<?> rows) { this.rows = rows; name = route; }
@@ -171,6 +172,11 @@ public final class PinnedEpoxyPage implements AutoCloseable, View.OnAttachStateC
             }
             Map<String, Boolean> known = headerActions.get(id(rows.get(row)));
             return known != null && Boolean.TRUE.equals(known.get(actionId));
+        }
+        /** Exact native model has a real original combined short/long click handler. */
+        public void nativeCombinedOk(Node node) {
+            if (node == null || !targets.containsKey(node.key)) throw new IllegalArgumentException("Unknown native action");
+            nativeOk.add(node.key);
         }
         public void visualUnit(String group, int titleIndex, int listIndex, int gapResource) {
             visualUnits.put(group, new VisualUnit(titleIndex, listIndex, gapResource));
@@ -354,7 +360,8 @@ public final class PinnedEpoxyPage implements AutoCloseable, View.OnAttachStateC
             slots.put(target.key, new RegisteredComponentAdapter.Slot(container, slotIndex(target)));
         }
         WindowRouteCoordinator.Exits exits = new WindowRouteCoordinator.Exits(top, groups,
-                Collections.emptySet(), groups);
+                Collections.emptySet(), groups, null, next.nativeOk, Collections.emptyMap(),
+                this::beforeNativeCombinedOk);
         boolean changed = !sameTopology(next, entry.key);
         current = next;
         positions = nextPositions;
@@ -378,6 +385,7 @@ public final class PinnedEpoxyPage implements AutoCloseable, View.OnAttachStateC
 
     private boolean sameTopology(Model next, Key entry) {
         if (current == null || !Objects.equals(entry, publishedEntry)
+                || !current.nativeOk.equals(next.nativeOk)
                 || !new ArrayList<>(current.targets.keySet()).equals(new ArrayList<>(next.targets.keySet()))) return false;
         for (Target target : next.targets.values()) {
             Target old = current.targets.get(target.key);
@@ -443,6 +451,25 @@ public final class PinnedEpoxyPage implements AutoCloseable, View.OnAttachStateC
             if (existing == null) bindings.put(item.getKey(), new Binding(next.targets.get(item.getKey()), item.getValue()));
             else existing.control.refreshPresentation();
         }
+    }
+
+    private boolean beforeNativeCombinedOk(Key key) {
+        Binding binding = bindings.get(key);
+        if (closed || current == null || !current.nativeOk.contains(key) || binding == null
+                || !binding.mount.view.isFocused() || !actionable(binding.mount.view)) return false;
+        try {
+            Target live = current.targets.get(key);
+            if (live == null || live.fixed != null || !matchesCommitted(nativeAdapter, live.row, live.parent)
+                    || outer.holder(live.row, live.parent) != binding.mount.row) return false;
+            if (live.column >= 0) {
+                Watch shelf = shelves.get(binding.mount.row);
+                if (shelf == null || !matchesCommitted(api.recyclerAdapter.invoke(binding.mount.row),
+                        live.column, live.item) || shelf.holder(live.column, live.item) != binding.mount.holder) return false;
+            }
+            NavigationHistory.Frame origin = coordinator.capture();
+            beforeAction = origin != null && route.equals(origin.route) ? origin : null;
+            return beforeAction != null;
+        } catch (ReflectiveOperationException invalid) { return false; }
     }
 
     private void reconcile() {

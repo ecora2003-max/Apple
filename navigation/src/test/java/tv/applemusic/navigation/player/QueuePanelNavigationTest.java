@@ -2,6 +2,8 @@ package tv.applemusic.navigation.player;
 
 import java.util.Arrays;
 import java.util.List;
+import java.util.Map;
+import java.util.Set;
 
 import tv.applemusic.navigation.NavigationGraph;
 import tv.applemusic.navigation.NavigationGraph.Direction;
@@ -12,7 +14,9 @@ public final class QueuePanelNavigationTest {
         followsQueueSectionsAndSkipsStaticHeadings();
         preservesIndependentInstancesOfTheSameMedia();
         handlesMissingPlayAndOptionalControls();
-        System.out.println("QueuePanelNavigationTest passed (3 scenarios)");
+        entersOnlyTheExistingRowHandle();
+        boundsMovesToContiguousEditableRows();
+        System.out.println("QueuePanelNavigationTest passed (5 scenarios)");
     }
 
     private static void followsQueueSectionsAndSkipsStaticHeadings() {
@@ -52,6 +56,31 @@ public final class QueuePanelNavigationTest {
         assert graph.entry(ignored -> null).key.equals(previous);
         assert graph.available(clear) == null;
         assert step(graph, previous, Direction.LEFT).equals(next);
+    }
+
+    private static void entersOnlyTheExistingRowHandle() {
+        Key first = row(4, "instance:31");
+        Key second = row(4, "instance:33");
+        Key handle = QueuePanelNavigation.reorderKey(first);
+        List<QueuePanelNavigation.Target> rows = List.of(node(first, true), node(second, true));
+        NavigationGraph graph = QueuePanelNavigation.graph(rows, Set.of(first), false);
+        assert step(graph, first, Direction.RIGHT).equals(handle);
+        assert step(graph, handle, Direction.LEFT).equals(first);
+        assert graph.move(handle, Direction.DOWN, false, ignored -> null) == null;
+        assert graph.available(QueuePanelNavigation.reorderKey(second)) == null;
+        NavigationGraph rtl = QueuePanelNavigation.graph(rows, Set.of(first), true);
+        assert step(rtl, first, Direction.LEFT).equals(handle);
+        assert step(rtl, handle, Direction.RIGHT).equals(first);
+    }
+
+    private static void boundsMovesToContiguousEditableRows() {
+        Map<Integer, Integer> rows = Map.of(0, 1, 1, 4, 2, 4, 3, 7, 4, 7, 6, 7, 7, 9, 8, 9);
+        assert QueuePanelNavigation.adjacentLimit(1, 1, rows) == 2;
+        assert QueuePanelNavigation.adjacentLimit(2, -1, rows) == 1;
+        assert QueuePanelNavigation.adjacentLimit(3, 1, rows) == 4;
+        assert QueuePanelNavigation.adjacentLimit(3, -1, rows) == 3;
+        assert QueuePanelNavigation.adjacentLimit(6, -1, rows) == 6;
+        assert QueuePanelNavigation.adjacentLimit(7, 1, rows) == 7;
     }
 
     private static Key row(int type, String item) {

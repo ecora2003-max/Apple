@@ -403,9 +403,16 @@ public final class WindowRouteCoordinatorTest {
     private static void nativeCombinedClickOnlyAtConfirmedKey() {
         Window w = new Window();
         Region main = new Region(w, "artist", "songs", "simple", "long-click");
+        final int[] captured = {0};
+        final boolean[] bindingCurrent = {true};
         WindowRouteCoordinator.Exits boundaries = new WindowRouteCoordinator.Exits(
                 Collections.emptySet(), Collections.emptySet(), Collections.emptySet(),
-                Collections.emptySet(), null, Collections.singleton(main.key("long-click")));
+                Collections.emptySet(), null, Collections.singleton(main.key("long-click")),
+                Collections.emptyMap(), key -> {
+                    check(main.key("long-click").equals(key), "capture exact delegated key");
+                    captured[0]++;
+                    return bindingCurrent[0];
+                });
         WindowRouteCoordinator.Handle h = w.regions.registerContent(
                 main.graph(Layout.VERTICAL, "simple"), main.adapter, main.key("simple"), boundaries);
         main.nativeFocus("simple", h);
@@ -418,6 +425,11 @@ public final class WindowRouteCoordinatorTest {
         check(!input.handle(InputRouter.Key.OK, InputRouter.Phase.REPEAT, 800), "native combined click repeat");
         check(!input.handle(InputRouter.Key.OK, InputRouter.Phase.UP, 850), "native combined click release");
         check(main.controls.get(main.key("long-click")).clicks == 0, "no duplicate bridge click");
+        check(captured[0] == 1, "capture only initial confirmed native OK");
+        bindingCurrent[0] = false;
+        check(input.handle(InputRouter.Key.OK, InputRouter.Phase.DOWN, 860), "stale native binding consumes OK");
+        check(input.handle(InputRouter.Key.OK, InputRouter.Phase.UP, 870), "stale native binding suppresses release");
+        check(captured[0] == 2, "reject old holder before delegation");
         w.focus(null);
         check(input.handle(InputRouter.Key.OK, InputRouter.Phase.DOWN, 900), "stale focus never delegates OK");
         check(input.handle(InputRouter.Key.OK, InputRouter.Phase.UP, 950), "stale sequence release suppressed");
@@ -430,6 +442,7 @@ public final class WindowRouteCoordinatorTest {
                 "pending destination cannot activate previous native target");
         check(input.handle(InputRouter.Key.OK, InputRouter.Phase.UP, 1050), "pending release suppressed");
         check(main.controls.get(main.key("simple")).clicks == 1, "old target never activated");
+        check(captured[0] == 2, "pending or unconfirmed focus never captures");
     }
 
     private static void nativeBoundaryOnlyWithoutRegisteredMoveOrHold() {

@@ -59,6 +59,7 @@ public final class HomeContentOwner {
                     String id = Long.toString(model.id(item));
                     Node hero = model.row("hero/" + id, "open", index,
                             HomeFeedModels.HERO_ACTION, FocusStyle.Role.MEDIA);
+                    model.nativeCombinedOk(hero);
                     blocks.add(ContentSections.Block.content(NavigationGraph.Layout.EXPLICIT,
                             Collections.singletonList(hero)));
                 }
@@ -79,8 +80,12 @@ public final class HomeContentOwner {
             for (int column = 0; column < nativeCards.size(); column++) {
                 Object card = nativeCards.get(column);
                 int resource = cardResource(model, shelf, card);
-                if (resource != 0) cards.add(model.card(section + "/cards", Long.toString(model.id(card)),
-                        index, column, card, resource));
+                if (resource != 0) {
+                    Node node = model.card(section + "/cards", Long.toString(model.id(card)),
+                            index, column, card, resource);
+                    model.nativeCombinedOk(node);
+                    cards.add(node);
+                }
             }
             if (title == null && cards.isEmpty()) continue;
             model.visualUnit(section, titleIndex, index, STANDARD_SHELF_GAP);

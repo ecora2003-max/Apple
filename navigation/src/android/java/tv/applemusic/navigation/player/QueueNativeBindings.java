@@ -34,6 +34,8 @@ final class QueueNativeBindings {
     private final ViewGroup recycler;
     final Object adapter;
     private final Object differ;
+    private final Field mutableList, appliedList, editable;
+    private final Method move, queueIndexAdjustment;
     private final Field currentList, rowType, queuedObject, description, extras, historyObject, holderRoot;
     private final Method historyId, nativeHolder, holderIndex, scrollOffset, scrollExtent, scrollRange;
 
@@ -47,7 +49,13 @@ final class QueueNativeBindings {
         adapter = nativeRecycler.getMethod("getAdapter").invoke(recycler);
         if (!nativeAdapter.isInstance(adapter)) throw new IllegalArgumentException("Wrong native queue adapter");
         differ = type(loader, "androidx.recyclerview.widget.v").getField("d").get(adapter);
-        currentList = type(loader, "androidx.recyclerview.widget.e").getField("f");
+        Class<?> differType = type(loader, "androidx.recyclerview.widget.e");
+        currentList = differType.getField("f");
+        appliedList = differType.getField("e");
+        mutableList = nativeAdapter.getField("l");
+        editable = nativeAdapter.getField("k");
+        move = nativeAdapter.getMethod("A", int.class, int.class, boolean.class);
+        queueIndexAdjustment = nativeAdapter.getMethod("z", int.class);
         rowType = type(loader, "fa.a").getField("a");
         queuedObject = type(loader, "fa.e").getField("b");
         description = type(loader, "z3.w").getField("d");
@@ -85,10 +93,8 @@ final class QueueNativeBindings {
             media = true;
         } else if (type == 4 || type == 7 || type == 9) {
             Object queued = queuedObject.get(item);
-            Object metadata = queued == null ? null : description.get(queued);
-            Bundle bundle = metadata == null ? null : (Bundle) extras.get(metadata);
-            if (bundle == null || !bundle.containsKey(QUEUE_INSTANCE)) return null;
-            id = "instance:" + bundle.getLong(QUEUE_INSTANCE);
+            id = queueInstance(queued);
+            if (id == null) return null;
             media = true;
         } else if (type == 0 || type == 3) {
             id = "clear";
@@ -100,6 +106,36 @@ final class QueueNativeBindings {
             return null;
         }
         return new Row(type, new NavigationGraph.Key(group, id), media);
+    }
+
+    String queueInstance(Object queued) throws IllegalAccessException {
+        Object metadata = queued == null ? null : description.get(queued);
+        Bundle bundle = metadata == null ? null : (Bundle) extras.get(metadata);
+        return bundle == null || !bundle.containsKey(QUEUE_INSTANCE)
+                ? null : "instance:" + bundle.getLong(QUEUE_INSTANCE);
+    }
+
+    List<?> editableList() throws IllegalAccessException {
+        return editable.getBoolean(adapter) ? appliedMutableList() : null;
+    }
+
+    List<?> appliedMutableList() throws IllegalAccessException {
+        Object list = mutableList.get(adapter);
+        return list == appliedList.get(differ) ? (List<?>) list : null;
+    }
+
+    NavigationGraph.Key keyAt(List<?> list, int index) throws ReflectiveOperationException {
+        if (index < 0 || index >= list.size()) return null;
+        Row row = row(list.get(index));
+        return row == null ? null : row.key;
+    }
+
+    void move(int from, int to, boolean commit) throws ReflectiveOperationException {
+        move.invoke(adapter, from, to, commit);
+    }
+
+    int queueOffset(int position) throws ReflectiveOperationException {
+        return position - (int) queueIndexAdjustment.invoke(adapter, position);
     }
 
     View action(Row row, View itemView) {

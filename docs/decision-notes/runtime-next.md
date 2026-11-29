@@ -1,0 +1,15 @@
+# Lokale Android-TV-Laufzeitprüfung
+
+Stand 30.11.2026. Bezug: NAV-014, NAV-048, NAV-050, NAV-051 und Spezifikation § 14. Öffentliche ABI- und synthetische Video-Nachweise liegen bereits aus den Apple-Workflows vor. Der lokale Versuch verwendet bewusst dasselbe offizielle Google-TV-Systemabbild und eine aktuelle privat signierte Integrationsfixture.
+
+## Befund
+
+- Das öffentliche Test-Repository `ecora2003-max/Apple-TV-Tests` ist erreichbar. Das geprüfte Repository war leer. Für den privaten Lauf wurden keine Änderungen an Repositorys oder Freigaben vorgenommen. APK, Signiermaterial, Testdaten und rohe Diagnose bleiben außerhalb des öffentlichen CI-Laufs.
+- Emulator 37.3.10.0, Build 16970787, und `system-images;android-34;google-tv;x86` r3 aus dem offiziellen SDK-Katalog bezogen und anhand der Katalogprüfsummen geprüft. Das logisch 8,6 GB große Systemabbild ließ sich mit etwa 1,56 GB belegten Datenblöcken als Sparse-Datei entpacken. Der Host hat kein `/dev/kvm` und der Emulator meldet fehlende VMX/SVM-Erweiterungen. Der Softwarestart benötigt `ANDROID_I_WANT_MY_TCG=yes` und `-accel off` und bleibt ein eigener Diagnoseversuch.
+- Ein lokaler `tv_720p`-Softwarestart mit separat formatierter, sparsamer Test-Datenpartition lief über 200 Sekunden. Der Kernel mountete `/data`; Zygote und SurfaceFlinger starteten und die Bootanimation endete. ADB erkannte `emulator-5564` als `offline`. Der Gast protokollierte `init.svc.adbd=stopped`. Die App wurde in diesem Versuch nicht installiert.
+- Eine Wiederholung mit dokumentierter serieller Emulator-Konsole erreichte Gastmeldungen, bevor der Host QEMU nach etwa 60 Sekunden beendete. Die serielle Eingabeshell wurde dabei nicht bestätigt. Der anschließende Kaltstart einer frisch angelegten Test-AVD mit `-wipe-data` endete vor dem Android-Boot. Der Emulator verlangte für seine Standard-Datenpartition 7.372,8 MiB freien Platz. Verfügbar waren 2.402,3 MiB.
+- Die eigene signierte ARMv7-JNI-Probe wurde lokal gebaut und statisch geprüft. Hosttests des Laufzeitharness `python3 -B tools/test_android_tv_harness.py`: 8 bestanden. Der App-Lauf benötigt ADB als `device`, `sys.boot_completed=1` und danach erfolgreich ausgeführte JNI-Instrumentierung. Bis zu diesen Nachweisen bleiben App-spezifische und alle gerätebezogenen Abnahmen offen.
+
+## Konsequenz
+
+Für die App-Laufzeit den exakten signierten Integrationsbuild auf einem dedizierten Google-TV-Emulator mit KVM und autorisiertem lokalem APK-Pfad verwenden. Der bekannte [KVM-Lauf](https://github.com/ecora2003-max/Apple/actions/runs/46314883629) hat das konkrete TV-Abbild und dessen ARMv7-JNI-Ausführung bestätigt. Die [private CI-Vorlage](../../tools/private-tv-ci/README.md) verwendet dieselbe Ubuntu-Runnerklasse und braucht ein autorisiertes privates Repository mit privatem Release-Asset. Der [Harness](../ANDROID_TV_TESTING.md) prüft darauf ABI, Leanback-Start und anschließend kalibrierte Bedienabläufe. Die öffentliche Test-Repo-Sichtbarkeit ermöglicht synthetische Tests, liefert allein aber keinen geschützten Fixture-Pfad. Kontobedingte Routen sowie die physische Philips-Abnahme bleiben separat.

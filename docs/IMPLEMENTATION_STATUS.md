@@ -1,6 +1,12 @@
 # Implementierungsstand
 
-**Stand 29.11.2026 – kombinierte zwölfte Integrationswelle: statisch geprüft, Laufzeitabnahme der echten App offen.** Die TV-/ARMv7-Laufzeitsonde auf GitHub ist erfolgreich. Die neu integrierten Teilowner sind nicht mit vollständiger Routenabdeckung oder Freigabe gleichzusetzen.
+**Stand 30.11.2026 – kombinierte dreizehnte Integrationswelle: statisch geprüft, Laufzeitabnahme der echten App offen.** Die TV-/ARMv7-Laufzeitsonde auf GitHub ist erfolgreich. Die neu integrierten Teilowner sind nicht mit vollständiger Routenabdeckung oder Freigabe gleichzusetzen.
+
+## Dreizehnte Integrationswelle (P4, P6–P9)
+
+- [NAV-071–077](../DECISIONS.md): Home-Kurz-/Lang-OK mit bestätigt gebundener Originalaktion und Ursprungsframe; echte Queue-Vorschau/Verschiebeaktion und Korrektur des Song-Edit-Eingabemodus; ursprüngliches Playlist-Titelfeld mit nativer IME; Download-Speicherort, Replay- und modal dargestellte Künstlerinfo-Schließenaktion, AudioQuality-Bestätigung. Teilbereiche, keine Gesamtfreigabe.
+- **49 JVM-Suiten, SDK/D8, 179 exakte Bridge-Deskriptoren, 8 sequentielle Patchstufen mit Original-DEX-Vergleichen (einschließlich der zwei DEX-Dateien für Künstlerinfo), 4 native Home-Layoutverträge, unveränderter Atmos-Methodencode/25 ARMv7-Libs sowie ZIP/16-KiB-Alignment bestanden.** Privates unsigniertes Fixture SHA-256 `17e0293050baa847e2d8f36aa80918c5bd849d3053ad47ba968c00478f14c665`. Der kombinierte inkrementelle Build wurde gegenüber Welle 12 geprüft; ein vollständiger erneuter Aufbau ab der Baseline bleibt gesondert.
+- Lokale tatsächliche Google-TV-Softwarestartversuche: Android-Systemdienste und Ende der Bootanimation erreicht, ADB blieb offline, adbd gestoppt. Stock-Kaltstart mangels 7.372,8 MiB freiem Speicher blockiert. Keine App-Installation, kein echter App-Lauf und kein App-Video. 8 Harness-Hosttests und 2 Szenarioprüfungen bestanden. [Diagnose](decision-notes/runtime-next.md). Der nachgewiesene KVM/ARMv7-JNI-Runner braucht die autorisierte private APK-Übergabe. **0/52 tatsächliche Abnahmen.**
 
 ## Zwölfte Integrationswelle (P4, P5, P8)
 

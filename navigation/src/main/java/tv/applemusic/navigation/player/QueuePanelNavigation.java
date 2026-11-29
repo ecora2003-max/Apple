@@ -1,6 +1,8 @@
 package tv.applemusic.navigation.player;
 
 import java.util.ArrayList;
+import java.util.Collections;
+import java.util.Set;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -17,6 +19,7 @@ final class QueuePanelNavigation {
     static final String HEADER = "queue-current";
     static final String TRANSPORT = "queue-transport";
     static final String AUXILIARY = "queue-auxiliary";
+    private static final String REORDER = "queue-reorder";
     static final Key PLAY = new Key(TRANSPORT, "play-pause");
 
     static final class Target {
@@ -59,7 +62,32 @@ final class QueuePanelNavigation {
         return first;
     }
 
+    static Key reorderKey(Key track) {
+        return new Key(REORDER, track.item);
+    }
+
+    static boolean canReorder(int index, Map<Integer, Integer> types) {
+        Integer type = types.get(index);
+        return editableType(type) && (type.equals(types.get(index - 1)) || type.equals(types.get(index + 1)));
+    }
+
+    private static boolean editableType(Integer type) {
+        return type != null && (type == 4 || type == 7);
+    }
+
+    static int adjacentLimit(int index, int direction, Map<Integer, Integer> types) {
+        Integer type = types.get(index);
+        if (!editableType(type)) return index;
+        int limit = index;
+        while (type.equals(types.get(limit + direction))) limit += direction;
+        return limit;
+    }
+
     static NavigationGraph graph(List<Target> targets, boolean rtl) {
+        return graph(targets, Collections.emptySet(), rtl);
+    }
+
+    static NavigationGraph graph(List<Target> targets, Set<Key> reorderTracks, boolean rtl) {
         Map<String, List<NavigationGraph.Node>> groups = new LinkedHashMap<>();
         for (Target target : targets) {
             List<NavigationGraph.Node> group = groups.computeIfAbsent(target.key.group, ignored -> new ArrayList<>());
@@ -83,6 +111,21 @@ final class QueuePanelNavigation {
                 builder.boundary(id, Direction.UP, Edge.enter(prior));
             }
             prior = id;
+        }
+        if (!reorderTracks.isEmpty()) {
+            List<NavigationGraph.Node> handles = new ArrayList<>();
+            Direction towardsHandle = rtl ? Direction.LEFT : Direction.RIGHT;
+            Direction towardsTrack = rtl ? Direction.RIGHT : Direction.LEFT;
+            for (Target target : targets) {
+                if (!target.available || !reorderTracks.contains(target.key)) continue;
+                Key handle = reorderKey(target.key);
+                handles.add(new NavigationGraph.Node(handle, "queue-reorder", true));
+                builder.edge(target.key, towardsHandle, Edge.to(handle));
+                builder.edge(handle, towardsTrack, Edge.to(target.key));
+                builder.edge(handle, Direction.UP, Edge.stop());
+                builder.edge(handle, Direction.DOWN, Edge.stop());
+            }
+            if (!handles.isEmpty()) builder.group(REORDER, NavigationGraph.Layout.VERTICAL, handles, null);
         }
         return builder.build();
     }

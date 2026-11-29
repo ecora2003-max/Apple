@@ -19,6 +19,7 @@ import java.util.Map;
 import tv.applemusic.navigation.BoundNavigationSession;
 import tv.applemusic.navigation.NavigationGraph;
 import tv.applemusic.navigation.NavigationHistory;
+import tv.applemusic.navigation.NavigationInputTarget;
 import tv.applemusic.navigation.RegisteredComponentAdapter;
 import tv.applemusic.navigation.WindowRouteCoordinator;
 import tv.applemusic.navigation.host.AndroidWindowNavigation;
@@ -313,7 +314,8 @@ public final class SongPanelOwner implements View.OnAttachStateChangeListener,
         previous = available;
         previousRtl = rtl;
         if (registering) {
-            handle = session.regions().registerPanel(PlayerPanelNavigation.graph(available, rtl), adapter, entry, seekMode);
+            handle = session.regions().registerPanel(PlayerPanelNavigation.graph(available, rtl), adapter, entry,
+                    new PlayerEditInput(new NavigationInputTarget(session.focus(), null), seekMode));
             if (session.regions().requestEntry(handle, paneRestore)) paneRestore = null;
         } else if (changed) {
             session.regions().updatePanel(handle, PlayerPanelNavigation.graph(available, rtl), entry);

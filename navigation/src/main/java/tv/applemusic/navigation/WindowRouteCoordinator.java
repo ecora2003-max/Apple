@@ -10,6 +10,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.function.Consumer;
+import java.util.function.Predicate;
 
 import tv.applemusic.navigation.NavigationGraph.Direction;
 import tv.applemusic.navigation.NavigationGraph.Edge;
@@ -29,6 +30,7 @@ public final class WindowRouteCoordinator {
         final Set<String> heldUp, heldDown;
         final Key activeTabDown;
         final Map<Key, Set<Direction>> nativeDirections;
+        final Predicate<Key> beforeNativeOk;
         public Exits(Collection<Key> shortUp, Collection<String> heldUpGroups,
                 Collection<Key> shortDown, Collection<String> heldDownGroups) {
             this(shortUp, heldUpGroups, shortDown, heldDownGroups, null);
@@ -48,6 +50,15 @@ public final class WindowRouteCoordinator {
         public Exits(Collection<Key> shortUp, Collection<String> heldUpGroups,
                 Collection<Key> shortDown, Collection<String> heldDownGroups, Key activeTabDown,
                 Collection<Key> nativeOkKeys, Map<Key, ? extends Collection<Direction>> nativeDirections) {
+            this(shortUp, heldUpGroups, shortDown, heldDownGroups, activeTabDown, nativeOkKeys,
+                    nativeDirections, key -> true);
+        }
+        /** A native OK owner may validate and capture the exact live binding before delegation. */
+        public Exits(Collection<Key> shortUp, Collection<String> heldUpGroups,
+                Collection<Key> shortDown, Collection<String> heldDownGroups, Key activeTabDown,
+                Collection<Key> nativeOkKeys, Map<Key, ? extends Collection<Direction>> nativeDirections,
+                Predicate<Key> beforeNativeOk) {
+            this.beforeNativeOk = Objects.requireNonNull(beforeNativeOk);
             this.shortUp = immutable(shortUp);
             this.shortDown = immutable(shortDown);
             this.heldUp = immutable(heldUpGroups);
@@ -504,7 +515,8 @@ public final class WindowRouteCoordinator {
                             && current.equals(adapter.nativeFocusedKey());
                     if (key == InputRouter.Key.OK && main != null
                             && main.exits.nativeOkKeys.contains(current)) {
-                        return confirmedNativeTarget ? InputRouter.Policy.DELEGATE : InputRouter.Policy.CONSUME;
+                        return confirmedNativeTarget && main.exits.beforeNativeOk.test(current)
+                                ? InputRouter.Policy.DELEGATE : InputRouter.Policy.CONSUME;
                     }
                     if (main != null && key.isDirection()) {
                         Direction direction = Direction.valueOf(key.name());

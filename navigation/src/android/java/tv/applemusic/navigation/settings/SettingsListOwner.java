@@ -44,6 +44,11 @@ import tv.applemusic.navigation.position.PositionPlanner;
 public final class SettingsListOwner implements InvocationHandler {
     private static final String TAG = "TvSettingsList";
     private static final String MODEL = "com.apple.android.music.settings2.model.b";
+    private static final String DOWNLOAD_LOCATION_PAGE =
+            "com.apple.android.music.settings2.fragment.DownloadLocationSettingsFragment";
+    private static final String DOWNLOAD_LOCATION_MODEL =
+            "com.apple.android.music.settings2.model.DownloadLocationSettingsViewModel";
+    private static final String DOWNLOAD_LOCATION_VALUE = "com.apple.android.music.download.g";
     private static final Handler MAIN = new Handler(Looper.getMainLooper());
     private static final Map<Object, SettingsListOwner> OWNERS = new WeakHashMap<>();
     private static WeakReference<Object> sourcePage = new WeakReference<>(null);
@@ -199,7 +204,9 @@ public final class SettingsListOwner implements InvocationHandler {
 
     private void read(Object builder, List<?> items) throws ReflectiveOperationException {
         if (lastModel == items) return;
-        boolean storage = DownloadedMusicRows.owns(page.get());
+        Object fragment = page.get();
+        boolean storage = DownloadedMusicRows.owns(fragment);
+        boolean downloadLocation = fragment != null && DOWNLOAD_LOCATION_PAGE.equals(fragment.getClass().getName());
         List<SettingsListOrder.Slot> groups = new ArrayList<>();
         Map<String, Object> actions = new LinkedHashMap<>();
         for (Object item : items) {
@@ -207,7 +214,7 @@ public final class SettingsListOwner implements InvocationHandler {
             List<?> children = grouped ? (List<?>) field(item, "c") : Collections.singletonList(item);
             List<String> roles = new ArrayList<>();
             for (Object row : children) {
-                String role = storage ? DownloadedMusicRows.identity(row) : role(row);
+                String role = storage ? DownloadedMusicRows.identity(row) : role(row, downloadLocation);
                 roles.add(role);
                 if (role != null) actions.put(role, row);
             }
@@ -232,7 +239,7 @@ public final class SettingsListOwner implements InvocationHandler {
         post();
     }
 
-    private static String role(Object row) throws ReflectiveOperationException {
+    private static String role(Object row, boolean downloadLocation) throws ReflectiveOperationException {
         String type = row.getClass().getName();
         if (!type.startsWith(MODEL + "$b$")) return null;
         Object callback;
@@ -241,7 +248,10 @@ public final class SettingsListOwner implements InvocationHandler {
             case 'b': callback = bool(row, "d") ? field(row, "j") : null; break;
             case 'c': callback = bool(row, "d") ? field(row, "i") : null; break;
             case 'e': callback = bool(row, "e") ? field(row, "f") : null; break;
-            case 'g': callback = bool(row, "e") ? field(row, "g") : null; break;
+            case 'g':
+                callback = bool(row, "e") ? field(row, "g") : null;
+                if (downloadLocation && callback != null) return downloadLocationRole(callback);
+                break;
             case 'i':
                 if (!bool(row, "e")) return null;
                 Object preference = field(row, "b");
@@ -269,6 +279,17 @@ public final class SettingsListOwner implements InvocationHandler {
             }
         }
         return identity.toString();
+    }
+
+    private static String downloadLocationRole(Object callback) throws ReflectiveOperationException {
+        if (!"Ra.f".equals(callback.getClass().getName()) || !Integer.valueOf(0).equals(field(callback, "a")))
+            return SettingsListOrder.UNBOUND_ACTION;
+        Object model = field(callback, "b");
+        Object location = field(callback, "c");
+        if (model == null || !DOWNLOAD_LOCATION_MODEL.equals(model.getClass().getName()) || !(location instanceof Enum)
+                || !DOWNLOAD_LOCATION_VALUE.equals(((Enum<?>) location).getDeclaringClass().getName()))
+            return SettingsListOrder.UNBOUND_ACTION;
+        return "download-location/" + ((Enum<?>) location).name();
     }
 
     private void post() {
