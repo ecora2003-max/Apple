@@ -1,6 +1,13 @@
 # Implementierungsstand
 
-**Stand 29.11.2026 – kombinierte erste Integrationswelle nach Fortsetzungsphase 2: statisch geprüft, Laufzeitabnahme der echten App offen.** Die TV-/ARMv7-Laufzeitsonde auf GitHub ist erfolgreich. Die neu integrierten Teilowner sind nicht mit vollständiger Routenabdeckung oder Freigabe gleichzusetzen.
+**Stand 29.11.2026 – kombinierte zweite Integrationswelle: statisch geprüft, Laufzeitabnahme der echten App offen.** Die TV-/ARMv7-Laufzeitsonde auf GitHub ist erfolgreich. Die neu integrierten Teilowner sind nicht mit vollständiger Routenabdeckung oder Freigabe gleichzusetzen.
+
+## Zweite Integrationswelle (Teile P4 und P6)
+
+- Erweiterter Song-Player (native Play/Pause, vorige/nächste, echte bedingte Links, weitere Aktionen und Seek 5 s/15 s mit Track-/Dauerguard), exklusive Panel-Ownership. Queue/Lyrics/Video bleiben separate Aufgaben. [NAV-023](../DECISIONS.md).
+- Originale New/Radio Retry-Modelle (keine behauptete Normalfeed-Abnahme), [NAV-024](../DECISIONS.md). Apple-Music-Cloud-Suchvorschläge und tatsächliche Scope-Tabs mit Query-Epoch; Mediathek-Hints und vollständige Result-/Shelf-Owner offen, [NAV-025](../DECISIONS.md).
+- Zusätzliche Namensraumprüfung verhindert beschädigte Registrierung bei Konflikten. **24 JVM-Suiten, elf Cross-Region- und sechs Modal-Szenarien, Android-SDK/D8, sequentielle DEX-Prüfung, 63 exakte Bridge-Deskriptoren, Payload, Alignment und alle 25 ARMv7-Bibliotheken bestanden.** Unsigniertes privates Fixture SHA-256 `591c4ece27dcd966f07bd97f291e6d48c39f14c8435889e6c91e015317f22e1b`.
+- [Visual-CI 526ed63](https://github.com/ecora2003-max/Apple/commit/526ed633f83c0821c29b533dffb7918d2e312559): mit aktivierten Animationen, zeitbezogenen MP4-Frames und synthetischem positiven/negativen Test. Hosttests bestanden, tatsächlicher Recording-Lauf in Arbeit. [Dynamischer Abnahmevertrag](VISUAL_ACCEPTANCE.md). Private App-Laufzeit weiter offen.
 
 ## Erste Integrationswelle (P1–P8, Teilabdeckung)
 
@@ -14,6 +21,7 @@
 | P6 Mini | Native kompakte Playerleiste und Handoff, weitere Vollbild-/Queue-/Lyrics-Owner in Entwicklung. [Player](decision-notes/p6-player.md). |
 | P8 ActionSheet | Standard-ActionSheet ohne Header mit nativer Zeilenreihenfolge, Originalklick, Back, Ursprung. Weitere Modals und tatsächliche Laufzeit offen. [Modals](decision-notes/p8-modals.md). |
 | Kombinierte Prüfung | 22 JVM-Suiten, Android SDK 35, D8 API30, vollständige sequentielle native Patchverifikation (51 genaue Bridge-Deskriptoren), ZIP-Payload-Prüfung und Alignment bestanden. Finales privates unsigniertes Fixture SHA-256 `9f0f42c709402cae1de8bfddf4632438a234b3b73c2a3de8061fee6e242bf6d7`; 25 ARMv7-Libs unverändert. Atmos-Zielmethode per unverändertem Methodencode außerhalb erlaubter Hooks erhalten. Kein Release. |
+| Privates Testpaket | Identisch signiertes frisches Emulator-Fixture mit verifiziertem bisherigen Zertifikat, Version 1614/7.0.0 (kein Update für TV.7/1621), SHA-256 `15fe54f8bf8023640cbf78c4b208b23a0a392104fd7dcd963e8d48b7121820fd`. ADB-Geräteliste leer; nicht installiert/getestet, nicht auf Drive veröffentlicht. |
 | Laufzeit | [CI 46314883629](https://github.com/ecora2003-max/Apple/actions/runs/46314883629): Google TV API34, 1920×1080, JNI ARMv7 tatsächlich bestanden. Private App-Installation nicht ausgeführt; visuelle Video-Infrastruktur in Arbeit. |
 
 Offene Arbeit: weitere P4 Neu/Radio und Suchergebnisse, P5 andere Detail-/Artist-/Chart-/Room-Varianten, P6 Vollbild/Queue/Lyrics/Video, P7 Unterseiten/Verwaltung, P8 Einstellungen/weitere Modals und P9 Abdeckung. P10 erst nach nachgewiesener Geräteabnahme. Keine tatsächliche Apple-Music-Laufzeit, keine Veröffentlichung oder Drive-Freigabe.

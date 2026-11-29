@@ -16,13 +16,16 @@ from build_refresh_fixture import (build_fixture, ABSOLUTE_CODE_ADDRESS, DEX_ADD
                                    SOURCE_INDEX, TABLE_INDEX)
 from build_tv_basis import APKEDITOR_SHA256, check_archive_hash, native_library, payload_hashes, replace_payload
 from verify_search_owner import verify_owner
-from verify_compose_owner import verify_compose_owner
+from verify_compose_owner import verify_compose_owner, dump as dump_exact_dex_method
 from verify_baseline import DEX_ENTRY, MIN_API, dex_type, dex_string, u32, require, run_build_tool, sha256
 from verify_search_editor import verify_search_editor, verify_search_editor_back
 from verify_library_content_owner import verify_library_content_owner
 from verify_epoxy_content_owners import verify_owner as verify_epoxy_owner, HOME_HOOKS, DETAIL_HOOKS
 from verify_mini_player_owner import verify_mini_player_owner
 from verify_modal_owner import verify_modal_owner, verify_modal_window_contract
+from verify_player_panel_owner import verify_player_panel_owner
+from verify_feed_retry_owner import verify_feed_retry_owner
+from verify_search_suggestions import verify_search_suggestions
 
 ROOT = Path(__file__).resolve().parent.parent
 BRIDGE = "Ltv/applemusic/navigation/host/AndroidWindowNavigation;"
@@ -138,6 +141,16 @@ def verify_component_contracts(build_tools, original):
         require(process.wait() == 0, "Could not read pinned native component contracts")
     require(public == set(expected) and all(set(calls) == seen.get(key) for key, calls in expected.items()),
             "Pinned RecyclerView/Compose native contract changed")
+
+
+def verify_atmos_preserved(build_tools, original, final):
+    """Independent final check of the already-authorized Atmos compatibility method."""
+    target = ("Lcom/apple/android/music/util/AudioDeviceCapabilities;", "isDolbyAtmosAvailable",
+              "(Lcom/google/android/exoplayer2/audio/AudioCapabilities;)Z")
+    _, before = dump_exact_dex_method(build_tools, original, {target: {}})
+    _, after = dump_exact_dex_method(build_tools, final, {target: {}})
+    require(before[target] == after[target] and any('"audio/eac3"' in op for _, op in after[target][1]),
+            "Final DEX lost or altered the pinned Atmos capability method")
 
 
 def bridge_references(data):
@@ -267,15 +280,23 @@ def patch_fixture(fixture, output, apkeditor, build_tools, android_jar, java, wo
         ("PatchLegacyDetailOwner", "legacy-detail", lambda bt, old, new: verify_epoxy_owner(bt, old, new, DETAIL_HOOKS)),
         ("PatchMiniPlayerOwner", "mini-player", verify_mini_player_owner),
         ("PatchModalOwner", "action-sheet", verify_modal_owner),
+        ("PatchPlayerPanelOwner", "song-panel", verify_player_panel_owner),
     ):
         next_two = work / (output_name + ".dex")
         execute_patcher(name, previous_two, next_two)
         verify(build_tools, previous_two, next_two)
         previous_two = next_two
         print(f"Verified native patch stage {output_name}", flush=True)
-    verify_modal_window_contract(build_tools, final_one, previous_two, material_four)
-    replacements = {"classes.dex": final_one.read_bytes(), "classes2.dex": previous_two.read_bytes(),
-                    "classes3.dex": top_three.read_bytes()}
+    retry_two, retry_three = work / "feed-retry-2.dex", work / "feed-retry-3.dex"
+    execute_patcher("PatchFeedRetryOwner", previous_two, retry_two, top_three, retry_three)
+    verify_feed_retry_owner(build_tools, previous_two, retry_two, top_three, retry_three)
+    final_three = work / "search-suggestions.dex"
+    execute_patcher("PatchSearchSuggestionOwner", retry_three, final_three)
+    verify_search_suggestions(build_tools, retry_three, final_three)
+    verify_atmos_preserved(build_tools, original_search, final_three)
+    verify_modal_window_contract(build_tools, final_one, retry_two, material_four)
+    replacements = {"classes.dex": final_one.read_bytes(), "classes2.dex": retry_two.read_bytes(),
+                    "classes3.dex": final_three.read_bytes()}
     references = set()
     for payload in replacements.values():
         references.update(bridge_references(payload))

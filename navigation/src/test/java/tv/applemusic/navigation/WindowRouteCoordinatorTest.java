@@ -105,7 +105,8 @@ public final class WindowRouteCoordinatorTest {
         modalAfterNativeFocusClearRestoresOrigin();
         panelNativeHandoffReplacementAndReturn();
         panelAcquisitionNeverResumesOldGraph();
-        System.out.println("WindowRouteCoordinatorTest: 10 cross-region model scenarios passed");
+        duplicateRegionCannotCorruptLiveOwner();
+        System.out.println("WindowRouteCoordinatorTest: 11 cross-region model scenarios passed");
     }
 
     private static WindowRouteCoordinator.Exits exits(Region main, Key fixedDown) {
@@ -322,6 +323,23 @@ public final class WindowRouteCoordinatorTest {
         w.regions.requestEntry(p);
         check(requests == main.controls.get(main.key("two")).requests + main.controls.get(main.key("one")).requests,
                 "panel acquisition cannot issue a deferred request to hidden Main");
+    }
+
+    private static void duplicateRegionCannotCorruptLiveOwner() {
+        Window w = new Window();
+        Region main = new Region(w, "library", "grid", "one", "two");
+        Region realTop = new Region(w, "top", "tabs", "library");
+        Region invalidTop = new Region(w, "invalid", "grid", "one");
+        WindowRouteCoordinator.Handle m = w.regions.registerContent(main.graph(Layout.VERTICAL, "one"),
+                main.adapter, main.key("one"), exits(main, null));
+        WindowRouteCoordinator.Handle t = w.regions.registerTop(realTop.graph(Layout.HORIZONTAL, "library"),
+                realTop.adapter, realTop.key("library"));
+        main.nativeFocus("one", m);
+        boolean rejected = false;
+        try { w.regions.registerTop(invalidTop.graph(Layout.HORIZONTAL, "one"), invalidTop.adapter,
+                invalidTop.key("one")); } catch (IllegalArgumentException expected) { rejected = true; }
+        check(rejected && w.regions.isRegistered(t), "failed registration may not replace the live toolbar");
+        move(w, Direction.UP, false, realTop.key("library"));
     }
 
     private static void independentNativeFocusCapturesContentOrigin() {

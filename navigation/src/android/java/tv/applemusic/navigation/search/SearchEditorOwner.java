@@ -26,6 +26,7 @@ import java.util.function.Consumer;
 
 import tv.applemusic.navigation.BoundNavigationSession;
 import tv.applemusic.navigation.FocusController;
+import tv.applemusic.navigation.NavigationGraph;
 import tv.applemusic.navigation.NavigationGraph.Key;
 import tv.applemusic.navigation.RegisteredComponentAdapter;
 import tv.applemusic.navigation.WindowRouteCoordinator;
@@ -33,6 +34,7 @@ import tv.applemusic.navigation.compose.PinnedTopComposeOwner;
 import tv.applemusic.navigation.host.AndroidWindowNavigation;
 import tv.applemusic.navigation.host.NativeViewControl;
 import tv.applemusic.navigation.player.MiniPlayerOwner;
+import tv.applemusic.navigation.position.IndexedContainer;
 import tv.applemusic.navigation.position.PositionController;
 import tv.applemusic.navigation.visual.AndroidViewFocusBinding;
 import tv.applemusic.navigation.visual.AndroidViewFocusTint;
@@ -76,6 +78,7 @@ public final class SearchEditorOwner implements View.OnAttachStateChangeListener
     private final Map<Key, NativeViewControl> controls = new LinkedHashMap<>();
     private WindowRouteCoordinator.Handle handle;
     private RecentSearchModel publishedModel;
+    private SearchSuggestionModel publishedSuggestions;
     private ViewTreeObserver observer;
     private RecentSearchOwner recent;
     private boolean backAvailable;
@@ -110,6 +113,13 @@ public final class SearchEditorOwner implements View.OnAttachStateChangeListener
     public static void detach(Object fragment) {
         SearchEditorOwner owner = OWNERS.get(fragment);
         if (owner != null) owner.close();
+    }
+
+    static boolean hasEditor(Object fragment) { return OWNERS.containsKey(fragment); }
+
+    static void invalidateSuggestions(Object fragment) {
+        SearchEditorOwner owner = OWNERS.get(fragment);
+        if (owner != null) owner.scheduleReconcile();
     }
 
     /** Replaces precisely the stock automatic expansion call. Other surfaces use stock behavior. */
@@ -238,6 +248,36 @@ public final class SearchEditorOwner implements View.OnAttachStateChangeListener
             }
             @Override public int offset() { return recent == null ? 0 : recent.offset(); }
         });
+        adapter.registerContainer(SearchSuggestionModel.LIST, new RegisteredComponentAdapter.Container() {
+            @Override public void materialize(int index, FocusController.Request request, Consumer<Boolean> ready) {
+                IndexedContainer current = suggestionLayout();
+                if (current == null) ready.accept(false);
+                else current.materialize(index, request, ready);
+            }
+            @Override public void cancel(FocusController.Request request) {
+                IndexedContainer current = suggestionLayout();
+                if (current != null) current.cancel(request);
+            }
+            @Override public void position(RegisteredComponentAdapter.Control control,
+                    FocusController.Request request, Consumer<RegisteredComponentAdapter.Plan> ready) {
+                IndexedContainer current = suggestionLayout();
+                if (current == null) ready.accept(noScroll());
+                else current.position(control, request, ready);
+            }
+            @Override public int offset() {
+                IndexedContainer current = suggestionLayout();
+                return current == null ? 0 : current.offset();
+            }
+        });
+    }
+
+    private IndexedContainer suggestionLayout() {
+        SearchSuggestionOwner owner = SearchSuggestionOwner.forEditor(fragment);
+        return owner == null || owner.cloud == null ? null : owner.cloud.indexed;
+    }
+
+    String currentNativeQuery() {
+        return SearchSuggestionOwner.currentQuery(fragment);
     }
 
     private static Method nativeIconify(View search) throws ReflectiveOperationException {
@@ -342,7 +382,18 @@ public final class SearchEditorOwner implements View.OnAttachStateChangeListener
         if (!layoutReady()) return;
         updateIme();
         boolean hasBack = isAction(back);
-        if (handle == null || hasBack != backAvailable || recentRemoved || (recent != null && recent.needsRefresh())) {
+        SearchSuggestionOwner suggestions = SearchSuggestionOwner.forEditor(fragment);
+        boolean isPager = (recent == null || !recent.active()) && suggestions != null;
+        boolean showCloud = isPager && suggestions.isCloudPage(this);
+        if (isPager && suggestions.isLibraryPage()) {
+            releaseGraph();
+            return;
+        }
+        if (showCloud) {
+            if (handle == null || hasBack != backAvailable || publishedSuggestions == null
+                    || suggestions.needsRefresh()) suggestions.refresh(this, hasBack);
+        } else if (handle == null || hasBack != backAvailable || recentRemoved || publishedSuggestions != null
+                || (recent != null && recent.needsRefresh())) {
             recentRemoved = false;
             if (recent != null) recent.refresh(hasBack);
             else apply(new RecentSearchModel(hasBack, -1, Collections.emptyList()), Collections.emptyMap());
@@ -363,12 +414,25 @@ public final class SearchEditorOwner implements View.OnAttachStateChangeListener
     }
 
     void apply(RecentSearchModel model, Map<Key, ItemView> list) {
-        adapter.setModel(model.slots);
+        applyGraph(model.graph, model.slots, list, !model.sameGraph(publishedModel));
+        publishedModel = model;
+        publishedSuggestions = null;
+    }
+
+    void applySuggestions(SearchSuggestionModel model, Map<Key, ItemView> list) {
+        applyGraph(model.graph, model.slots, list, !model.sameGraph(publishedSuggestions));
+        publishedModel = null;
+        publishedSuggestions = model;
+    }
+
+    private void applyGraph(NavigationGraph graph,
+            Map<Key, RegisteredComponentAdapter.Slot> slots, Map<Key, ItemView> list, boolean changed) {
+        adapter.setModel(slots);
         Map<Key, ItemView> next = new LinkedHashMap<>(list);
         View background = header.findViewById(SEARCH_BACKGROUND);
         next.put(RecentSearchModel.FIELD, new ItemView(editor, editor, background, FocusStyle.Role.TEXT_FIELD,
                 this::queueOpen));
-        backAvailable = model.slots.containsKey(RecentSearchModel.BACK);
+        backAvailable = slots.containsKey(RecentSearchModel.BACK);
         if (backAvailable) {
             back.setFocusable(View.FOCUSABLE);
             next.put(RecentSearchModel.BACK, new ItemView(back, back, back, FocusStyle.Role.ACTION,
@@ -395,11 +459,10 @@ public final class SearchEditorOwner implements View.OnAttachStateChangeListener
             controls.put(entry.getKey(), control);
         }
         if (handle == null || !regions.isRegistered(handle)) {
-            handle = regions.registerContent(model.graph, adapter, RecentSearchModel.FIELD, EXITS);
-        } else if (!model.sameGraph(publishedModel)) {
-            regions.updateContent(handle, model.graph, RecentSearchModel.FIELD, EXITS);
+            handle = regions.registerContent(graph, adapter, RecentSearchModel.FIELD, EXITS);
+        } else if (changed) {
+            regions.updateContent(handle, graph, RecentSearchModel.FIELD, EXITS);
         }
-        publishedModel = model;
     }
 
     private void endAwait() {
@@ -429,9 +492,11 @@ public final class SearchEditorOwner implements View.OnAttachStateChangeListener
     int playerTopInWindow() { return MiniPlayerOwner.topInWindow(activity); }
 
     private void releaseGraph() {
+        if (handle == null && controls.isEmpty()) return;
         if (handle != null && regions != null) regions.remove(handle);
         handle = null;
         publishedModel = null;
+        publishedSuggestions = null;
         for (NativeViewControl control : controls.values()) control.close();
         controls.clear();
         presentation.context(false, true, true);
@@ -443,6 +508,7 @@ public final class SearchEditorOwner implements View.OnAttachStateChangeListener
         if (closed) return;
         closed = true;
         OWNERS.remove(fragment, this);
+        SearchSuggestionOwner.releaseEditor(fragment);
         EDITORS.remove(editor, this);
         handler.removeCallbacksAndMessages(null);
         root.removeOnAttachStateChangeListener(this);

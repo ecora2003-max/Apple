@@ -96,7 +96,7 @@ Die Anhänge erfassen die Änderungen nach `4a8b3f8`. Ihr Prüfstand bezieht sic
 | NAV-013 | Gepinnte Dispatch-, Refresh- und Owner-Patches komponieren. Neue Such-Lifecycle-Hooks ändern `classes3.dex`; die Atmos-Zielmethode wird weiterhin separat verglichen. | Owner-Patches einschließlich Negativkontrollen statisch geprüft. [Patch-Komposition](docs/decision-notes/integration.md), [DEX-Prüfung](docs/decision-notes/dex-verification.md) |
 | NAV-014 | Reproduzierbare Android-TV-Laufzeitprüfung: zuerst echte ARMv7-JNI-Sonde, anschließend autorisierte private Fixture; separate Nachweisstufen und exclusive Runner. | Host-/statisch geprüft; CI 46313610631 Hosttests/KVM bestanden, SDK-Setup fehlte, CI 46314357318 SDK und KVM bestanden, QEMU fehlt libpulse.so.0. Hostbibliotheken explizit bereitgestellt. **CI 46314883629 TV+ARMv7-JNI tatsächlich bestanden**; Apple-Music-Laufzeit offen. [Teststrategie](docs/ANDROID_TV_TESTING.md), [Entscheidung](docs/decision-notes/emulator.md) |
 | NAV-015 | Parallelstrategie: gemeinsame Top/Main/Bottom-Routenbindung und P8 als kritischer Pfad; native Owner mit separaten Methodengrenzen, zentraler Patch-/Testintegration. | [Strategie](docs/decision-notes/strategy.md), laufende Implementierung. |
-| NAV-016 | Ein gemeinsamer Routen-/Fenstergraph mit realen Ownern, zusammengesetzten Kanten, exakt gebundenem Handoff und Wiederherstellung; erweitert NAV-010/015. | Zehn Cross-Region- und sechs Modal-Modellszenarien bestanden; Auditkorrekturen dokumentiert. [Fenstergraph](docs/decision-notes/route-coordinator.md); native Integration/Laufzeit offen. |
+| NAV-016 | Ein gemeinsamer Routen-/Fenstergraph mit realen Ownern, zusammengesetzten Kanten, exakt gebundenem Handoff und Wiederherstellung; erweitert NAV-010/015. | Elf Cross-Region- und sechs Modal-Modellszenarien bestanden; Auditkorrekturen dokumentiert. [Fenstergraph](docs/decision-notes/route-coordinator.md); native Integration/Laufzeit offen. |
 
 | NAV-017 | Erweiterte reale Top-Owner/seitliche Actions und natives Layout. | [P4 Toolbar](docs/decision-notes/p4-toolbar.md); statisch/Modell, Gerät offen. |
 | NAV-018 | Suche: native Eingaberoute, Recent, IME/PreIME-Back und positionsgebundenes Clipping. | [P4 Suche](docs/decision-notes/p4-search.md); statisch/Modell, Gerät offen. |
@@ -104,6 +104,11 @@ Die Anhänge erfassen die Änderungen nach `4a8b3f8`. Ihr Prüfstand bezieht sic
 | NAV-020 | Reale Epoxy-Header/Track-/Shelf-Owner für definierte Home-/Legacy-Detailvarianten. | [P4/P5](docs/decision-notes/p4-home-p5-legacy.md); statisch/Modell, weitere Varianten und Gerät offen. |
 | NAV-021 | Native Mini-Player-Controls und exklusiver Panel-Handoff. | [P6](docs/decision-notes/p6-player.md), [Fensterkoordination](docs/decision-notes/route-coordinator.md); statisch/Modell, Gerät offen. |
 | NAV-022 | Native Standard-ActionSheets mit Vor-Show-Frame, echter Liste und Modalstack. | [P8](docs/decision-notes/p8-modals.md); statisch/Modell, Gerät offen. |
+
+| NAV-023 | P6 expandierter Song-Pane mit echten Steuerungsgruppen und nativem Seek-Modus (sofortige Änderung, kein fingierter Rollback). | [P6 Player](docs/decision-notes/p6-player.md); Modell/SDK/DEX, Laufzeit offen. |
+| NAV-024 | P4 tatsächliche New/Radio Retry-Aktion ausschließlich am modellbestätigten Fehlerfall. | [P4 Feed](docs/decision-notes/p4-feed.md); statisch, Normalfeed offen. |
+| NAV-025 | Native Cloud-Suchvorschläge, Scope-Tab und ursprüngliche Query-Epoch, im gemeinsamen Editor-Owner. | [P4 Vorschläge](docs/decision-notes/p4-search-hints.md); statisch/Modell, weitere Ergebnisse/Laufzeit offen. |
+| NAV-026 | Dynamische visuelle Abnahme und echte aufgezeichnete Frames, animationsaktiviert; separate öffentliche synthetische und private App-Nachweise. | [Abnahmevertrag](docs/VISUAL_ACCEPTANCE.md), Host-Tests; TV-Recording-CI in Arbeit. |
 
 ## Pflege
 

@@ -156,6 +156,7 @@ public final class WindowRouteCoordinator {
             Key entry, Exits exits) {
         if (closed) throw new IllegalStateException("Window closed");
         Handle handle = new Handle(zone, graph, localAdapter, entry, exits);
+        validateComposition(zone, graph);
         Handle replaced = zone == Zone.TOP ? top : zone == Zone.BOTTOM ? bottom : null;
         boolean pendingPanelReturn = replaced != null && replaced == handoff && panelReturn != null;
         if (replaced == handoff && replaced != null) clearHandoff();
@@ -184,9 +185,41 @@ public final class WindowRouteCoordinator {
 
     private boolean update(Zone zone, Handle handle, NavigationGraph graph, Key entry, Exits exits) {
         if (!isRegistered(handle) || handle.zone != zone) return false;
+        validateComposition(zone, graph);
         handle.replace(graph, entry, exits);
         if (isVisibleRegion(handle)) refresh();
         return true;
+    }
+
+    /** Reject duplicate model namespaces before publishing a new owner token or
+     * releasing a native handoff. Hidden content can become visible on return. */
+    private void validateComposition(Zone zone, NavigationGraph graph) {
+        if (zone == Zone.PANEL) return;
+        NavigationGraph upper = zone == Zone.TOP ? graph : top == null ? null : top.graph;
+        NavigationGraph lower = zone == Zone.BOTTOM ? graph : bottom == null ? null : bottom.graph;
+        if (zone == Zone.CONTENT) {
+            validateCombination(upper, graph, lower);
+        } else if (contents.isEmpty()) {
+            validateCombination(upper, null, lower);
+        } else {
+            for (Handle main : contents) validateCombination(upper, main.graph, lower);
+        }
+    }
+
+    private static void validateCombination(NavigationGraph upper, NavigationGraph main,
+            NavigationGraph lower) {
+        Set<String> groups = new HashSet<>();
+        Set<String> zones = new HashSet<>();
+        if (main != null) zones.add(CONTENT_ZONE);
+        for (NavigationGraph part : new NavigationGraph[]{upper, main, lower}) {
+            if (part == null) continue;
+            for (String name : part.regionGroups()) {
+                if (!groups.add(name)) throw new IllegalArgumentException("Duplicate region group: " + name);
+            }
+            for (String name : part.regionZoneNames()) {
+                if (!zones.add(name)) throw new IllegalArgumentException("Duplicate region zone: " + name);
+            }
+        }
     }
 
     public boolean isRegistered(Handle handle) {

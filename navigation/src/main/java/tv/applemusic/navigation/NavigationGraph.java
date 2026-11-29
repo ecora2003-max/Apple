@@ -449,6 +449,10 @@ public final class NavigationGraph {
         return Collections.unmodifiableSet(groups.keySet());
     }
 
+    Set<String> regionZoneNames() {
+        return Collections.unmodifiableSet(zones.keySet());
+    }
+
     public Node entry(Function<String, Key> remembered) {
         Node initial = available(entryItem);
         if (initial != null) {
