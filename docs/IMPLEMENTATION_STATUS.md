@@ -74,7 +74,7 @@ Statuswerte: offen, in Arbeit, teilweise vorbereitet, blockiert, implementiert (
 
 ## Automatisierte Android-TV-Laufzeitprüfung
 
-[Harness und Teststrategie](ANDROID_TV_TESTING.md), [NAV-014](../DECISIONS.md#fortsetzungsphase-2): 6 Hosttests bestanden, Probe-Java/DEX und Manifest statisch geprüft. Der frühere Ernährungsprojekt-Referenzlauf auf KVM wurde bestätigt (keine TV-ARMv7-Abnahme). Erste öffentliche CI-ARMv7-JNI-Sonde läuft erst nach dem Workflow-Commit; private App-Installation/Start, D-Pad-Szenarien und alle 52 Runtime-Abnahmen offen. Keine private APK oder Nutzerdaten im CI-Workflow.
+[Harness und Teststrategie](ANDROID_TV_TESTING.md), [NAV-014](../DECISIONS.md#fortsetzungsphase-2): 6 Hosttests bestanden, Probe-Java/DEX und Manifest statisch geprüft. Der frühere Ernährungsprojekt-Referenzlauf auf KVM wurde bestätigt (keine TV-ARMv7-Abnahme). Erster [CI-Lauf 46313610631](https://github.com/ecora2003-max/Apple/actions/runs/46313610631): Hosttests/KVM erfolgreich; SDK-Setup wegen fehlendem sdkmanager abgebrochen. Gepinnte Setup-Actions ergänzt, Wiederholung offen; private App-Installation/Start, D-Pad-Szenarien und alle 52 Runtime-Abnahmen offen. Keine private APK oder Nutzerdaten im CI-Workflow.
 
 ## Abnahmetest-Protokoll
 
