@@ -97,6 +97,9 @@ class VisualHarnessTest(unittest.TestCase):
                    "boxes": {"tile": (value - .03, .4, value + .03, .5)}} for index, value in enumerate(values)]
         result = visual.evaluate(check, frames, brackets, 1_060_000_000, 120)
         self.assertEqual(result["status"], "passed", result)
+        late_key = [brackets[0], [500_000_000, 520_000_000]]
+        result = visual.evaluate(check, frames, late_key, 1_060_000_000, 120)
+        self.assertIn("return movement preceded the last input", result["violations"])
         changed = deepcopy(frames)
         changed[8]["boxes"]["tile"] = (.31, .4, .37, .5)
         result = visual.evaluate(check, changed, brackets, 1_060_000_000, 120)

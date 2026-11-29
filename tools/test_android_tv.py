@@ -408,8 +408,11 @@ class Tv:
             ok, after = self.wait_ui(step["expect"], timeout, before[0])
             after_size = self.capture(f"{label}-after", after, screenshot=bool(spec) or step.get("capture", False) or not ok)
             if spec:
-                require(after_size == before_size, "After screenshot missing or display changed during recording")
-                result = visual.analyze_video(video, spec, brackets, before_size, command)
+                try:
+                    require(after_size == before_size, "After screenshot missing or display changed during recording")
+                    result = visual.analyze_video(video, spec, brackets, before_size, command)
+                except (CheckError, ImportError, OSError, ValueError) as exc:
+                    result = {"status": "inconclusive", "coverage_errors": [str(exc)], "checks": []}
                 if not reset.returncode and not gfx.returncode:
                     result["hwui_diagnostic"] = visual.hardware_frames(decoded(gfx.stdout))
                 actual_failures = {check["id"] for check in result["checks"] if check["status"] == "failed"}

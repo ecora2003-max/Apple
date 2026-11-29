@@ -5,6 +5,7 @@ import csv
 import json
 import math
 from pathlib import Path
+import re
 import struct
 import subprocess
 import tempfile
@@ -22,6 +23,7 @@ LEGACY_MAGIC = b"#VV1NSC0PET1ME!#"
 WINSCOPE_MAGIC = b"#VV1NSC0PET1ME2#"
 PHASES = {"before", "after", "final", "all"}
 NS_PER_MS = 1_000_000
+BASELINE_NS = 100 * NS_PER_MS
 
 
 def need(condition, message):
@@ -174,11 +176,9 @@ def animations(tv):
 
 
 def clock_ns(line):
-    first = line.split()[0]
-    seconds, hundredths = first.split(".")
-    need(seconds.isdecimal() and len(hundredths) == 2 and hundredths.isdecimal(),
-         "Unexpected Android /proc/uptime precision")
-    return int(seconds) * 1_000_000_000 + int(hundredths) * 10_000_000
+    match = re.match(r"^([0-9]+)\.([0-9]{2})(?:\s|$)", line)
+    need(match, "Unexpected Android /proc/uptime precision")
+    return int(match[1]) * 1_000_000_000 + int(match[2]) * 10_000_000
 
 
 def inject(tv, keys, long_press, delays):
@@ -216,7 +216,8 @@ def screenrecord(tv, name):
                 need(proc.poll() is None and time.monotonic() < deadline,
                      "Android screenrecord failed to start; see private recorder log")
                 time.sleep(0.1)
-            time.sleep(0.30)
+            # The MP4 header can appear before the encoder delivers its first samples.
+            tv.shell("sleep", "1", timeout=5)
             yield video
         finally:
             try:
@@ -379,10 +380,10 @@ def evaluate(check, samples, brackets, finish_ns, final_ms):
             else:
                 metrics["measured_range"] = [round(min(measures), 4), round(max(measures), 4)]
     elif kind == "static":
-        if before_box is None or any(sample["boxes"][name] is None for sample in after):
+        if before_box is None or any(sample["boxes"][name] is None for sample in samples):
             violations.append("track missing")
         else:
-            drift = max(abs(observed - original) for sample in after
+            drift = max(abs(observed - original) for sample in samples
                         for observed, original in zip(sample["boxes"][name], before_box))
             metrics["max_edge_drift"] = round(drift, 6)
             if drift > check["max_drift"]:
@@ -391,7 +392,7 @@ def evaluate(check, samples, brackets, finish_ns, final_ms):
         # A late disappearance fails even if a marker briefly entered the correct end region.
         first_stable = next((index + 1 for index in range(len(after) - 1, -1, -1)
                              if after[index]["boxes"][name] is None), 0)
-        if before_box is not None or first_stable == len(after):
+        if any(sample["boxes"][name] is not None for sample in initial) or first_stable == len(after):
             violations.append("marker did not appear from the verified absent state")
         else:
             sample = after[first_stable]
@@ -400,24 +401,28 @@ def evaluate(check, samples, brackets, finish_ns, final_ms):
             metrics.update({"latency_ms": measured, "arrival_frame": sample["frame"]})
             if measured[1] > check["deadline_ms"] or not all(row["boxes"][name] for row in final):
                 violations.append("marker missed the arrival deadline or final position")
-    elif any(sample["boxes"][name] is None for sample in [initial[-1], *after]):
+    elif any(sample["boxes"][name] is None for sample in samples):
         violations.append("motion track missing")
     else:
         axis = 0 if check["axis"] == "x" else 1
         frames = [initial[-1], *after]
-        positions = [(sample["boxes"][name][axis] + sample["boxes"][name][axis + 2]) / 2 for sample in frames]
+        def position(sample):
+            box = sample["boxes"][name]
+            return (box[axis] + box[axis + 2]) / 2
+
+        positions = list(map(position, frames))
         start, end = check["start"], check["end"]
         first = next((index for index, value in enumerate(positions) if not within(value, start)), None)
         last_outside = next((index for index in range(len(positions) - 1, -1, -1)
                              if not within(positions[index], end)), None)
-        if not within(positions[0], start) or first is None or last_outside == len(positions) - 1:
+        if not all(within(position(sample), start) for sample in initial) or first is None or last_outside == len(positions) - 1:
             violations.append("motion did not connect the expected start and final positions")
         else:
             settled = last_outside + 1
             via = check.get("via")
             direction = 1 if start[1] < (via or end)[0] else -1
             progress = [direction * value for value in positions]
-            turn = max(range(len(progress)), key=progress.__getitem__) if via else len(progress) - 1
+            turn = max(range(len(progress)), key=lambda index: (progress[index], index)) if via else len(progress) - 1
             legs = [progress[:turn + 1]]
             if via:
                 legs.append([-value for value in progress[turn:]])
@@ -425,6 +430,8 @@ def evaluate(check, samples, brackets, finish_ns, final_ms):
                 metrics["turn_position"] = round(positions[turn], 6)
                 if not within(positions[turn], via) or first >= turn or turn >= settled:
                     violations.append("motion did not turn inside the expected excursion interval")
+                elif frames[turn + 1]["elapsed_realtime_ns"] < brackets[-1][0]:
+                    violations.append("return movement preceded the last input")
             reversal = max(max(leg[:index + 1]) - value for leg in legs for index, value in enumerate(leg))
             max_jump = max(abs(second - first) for first, second in zip(positions, positions[1:]))
             spans = [positions[first:turn]] + ([positions[turn + 1:settled]] if via else [])
@@ -498,10 +505,13 @@ def analyze_video(video, spec, brackets, screen_size, command, ffmpeg="ffmpeg", 
     analysis_width = min(640, width)
     analysis_height = round(height * analysis_width / width)
     finish = brackets[-1][1] + round(spec["watch_ms"] * NS_PER_MS)
-    start_index = next((index for index in range(len(times) - 1, -1, -1) if times[index] < brackets[0][0]), None)
+    baseline = brackets[0][0] - BASELINE_NS
+    start_index = next((index for index in range(len(times) - 1, -1, -1) if times[index] <= baseline), None)
     end_index = next((index for index, stamp in enumerate(times) if stamp >= finish), None)
     need(start_index is not None and end_index is not None and end_index > start_index,
-         "Recording does not frame the complete input and observation window")
+         f"Recording does not frame the complete input and observation window ({len(times)} frames; "
+         f"lead {(baseline - times[0]) / NS_PER_MS:.1f} ms; tail {(times[-1] - finish) / NS_PER_MS:.1f} ms)")
+    need(times[start_index + 1] < brackets[0][0], "Recording has fewer than two pre-input frames")
     maximum_gap = max(times[index] - times[index - 1] for index in range(start_index + 1, end_index + 1)) / NS_PER_MS
     input_bracket = max(end - start for start, end in brackets) / NS_PER_MS
     input_gap = max((next_end - start for (start, _end), (_next_start, next_end)
@@ -551,13 +561,17 @@ def analyze_video(video, spec, brackets, screen_size, command, ffmpeg="ffmpeg", 
             "analyzed_frames": len(samples), "max_frame_gap_ms": round(maximum_gap, 2),
             "max_pts_alignment_error_ms": round(drift / NS_PER_MS, 3),
             "max_input_clock_bracket_ms": round(input_bracket, 2), "max_input_separation_ms": round(input_gap, 2),
-            "input_device_brackets_ns": brackets, "exported_frames": sorted(exported), "checks": checks}
+            "input_device_brackets_ns": brackets, "baseline_window_ms": round(BASELINE_NS / NS_PER_MS, 2),
+            "exported_frames": sorted(exported), "checks": checks}
 
 
 def record_video(tv, label, keys, long_press, spec):
     with screenrecord(tv, label) as video:
         tv.record("video.started", name=label)
         brackets = inject(tv, keys, long_press, spec.get("inter_key_ms", []))
-        time.sleep((spec["watch_ms"] + max(150, spec["max_frame_gap_ms"])) / 1000)
+        # Let the emulator clock, rather than a potentially differently scheduled host, advance
+        # beyond the analyzed window. Keep reserve for encoder buffering on a busy runner.
+        tail_s = (spec["watch_ms"] + 1000) / 1000
+        tv.shell("sleep", f"{tail_s:.3f}", timeout=tail_s + 5)
     tv.record("video.saved", name=label)
     return video, brackets
