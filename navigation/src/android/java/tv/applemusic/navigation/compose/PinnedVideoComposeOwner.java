@@ -28,6 +28,7 @@ import tv.applemusic.navigation.host.AndroidWindowNavigation;
 import tv.applemusic.navigation.host.NativeComposeControl;
 import tv.applemusic.navigation.host.PinnedComposeRequester;
 import tv.applemusic.navigation.input.InputRouter;
+import tv.applemusic.navigation.mode.NativeEditMode;
 import tv.applemusic.navigation.mode.VideoControlsInput;
 import tv.applemusic.navigation.player.VideoPanelNavigation;
 import tv.applemusic.navigation.player.VideoPanelNavigation.Action;
@@ -50,6 +51,7 @@ public final class PinnedVideoComposeOwner implements View.OnAttachStateChangeLi
     private Object model;
     private Method visible, show, resetFade, cancelFade, options;
     private final EnumMap<Action, Entry> entries = new EnumMap<>(Action.class);
+    private final NativeEditMode seekMode = new NativeEditMode();
     private final Runnable sync = this::sync;
     private final Runnable revealExpired = () -> finishReveal(false);
     private ViewTreeObserver observer;
@@ -57,12 +59,15 @@ public final class PinnedVideoComposeOwner implements View.OnAttachStateChangeLi
     private BoundNavigationSession.Scope scope;
     private RegisteredComponentAdapter adapter;
     private VideoControlsInput input;
+    private VideoSeekBinding seekBinding;
     private EnumSet<Action> published = EnumSet.noneOf(Action.class);
     private Action remembered = Action.PLAY_PAUSE;
     private Consumer<Boolean> revealReady;
     private boolean rtl;
     private boolean replacement;
     private boolean queued;
+    private boolean seekEditing;
+    private boolean nativeHandoff;
     private boolean closed;
 
     private PinnedVideoComposeOwner(Activity activity, View host) {
@@ -134,13 +139,24 @@ public final class PinnedVideoComposeOwner implements View.OnAttachStateChangeLi
         return decorate(Action.MUTE, modifier, action, composer, true);
     }
 
+    public static Object progress(Object modifier, Object preview, Object finish, Object composer, boolean enabled) {
+        return decorate(Action.PROGRESS, modifier, preview, finish, composer, enabled);
+    }
+
     private static Object decorate(Action role, Object modifier, Object action, Object composer, boolean enabled) {
+        return decorate(role, modifier, action, null, composer, enabled);
+    }
+
+    private static Object decorate(Action role, Object modifier, Object action, Object finish,
+            Object composer, boolean enabled) {
         if (Looper.myLooper() != Looper.getMainLooper() || OWNERS.isEmpty()) return modifier;
         PinnedVideoComposeOwner owner = null;
         try {
             if (api == null) api = new Api(composer.getClass().getClassLoader());
             owner = OWNERS.get(api.consume.invoke(composer, api.localActivity));
-            if (owner == null || owner.closed || !api.actionType.isInstance(action)) return modifier;
+            if (owner == null || owner.closed || role != Action.PROGRESS && !api.actionType.isInstance(action)) {
+                return modifier;
+            }
             api.start.invoke(composer, REMEMBER ^ role.ordinal());
             try {
                 Object remembered = api.read.invoke(composer);
@@ -152,12 +168,13 @@ public final class PinnedVideoComposeOwner implements View.OnAttachStateChangeLi
                     api.write.invoke(composer, entry.observer);
                 }
                 entry.action = action;
+                entry.finish = finish;
                 entry.enabled = enabled;
                 owner.schedule();
                 Object requested = api.requestModifier.invoke(null, modifier, entry.requester);
                 Object focused = api.eventModifier.invoke(null, requested, entry.focusEvent);
                 Object positioned = api.drawing.positionModifier(focused, entry.layoutEvent);
-                return entry.draw.modifier(positioned);
+                return entry.seekDraw == null ? entry.draw.modifier(positioned) : entry.seekDraw.modifier(positioned);
             } finally {
                 api.end.invoke(composer);
             }
@@ -181,7 +198,10 @@ public final class PinnedVideoComposeOwner implements View.OnAttachStateChangeLi
     }
 
     @Override public void onWindowFocusChanged(boolean focused) {
-        if (!focused) finishReveal(false);
+        if (!focused) {
+            finishReveal(false);
+            seekMode.invalidate();
+        }
         schedule();
     }
 
@@ -196,13 +216,20 @@ public final class PinnedVideoComposeOwner implements View.OnAttachStateChangeLi
         if (closed || !host.isAttachedToWindow()) return;
         try {
             initialize();
+            Entry progress = entries.get(Action.PROGRESS);
+            if (seekBinding != null) seekBinding.controls(progress == null ? null : progress.action,
+                    progress == null ? null : progress.finish);
+            seekMode.modelChanged();
             EnumSet<Action> available = available();
-            if (revealReady == null) publish(available);
+            if (nativeHandoff) finishNativeHandoff(available);
+            else if (revealReady == null) publish(available);
             else if (!controlsVisible() || optionsOpen() || !host.hasWindowFocus()) finishReveal(false);
             else if (!available.isEmpty()) finishReveal(true);
             boolean active = host.hasWindowFocus() && !host.isInTouchMode();
             for (Entry entry : entries.values()) {
-                entry.draw.target(null, entry.focused, active && available.contains(entry.role));
+                boolean shown = active && available.contains(entry.role);
+                if (entry.seekDraw == null) entry.draw.target(null, entry.focused, shown);
+                else entry.seekDraw.render(entry.focused && shown, seekMode.isActive());
             }
         } catch (ReflectiveOperationException | RuntimeException failure) {
             disable(failure);
@@ -232,11 +259,31 @@ public final class PinnedVideoComposeOwner implements View.OnAttachStateChangeLi
         adapter.setModel(slots);
         for (Entry entry : entries.values()) entry.bind();
         input = new VideoControlsInput(this, new NavigationInputTarget(session.focus(), null));
+        try {
+            seekBinding = new VideoSeekBinding(model, model.getClass().getClassLoader(), this::usableSeek,
+                    editing -> {
+                        if (seekEditing != editing) {
+                            seekEditing = editing;
+                            session.router().cancelActivePresses();
+                            input.setContinuingInteraction(editing);
+                        } else if (editing) {
+                            suspendAutoHide(true);
+                        }
+                        schedule();
+                    });
+        } catch (ReflectiveOperationException failure) {
+            Log.w(TAG, "Actual video slider callbacks unavailable", failure);
+        }
         InputRouter.Target mode = new InputRouter.Target() {
             @Override public InputRouter.Policy policy(InputRouter.Key key) {
                 if (optionsOpen()) return InputRouter.Policy.DELEGATE;
+                seekMode.modelChanged();
+                if (seekMode.isActive()) return seekMode.policy(key);
                 NavigationGraph.Key focused = session.focus().confirmedFocus();
-                if (revealReady == null && controlsVisible() && key == InputRouter.Key.DOWN
+                if (revealReady == null && controlsVisible() && !session.focus().hasPendingFocus()
+                        && actualFocus(published) == null) return InputRouter.Policy.DELEGATE;
+                if (revealReady == null && controlsVisible() && !published.contains(Action.PROGRESS)
+                        && key == InputRouter.Key.DOWN
                         && (Action.BACKWARD.key.equals(focused) || Action.PLAY_PAUSE.key.equals(focused)
                                 || Action.FORWARD.key.equals(focused))) {
                     // This boundary hands off to the original progress UI and its native neighbors.
@@ -246,18 +293,60 @@ public final class PinnedVideoComposeOwner implements View.OnAttachStateChangeLi
             }
             @Override public void onInput(InputRouter.Key key, InputRouter.Gesture gesture,
                     int repeatIndex, long heldMillis) {
-                if (!optionsOpen()) input.onInput(key, gesture, repeatIndex, heldMillis);
+                if (optionsOpen()) return;
+                if (seekMode.isActive()) seekMode.onInput(key, gesture, repeatIndex, heldMillis);
+                else input.onInput(key, gesture, repeatIndex, heldMillis);
+            }
+
+            @Override public long repeatIntervalMillis(InputRouter.Key key, int nextRepeatIndex, long heldMillis) {
+                return seekMode.isActive() ? seekMode.repeatIntervalMillis(key, nextRepeatIndex, heldMillis)
+                        : input.repeatIntervalMillis(key, nextRepeatIndex, heldMillis);
             }
         };
         rtl = host.getLayoutDirection() == View.LAYOUT_DIRECTION_RTL;
         scope = session.enter(VideoPanelNavigation.graph(published, remembered, rtl), adapter, null, mode, null);
     }
 
+    private boolean usableSeek() {
+        Entry progress = entries.get(Action.PROGRESS);
+        return progress != null && progress.usable() && controlsVisible() && !optionsOpen()
+                && host.hasWindowFocus();
+    }
+
+    private Action actualFocus(EnumSet<Action> available) {
+        for (Entry entry : entries.values()) {
+            if (entry.focused && entry.usable() && available.contains(entry.role)) return entry.role;
+        }
+        return null;
+    }
+
+    private void yieldLostNativeFocus(Entry previous) {
+        if (closed || nativeHandoff || session == null || !session.isInputOwned(scope)
+                || session.focus().hasPendingFocus() || !previous.role.key.equals(session.focus().confirmedFocus())
+                || !controlsVisible() || optionsOpen() || actualFocus(published) != null) return;
+        // The cached cursor is still useful for restore, but this exact focus loss ends input ownership.
+        remembered = previous.role;
+        session.focus().adoptNativeFocus(VideoPanelNavigation.ROUTE, VideoPanelNavigation.SCOPE, null);
+        nativeHandoff = session.setNativeInput(scope, true);
+    }
+
+    private void finishNativeHandoff(EnumSet<Action> available) {
+        Action actual = actualFocus(available);
+        if (controlsVisible() && actual == null) return;
+        if (actual != null) remembered = actual;
+        // Replace the deferred graph while suspended. Resume on the exact physical control or an empty overlay.
+        replacement = true;
+        publish(available);
+        nativeHandoff = false;
+        session.setNativeInput(scope, false);
+    }
+
     private EnumSet<Action> available() {
         EnumSet<Action> available = EnumSet.noneOf(Action.class);
         if (controlsVisible() && !optionsOpen()) {
             for (Entry entry : entries.values()) {
-                if (entry.usable()) available.add(entry.role);
+                if (entry.usable() && (entry.role != Action.PROGRESS
+                        || seekBinding != null && seekBinding.snapshot() != null)) available.add(entry.role);
             }
         }
         return available;
@@ -336,7 +425,8 @@ public final class PinnedVideoComposeOwner implements View.OnAttachStateChangeLi
         if (closed) return;
         closed = true;
         // Restore native fade if a pending reveal held its job.
-        boolean pending = revealReady != null;
+        boolean pending = revealReady != null || seekMode.isActive();
+        seekMode.invalidate();
         if (input != null) input.close();
         if (pending) {
             try { resetFade.invoke(model); }
@@ -359,7 +449,8 @@ public final class PinnedVideoComposeOwner implements View.OnAttachStateChangeLi
         final Action role;
         final Object requester, observer, focusEvent, layoutEvent;
         final PinnedTopDraw draw;
-        Object action;
+        final VideoSeekDraw seekDraw;
+        Object action, finish;
         Object coordinates;
         NativeComposeControl control;
         boolean mounted, enabled, focused;
@@ -369,12 +460,20 @@ public final class PinnedVideoComposeOwner implements View.OnAttachStateChangeLi
             this.role = role;
             requester = api.requesterType.getConstructor().newInstance();
             observer = Proxy.newProxyInstance(api.observerType.getClassLoader(), new Class<?>[]{api.observerType}, this);
-            draw = new PinnedTopDraw(api.drawing, false);
+            draw = role == Action.PROGRESS ? null : new PinnedTopDraw(api.drawing, false);
+            seekDraw = role == Action.PROGRESS ? new VideoSeekDraw(api.requesterType.getClassLoader(), api.drawing) : null;
             focusEvent = api.drawing.callback(state -> {
+                boolean wasFocused = focused;
                 focused = state == api.active || state == api.captured;
                 if (control != null) control.onFocusChanged(focused);
                 if (focused && usable() && owner.controlsVisible() && !owner.optionsOpen()
                         && owner.host.hasWindowFocus()) owner.remembered = role;
+                if (!focused && role == Action.PROGRESS && owner.entries.get(role) == this) {
+                    owner.seekMode.invalidate();
+                }
+                if (wasFocused && !focused && owner.entries.get(role) == this) {
+                    owner.yieldLostNativeFocus(this);
+                }
                 owner.schedule();
             });
             layoutEvent = api.drawing.callback(value -> {
@@ -393,6 +492,7 @@ public final class PinnedVideoComposeOwner implements View.OnAttachStateChangeLi
                     mounted = true;
                     Entry previous = owner.entries.put(role, this);
                     if (previous != null && previous != this) {
+                        if (role == Action.PROGRESS) owner.seekMode.invalidate();
                         previous.close();
                         owner.replacement = owner.published.contains(role);
                     }
@@ -402,7 +502,11 @@ public final class PinnedVideoComposeOwner implements View.OnAttachStateChangeLi
                 case "e":
                 case "f":
                     mounted = false;
-                    if (owner.entries.remove(role, this)) owner.replacement |= owner.published.contains(role);
+                    if (owner.entries.remove(role, this)) {
+                        if (role == Action.PROGRESS) owner.seekMode.invalidate();
+                        owner.replacement |= owner.published.contains(role);
+                        if (focused) owner.yieldLostNativeFocus(this);
+                    }
                     close();
                     owner.schedule();
                     return null;
@@ -424,6 +528,9 @@ public final class PinnedVideoComposeOwner implements View.OnAttachStateChangeLi
 
         boolean activate() {
             if (!focused || !usable() || !owner.controlsVisible() || owner.optionsOpen()) return false;
+            if (role == Action.PROGRESS) {
+                return owner.seekBinding != null && owner.seekMode.begin(owner.seekBinding, VideoPanelNavigation.SEEK_RULES);
+            }
             try {
                 api.actionInvoke.invoke(action);
                 return true;
@@ -437,7 +544,8 @@ public final class PinnedVideoComposeOwner implements View.OnAttachStateChangeLi
             if (control != null) control.close();
             control = null;
             coordinates = null;
-            draw.dispose();
+            if (seekDraw == null) draw.dispose();
+            else seekDraw.render(false, false);
         }
     }
 

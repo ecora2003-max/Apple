@@ -199,6 +199,7 @@ public final class SettingsListOwner implements InvocationHandler {
 
     private void read(Object builder, List<?> items) throws ReflectiveOperationException {
         if (lastModel == items) return;
+        boolean storage = DownloadedMusicRows.owns(page.get());
         List<SettingsListOrder.Slot> groups = new ArrayList<>();
         Map<String, Object> actions = new LinkedHashMap<>();
         for (Object item : items) {
@@ -206,7 +207,7 @@ public final class SettingsListOwner implements InvocationHandler {
             List<?> children = grouped ? (List<?>) field(item, "c") : Collections.singletonList(item);
             List<String> roles = new ArrayList<>();
             for (Object row : children) {
-                String role = role(row);
+                String role = storage ? DownloadedMusicRows.identity(row) : role(row);
                 roles.add(role);
                 if (role != null) actions.put(role, row);
             }
@@ -287,8 +288,14 @@ public final class SettingsListOwner implements InvocationHandler {
         Object fragment = page.get();
         if (!remembered || fragment == null || !view.isAttachedToWindow() || !view.isShown()
                 || Boolean.TRUE.equals(fragment.getClass().getMethod("isHidden").invoke(fragment))
-                || !Boolean.TRUE.equals(fragment.getClass().getMethod("isResumed").invoke(fragment))
-                || indices.isEmpty()) return;
+                || !Boolean.TRUE.equals(fragment.getClass().getMethod("isResumed").invoke(fragment))) return;
+        if (indices.isEmpty()) {
+            if (handle != null && DownloadedMusicRows.owns(fragment)) {
+                entryRequested = false;
+                release();
+            }
+            return;
+        }
         boolean changed = !published.equals(indices) || !publishedBarriers.equals(barriers) || !regions.isRegistered(handle);
         if (changed) {
             Map<Key, RegisteredComponentAdapter.Slot> slots = new LinkedHashMap<>();

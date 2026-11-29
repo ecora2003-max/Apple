@@ -1,6 +1,12 @@
 # Implementierungsstand
 
-**Stand 29.11.2026 – kombinierte neunte Integrationswelle: statisch geprüft, Laufzeitabnahme der echten App offen.** Die TV-/ARMv7-Laufzeitsonde auf GitHub ist erfolgreich. Die neu integrierten Teilowner sind nicht mit vollständiger Routenabdeckung oder Freigabe gleichzusetzen.
+**Stand 29.11.2026 – kombinierte zehnte Integrationswelle: statisch geprüft, Laufzeitabnahme der echten App offen.** Die TV-/ARMv7-Laufzeitsonde auf GitHub ist erfolgreich. Die neu integrierten Teilowner sind nicht mit vollständiger Routenabdeckung oder Freigabe gleichzusetzen.
+
+## Zehnte Integrationswelle (P1–P3, P6, P7, P9)
+
+- [NAV-059–063](../DECISIONS.md): tatsächlicher Video-Seek mit nativer Bestätigung und exklusiver Fokusabgabe, moderne Download-Speicherzeilen, statische Lyrics-Leseoberfläche. Unabhängige QA-Korrekturen für PendingFocus-Nativabgabe, abgebrochene Shelf-Positionierung und sichtbare Mediathek-Unterlisten-Grenzen.
+- **45 JVM-Suiten, 15 Cross-Region-Szenarien, 11 Position-Szenarien, sieben Video-Szenarien, SDK/D8, 159 exakte Bridge-Deskriptoren, sequentielle DEX-Vergleiche, Atmos-Methodencode/25 ARMv7-Libs und ZIP/16-KiB-Alignment bestanden.** Privates unsigniertes Fixture SHA-256 `6019aba2630a0220f68064c257697934f311761ac41d4479f812b2fd59f666a5`. Negativkontrolle: unveränderter Coordinator scheitert am neuen Pending-Boundary-Test. Keine echte App-/Philips-Abnahme.
+- Offen: abweichende native Routen/Modelle, insbesondere verwandte Compose-Album-Shelves, native Video-Spurauswahl, Queue-/Kategorie-Reorder, Chart/Room/Sonderseiten, Formulare und vollständige Abnahme. Weitere Auditkorrekturen für Feed-Origin und Epoxy-Viewport in Arbeit. Private Runner-Übergabe fehlt.
 
 ## Neunte Integrationswelle (P5, P8)
 

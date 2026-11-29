@@ -10,13 +10,14 @@ public final class PositionFixtureTest {
         centersArtworkWithinNaturalBounds();
         positionsRowsAndLyricsInMeasuredPanes();
         anchorsShelfHeaderAndContentsAsOneGroup();
+        remeasuresShelfAfterCanceledVerticalMotion();
         alignsShelfCardsInReadingOrder();
         usesTheThirdHistoryRowAndNaturalEnd();
         replacesAndCancelsNativeMoves();
         keepsUnchangedTargetsAndUnaffectedAxes();
         jumpsToTheFinalOffsetWhenAnimationsAreOff();
         handlesSynchronousCompletionAndCancellation();
-        System.out.println("P3 position fixtures passed (10 scenarios, no native UI).");
+        System.out.println("P3 position fixtures passed (11 scenarios, no native UI).");
     }
 
     private static void usesMeasuredViewportAndGenreClip() {
@@ -78,6 +79,42 @@ public final class PositionFixtureTest {
 
         // A focus target larger than its viewport stays stable while covering it.
         at(225, PositionPlanner.ensureVisible(axis, span(55, 850)));
+    }
+
+    private static void remeasuresShelfAfterCanceledVerticalMotion() {
+        PositionController controller = new PositionController();
+        FixtureAxis vertical = new FixtureAxis();
+        FixtureAxis horizontal = new FixtureAxis();
+        vertical.offset = 200;
+        AxisSnapshot original = axis(80, 700, 0, 1000, vertical.offset);
+        double target = PositionPlanner.visualGroupBottom(original, span(345, 745), span(390, 730), 24);
+        at(269, target);
+        check(controller.position(controller.begin(), null, new Placement(vertical, target), false));
+        FixtureMotion obsolete = vertical.lastMove;
+
+        // The next native focus request cancels both axes while the first is moving.
+        vertical.offset = 240;
+        controller.cancel();
+        equal(1, obsolete.cancels);
+        AxisSnapshot interrupted = axis(80, 700, 0, 1000, vertical.offset);
+        // The next card is fully visible but the group anchor remains 29 px away.
+        target = PositionPlanner.visualGroupBottom(interrupted, span(305, 705), span(350, 690), 24);
+        at(269, target);
+        check(controller.position(controller.begin(), new Placement(horizontal, 120),
+                new Placement(vertical, target), false));
+        equal(2, vertical.animations);
+        obsolete.finish();
+        at(240, vertical.offset);
+        vertical.lastMove.finish();
+        at(269, vertical.offset);
+        // Once settled, recomputing the clamped anchor does not animate vertically again.
+        controller.cancel();
+        AxisSnapshot settled = axis(80, 700, 0, 1000, vertical.offset);
+        target = PositionPlanner.visualGroupBottom(settled, span(276, 676), span(321, 661), 24);
+        at(269, target);
+        check(controller.position(controller.begin(), new Placement(horizontal, 240),
+                new Placement(vertical, target), false));
+        equal(2, vertical.animations);
     }
 
     private static void alignsShelfCardsInReadingOrder() {

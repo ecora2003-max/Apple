@@ -8,7 +8,9 @@ import android.content.res.Configuration;
 import android.graphics.ColorFilter;
 import android.graphics.ColorMatrix;
 import android.graphics.ColorMatrixColorFilter;
+import android.graphics.Rect;
 import android.os.Handler;
+import android.os.IBinder;
 import android.os.Looper;
 import android.util.Log;
 import android.view.View;
@@ -31,12 +33,13 @@ import tv.applemusic.navigation.RegisteredComponentAdapter;
 import tv.applemusic.navigation.RegisteredComponentAdapter.Control;
 import tv.applemusic.navigation.RegisteredComponentAdapter.Plan;
 import tv.applemusic.navigation.WindowRouteCoordinator;
+import tv.applemusic.navigation.compose.PinnedTopComposeOwner;
 import tv.applemusic.navigation.host.AndroidWindowNavigation;
 import tv.applemusic.navigation.host.NativeViewControl;
 import tv.applemusic.navigation.host.PinnedRecyclerLayout;
+import tv.applemusic.navigation.player.MiniPlayerOwner;
 import tv.applemusic.navigation.position.IndexedContainer;
 import tv.applemusic.navigation.position.PositionController;
-import tv.applemusic.navigation.position.PositionPlanner;
 import tv.applemusic.navigation.position.PositionPlanner.AxisSnapshot;
 import tv.applemusic.navigation.position.PositionPlanner.Span;
 import tv.applemusic.navigation.visual.AndroidViewFocusBinding;
@@ -112,6 +115,7 @@ public final class LibraryListOwner {
     }
 
     private static final class Owner implements View.OnAttachStateChangeListener, PinnedRecyclerLayout.Placement {
+        final Activity activity;
         final View recycler;
         final Object original, fragment;
         final boolean details;
@@ -143,6 +147,7 @@ public final class LibraryListOwner {
 
         Owner(Object fragment, View recycler, Object original, Activity activity, boolean details)
                 throws ReflectiveOperationException {
+            this.activity = activity;
             this.original = original;
             this.recycler = recycler;
             this.fragment = fragment;
@@ -420,34 +425,42 @@ public final class LibraryListOwner {
             View target = ((NativeViewControl) control).view();
             recycler.postOnAnimation(() -> {
                 if (closed || request.isCancelled() || !target.isFocused() || !target.isShown()) return;
-                int[] listLocation = new int[2];
+                Span viewport = viewport();
+                if (viewport == null || viewport.length() <= 0 || target.getHeight() <= 0) return;
                 int[] targetLocation = new int[2];
-                recycler.getLocationInWindow(listLocation);
                 target.getLocationInWindow(targetLocation);
-                int start = listLocation[1] + recycler.getPaddingTop();
-                int end = listLocation[1] + recycler.getHeight() - recycler.getPaddingBottom();
-                if (end <= start || target.getHeight() <= 0) return;
-                Span viewport = new Span(start, end);
                 Span bounds = new Span(targetLocation[1], targetLocation[1] + target.getHeight());
-                if (request.restoreFrame != null && bounds.leading >= start && bounds.trailing <= end) return;
                 double offset = axis.currentOffset();
                 double extent = viewport.length() + bounds.length();
                 AxisSnapshot metrics = new AxisSnapshot(viewport, offset - extent, offset + extent, offset);
                 View image = columns > 1 ? artwork(target) : null;
-                double next;
+                Span imageBounds = null;
                 if (image != null && image.isShown() && image.getHeight() > 0) {
                     int[] location = new int[2];
                     image.getLocationInWindow(location);
-                    next = PositionPlanner.artworkCenter(metrics,
-                            new Span(location[1], location[1] + image.getHeight()), bounds);
-                } else if (columns > 1) {
-                    next = PositionPlanner.ensureVisible(metrics, bounds);
-                } else {
-                    next = PositionPlanner.rowBottom(metrics, bounds, bounds, gap);
+                    imageBounds = new Span(location[1], location[1] + image.getHeight());
                 }
+                double next = LibraryListPosition.target(metrics, bounds, imageBounds, columns > 1, gap,
+                        request.restoreFrame != null);
+                if (next == offset) return;
                 ready.accept(new Plan(null, new PositionController.Placement(axis, next),
                         !ValueAnimator.areAnimatorsEnabled()));
             });
+        }
+
+        private Span viewport() {
+            Rect visible = new Rect();
+            if (!recycler.getLocalVisibleRect(visible)) return null;
+            int[] location = new int[2];
+            recycler.getLocationInWindow(location);
+            int start = location[1] + Math.max(recycler.getPaddingTop(), visible.top);
+            int end = location[1] + Math.min(recycler.getHeight() - recycler.getPaddingBottom(), visible.bottom);
+            Span list = new Span(start, Math.max(start, end));
+            View decor = activity.getWindow().getDecorView();
+            IBinder windowToken = recycler.getWindowToken();
+            if (windowToken == null || !windowToken.equals(decor.getWindowToken())) return list;
+            return LibraryListPosition.viewport(list, PinnedTopComposeOwner.bottomInWindow(activity),
+                    MiniPlayerOwner.topInWindow(activity));
         }
 
         @Override public void cancel(FocusController.Request request) {

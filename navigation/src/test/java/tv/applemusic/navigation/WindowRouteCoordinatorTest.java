@@ -10,6 +10,7 @@ import tv.applemusic.navigation.NavigationGraph.Direction;
 import tv.applemusic.navigation.NavigationGraph.Key;
 import tv.applemusic.navigation.NavigationGraph.Layout;
 import tv.applemusic.navigation.NavigationGraph.Node;
+import tv.applemusic.navigation.mode.ViewportReadingMode;
 import tv.applemusic.navigation.position.PositionController;
 import tv.applemusic.navigation.input.InputRouter;
 
@@ -26,6 +27,7 @@ public final class WindowRouteCoordinatorTest {
         final Window window;
         boolean available = true;
         boolean pending;
+        FocusController.Request lastRequest;
         int clicks;
         int requests;
         Control(Window window) { this.window = window; }
@@ -33,6 +35,7 @@ public final class WindowRouteCoordinatorTest {
         @Override public boolean focused() { return window.focused == this; }
         @Override public FocusController.FocusResult requestFocus(FocusController.Request request) {
             requests++;
+            lastRequest = request;
             if (pending) return FocusController.FocusResult.PENDING_NATIVE;
             window.focus(this);
             return FocusController.FocusResult.CONFIRMED;
@@ -111,13 +114,63 @@ public final class WindowRouteCoordinatorTest {
         duplicateRegionCannotCorruptLiveOwner();
         nativeCombinedClickOnlyAtConfirmedKey();
         nativeBoundaryOnlyWithoutRegisteredMoveOrHold();
-        System.out.println("WindowRouteCoordinatorTest: 13 cross-region model scenarios passed");
+        readingViewportKeepsOuterRegionsAndPressesIsolated();
+        absentRegionBoundaryRequiresConfirmedNativeTarget();
+        System.out.println("WindowRouteCoordinatorTest: 15 cross-region model scenarios passed");
     }
 
     private static WindowRouteCoordinator.Exits exits(Region main, Key fixedDown) {
         return new WindowRouteCoordinator.Exits(Collections.singleton(main.key("one")),
                 Collections.singleton(main.group), Collections.emptySet(),
                 Collections.singleton(main.group), fixedDown);
+    }
+
+    private static void readingViewportKeepsOuterRegionsAndPressesIsolated() {
+        Window w = new Window();
+        Region top = new Region(w, "top", "tabs", "search");
+        Region lyrics = new Region(w, "lyrics", "viewport", "one", "report");
+        WindowRouteCoordinator.Handle toolbar = w.regions.registerTop(
+                top.graph(Layout.HORIZONTAL, "search"), top.adapter, top.key("search"));
+        WindowRouteCoordinator.Handle content = w.regions.registerContent(lyrics.graph(Layout.VERTICAL, "one"),
+                lyrics.adapter, lyrics.key("one"), exits(lyrics, null));
+        Key read = lyrics.key("one");
+        lyrics.nativeFocus("one", content);
+        WindowRouteCoordinator.Handle[] active = {null};
+        int[] movement = {0};
+        ViewportReadingMode mode = new ViewportReadingMode(
+                () -> w.regions.ownsInput(active[0]) && read.equals(w.session.focus().confirmedFocus()),
+                direction -> movement[0] += direction, () -> w.regions.remove(active[0]));
+        NavigationGraph panel = new NavigationGraph.Builder(lyrics.route, "lyrics:reading")
+                .group(lyrics.group, Layout.VERTICAL, Collections.singletonList(new Node(read, "READ", true)), read)
+                .entryItem(read).build();
+        active[0] = w.regions.registerPanel(panel, lyrics.adapter, read, mode);
+        InputRouter input = w.session.router();
+        check(input.handle(InputRouter.Key.DOWN, InputRouter.Phase.DOWN, 100), "read mode captures Down");
+        check(input.handle(InputRouter.Key.DOWN, InputRouter.Phase.REPEAT, 120), "quick repeat retained");
+        check(input.handle(InputRouter.Key.DOWN, InputRouter.Phase.REPEAT, 260), "later repeat retained");
+        check(movement[0] == 2 && read.equals(w.session.focus().confirmedFocus()),
+                "reading scroll does not focus report, and scroll repeats are cadence limited");
+        check(input.handle(InputRouter.Key.BACK, InputRouter.Phase.DOWN, 280), "read mode captures Back");
+        check(input.handle(InputRouter.Key.DOWN, InputRouter.Phase.REPEAT, 470), "previous Down stays owned");
+        check(input.handle(InputRouter.Key.DOWN, InputRouter.Phase.UP, 490), "previous Down release stays owned");
+        check(input.handle(InputRouter.Key.BACK, InputRouter.Phase.UP, 510), "mode-closing Back release stays owned");
+        check(movement[0] == 2 && w.regions.ownsInput(content), "exact viewport restored without stale motion");
+        check(!input.handle(InputRouter.Key.BACK, InputRouter.Phase.DOWN, 530), "next Back goes to native route");
+        move(w, Direction.UP, false, top.key("search"));
+        check(w.regions.ownsInput(toolbar), "outer toolbar is reachable again");
+        move(w, Direction.DOWN, false, read);
+        active[0] = w.regions.registerPanel(panel, lyrics.adapter, read, mode);
+        check(input.handle(InputRouter.Key.UP, InputRouter.Phase.DOWN, 550) && movement[0] == 1, "read scroll up");
+        w.session.suspend();
+        check(!input.handle(InputRouter.Key.DOWN, InputRouter.Phase.DOWN, 600), "native modal outranks reading");
+        check(input.handle(InputRouter.Key.UP, InputRouter.Phase.REPEAT, 720) && movement[0] == 1,
+                "suspended mode does not process held scroll");
+        w.regions.remove(active[0]);
+        w.session.resume();
+        check(w.regions.ownsInput(content) && read.equals(w.session.focus().confirmedFocus()),
+                "native modal return can keep the original viewport without reviving reading");
+        check(input.handle(InputRouter.Key.UP, InputRouter.Phase.UP, 740), "suspended read press release retained");
+        w.session.close();
     }
 
     private static void topMainBottomRestoreExactOrigin() {
@@ -407,6 +460,30 @@ public final class WindowRouteCoordinatorTest {
         check(input.handle(InputRouter.Key.UP, InputRouter.Phase.DOWN, 1200), "known top edge remains owned");
         check(input.handle(InputRouter.Key.UP, InputRouter.Phase.UP, 1250), "known top edge handles short release");
         check(w.session.focus().confirmedFocus().equals(top.key("new")), "short Up reaches known active tab");
+    }
+
+    private static void absentRegionBoundaryRequiresConfirmedNativeTarget() {
+        Window w = new Window();
+        Region main = new Region(w, "library", "list", "one", "two");
+        WindowRouteCoordinator.Handle handle = w.regions.registerContent(main.graph(Layout.VERTICAL, "two"),
+                main.adapter, main.key("two"), exits(main, null));
+        main.nativeFocus("two", handle);
+        InputRouter input = w.session.router();
+        main.controls.get(main.key("one")).pending = true;
+        check(input.handle(InputRouter.Key.UP, InputRouter.Phase.DOWN, 0), "registered neighbor owned");
+        check(input.handle(InputRouter.Key.UP, InputRouter.Phase.UP, 50), "registered neighbor release owned");
+        check(main.key("one").equals(w.session.focus().logicalFocus()) && w.session.focus().hasPendingFocus(),
+                "first row requested but not yet confirmed");
+        check(input.handle(InputRouter.Key.UP, InputRouter.Phase.DOWN, 100),
+                "unbound top must not receive direction from old native focus");
+        check(input.handle(InputRouter.Key.UP, InputRouter.Phase.UP, 150), "pending sequence consumed");
+        Control realized = main.controls.get(main.key("one"));
+        realized.pending = false;
+        w.focus(realized);
+        main.adapter.completeFocus(main.bindings.get(main.key("one")), realized.lastRequest, true);
+        w.regions.focused(handle, main.key("one"));
+        check(!input.handle(InputRouter.Key.UP, InputRouter.Phase.DOWN, 200), "confirmed boundary delegates");
+        check(!input.handle(InputRouter.Key.UP, InputRouter.Phase.UP, 250), "native owns release");
     }
 
     private static void independentNativeFocusCapturesContentOrigin() {

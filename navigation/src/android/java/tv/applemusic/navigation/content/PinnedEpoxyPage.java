@@ -210,7 +210,6 @@ public final class PinnedEpoxyPage implements AutoCloseable, View.OnAttachStateC
     private Map<Key, ContentSections.Positioning> positions = Collections.emptyMap();
     private Key publishedEntry, nativeInputKey;
     private boolean closed, started, didEnter;
-    private String positionedVisualGroup;
     private FocusController.Request pending;
     private Consumer<Boolean> pendingCallback;
     private EpoxyFocusRealization realization;
@@ -482,7 +481,6 @@ public final class PinnedEpoxyPage implements AutoCloseable, View.OnAttachStateC
         for (Watch shelf : shelves.values()) retainOffsetAndClose(shelf);
         shelves.clear();
         beforeAction = null;
-        positionedVisualGroup = null;
     }
 
     @Override public void close() {
@@ -838,7 +836,6 @@ public final class PinnedEpoxyPage implements AutoCloseable, View.OnAttachStateC
         View focused = binding.mount.view;
         View row = binding.mount.row;
         PositionController.Placement horizontal = null, vertical = null;
-        boolean sameShelf = policy.visualGroup != null && policy.visualGroup.equals(positionedVisualGroup);
         if (binding.target.column >= 0 && policy.shelfLeading) {
             api.stop.invoke(row);
             Span card = span(binding.mount.holder, row, true);
@@ -852,23 +849,20 @@ public final class PinnedEpoxyPage implements AutoCloseable, View.OnAttachStateC
                     : PositionPlanner.ensureVisible(axis(viewport, metrics, oldOffset), shifted(card, metrics[0] - oldOffset));
             horizontal = placement(row, binding.mount.holder, focused, true, metrics, desired);
         }
-        boolean horizontalStep = request.direction == NavigationGraph.Direction.LEFT
-                || request.direction == NavigationGraph.Direction.RIGHT;
-        if (!sameShelf || !horizontalStep) {
-            api.stop.invoke(recycler);
-            Span viewport = viewport(recycler, false);
-            Span focusBounds = span(focused, recycler, false);
-            PositionController.Placement offset = verticalPlacement(request, binding, policy,
-                    recycler, row, focused, viewport, focusBounds, sameShelf);
-            vertical = offset;
-        }
-        positionedVisualGroup = policy.visualGroup;
+        // A new focus transaction may have canceled the preceding vertical motion.
+        // Re-measure the native group, never treat a planned anchor as attained.
+        // PositionController performs no movement when the measured offset already
+        // equals the current clamped target, preserving a settled shelf on Right/Left.
+        api.stop.invoke(recycler);
+        Span viewport = viewport(recycler, false);
+        Span focusBounds = span(focused, recycler, false);
+        vertical = verticalPlacement(request, binding, policy, recycler, row, focused, viewport, focusBounds);
         return new RegisteredComponentAdapter.Plan(horizontal, vertical, reduceMotion());
     }
 
     private PositionController.Placement verticalPlacement(FocusController.Request request, Binding binding,
             ContentSections.Positioning policy, View recycler, View row, View focused,
-            Span viewport, Span focusBounds, boolean sameShelf) throws ReflectiveOperationException {
+            Span viewport, Span focusBounds) throws ReflectiveOperationException {
         int[] metrics = scrollMetrics(recycler, false);
         PositionPlanner.AxisSnapshot axis = axis(viewport, metrics);
         Integer oldOffset = restore(request, route);
@@ -886,8 +880,6 @@ public final class PinnedEpoxyPage implements AutoCloseable, View.OnAttachStateC
             View title = rowAt(unit.title), carousel = rowAt(unit.list);
             if (carousel == null || unit.title >= 0 && title == null) {
                 desired = PositionPlanner.ensureVisible(axis, focusBounds);
-            } else if (sameShelf && focusBounds.leading >= viewport.leading && focusBounds.trailing <= viewport.trailing) {
-                return null;
             } else {
                 Span contents = span(carousel, recycler, false);
                 Span whole = title == null ? contents

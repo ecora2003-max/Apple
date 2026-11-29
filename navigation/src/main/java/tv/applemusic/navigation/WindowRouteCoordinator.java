@@ -499,30 +499,33 @@ public final class WindowRouteCoordinator {
                 // Until a native region is implemented, only its explicit transition
                 // boundary delegates to the original host. No fallback target search.
                 if (current != null) {
+                    boolean confirmedNativeTarget = !session.focus().hasPendingFocus()
+                            && current.equals(session.focus().confirmedFocus())
+                            && current.equals(adapter.nativeFocusedKey());
                     if (key == InputRouter.Key.OK && main != null
                             && main.exits.nativeOkKeys.contains(current)) {
-                        return !session.focus().hasPendingFocus()
-                                && current.equals(session.focus().confirmedFocus())
-                                && current.equals(adapter.nativeFocusedKey())
-                                ? InputRouter.Policy.DELEGATE : InputRouter.Policy.CONSUME;
+                        return confirmedNativeTarget ? InputRouter.Policy.DELEGATE : InputRouter.Policy.CONSUME;
                     }
                     if (main != null && key.isDirection()) {
                         Direction direction = Direction.valueOf(key.name());
                         Set<Direction> nativeAtOrigin = main.exits.nativeDirections.get(current);
                         if (nativeAtOrigin != null && nativeAtOrigin.contains(direction)
                                 && !session.focus().hasShortMove(direction) && !session.focus().reservesHold(direction)) {
-                            return !session.focus().hasPendingFocus()
-                                    && current.equals(session.focus().confirmedFocus())
-                                    && current.equals(adapter.nativeFocusedKey())
-                                    ? InputRouter.Policy.DELEGATE : InputRouter.Policy.CONSUME;
+                            return confirmedNativeTarget ? InputRouter.Policy.DELEGATE : InputRouter.Policy.CONSUME;
                         }
                     }
                     if (key == InputRouter.Key.UP && top == null && main != null
-                            && main.exits.shortUp.contains(current)) return InputRouter.Policy.DELEGATE;
+                            && main.exits.shortUp.contains(current)) {
+                        return confirmedNativeTarget ? InputRouter.Policy.DELEGATE : InputRouter.Policy.CONSUME;
+                    }
                     if (key == InputRouter.Key.DOWN && main == null && top != null
-                            && top.graph.available(current) != null) return InputRouter.Policy.DELEGATE;
+                            && top.graph.available(current) != null) {
+                        return confirmedNativeTarget ? InputRouter.Policy.DELEGATE : InputRouter.Policy.CONSUME;
+                    }
                     if (key == InputRouter.Key.UP && main == null && bottom != null
-                            && bottom.graph.available(current) != null) return InputRouter.Policy.DELEGATE;
+                            && bottom.graph.available(current) != null) {
+                        return confirmedNativeTarget ? InputRouter.Policy.DELEGATE : InputRouter.Policy.CONSUME;
+                    }
                 }
                 return standard.policy(key);
             }
