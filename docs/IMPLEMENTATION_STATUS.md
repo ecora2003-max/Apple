@@ -1,6 +1,13 @@
 # Implementierungsstand
 
-**Stand 29.11.2026 – kombinierte sechste Integrationswelle: statisch geprüft, Laufzeitabnahme der echten App offen.** Die TV-/ARMv7-Laufzeitsonde auf GitHub ist erfolgreich. Die neu integrierten Teilowner sind nicht mit vollständiger Routenabdeckung oder Freigabe gleichzusetzen.
+**Stand 29.11.2026 – kombinierte siebte Integrationswelle: statisch geprüft, Laufzeitabnahme der echten App offen.** Die TV-/ARMv7-Laufzeitsonde auf GitHub ist erfolgreich. Die neu integrierten Teilowner sind nicht mit vollständiger Routenabdeckung oder Freigabe gleichzusetzen.
+
+## Siebte Integrationswelle (P4, P7, P8)
+
+- [NAV-045–047](../DECISIONS.md): tatsächlich verlinkte Neu-Überschriften und Karten einer LazyColumn-Gruppe; regulärer nativer Playlist-Picker samt festem Suchfeld und IME; Haupteinstellungen/Crossfade-Optionen, native Atmos-Preference-Liste. Das gerätespezifische externe EQ-Systempanel bleibt original.
+- **38 JVM-Suiten, 13 Cross-Region-Szenarien, 20 Toolbar-Assertions, SDK/D8, 130 exakte Bridge-Deskriptoren, sequentielle DEX-Prüfung, unveränderter Atmos-Methodencode und alle 25 ARMv7-Libs, 16-KiB-Alignment bestanden.** Privates unsigniertes Fixture SHA-256 `2b1693d70e02ba9681a198324bcb80a6c7c3e68670ccc43e992389c28478a321`.
+- In Arbeit: Video-Steuerung, weitere Radio-CTA-Nachbarschaften, Compose-Album-Header und Paging-Zeilen, Download-Modal, Crossfade-Edit-Modus. Weitere Varianten und tatsächliche UI-Erreichbarkeit offen.
+- [CI 46319534505](https://github.com/ecora2003-max/Apple/actions/runs/46319534505) prüft ein synthetisches, begrenztes Recorder-Warmup; die Schwellen sind unverändert. Ausschließlich bei vollständig bestandener Probe werden maskierte synthetische Frame-Derivate und Messdaten veröffentlicht. Private App-/Philips-Abnahme weiterhin ausstehend.
 
 ## Sechste Integrationswelle (P4, P5, P6, P7)
 

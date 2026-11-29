@@ -42,6 +42,7 @@ public final class NewEditorialShelfOwner {
     private static final int REMEMBER_LIST = 0x32a27d65;
     private static final int REMEMBER_ROW = 0x266a61d7;
     private static final int REMEMBER_PAGE = 0x4d7fdcb0;
+    private static final int REMEMBER_HEADING = 0x6ba83196;
     private static final List<Source> SOURCES = new ArrayList<>();
     private static final Map<Activity, NewEditorialPage> PAGES = new WeakHashMap<>();
     private static Api api;
@@ -55,7 +56,7 @@ public final class NewEditorialShelfOwner {
             Object section = field(renderer, "c");
             Object id = call(section, "getId");
             if (!(id instanceof String) || ((String) id).isEmpty() || find(action) != null) return;
-            SOURCES.add(new Source((String) id, section, action, field(renderer, "e") != null));
+            SOURCES.add(new Source((String) id, section, action, field(renderer, "e")));
         } catch (ReflectiveOperationException | RuntimeException error) {
             Log.w(LOG, "Native New editorial shelf model unavailable", error);
         }
@@ -98,6 +99,45 @@ public final class NewEditorialShelfOwner {
         PAGES.values().removeIf(candidate -> candidate == page);
     }
 
+    /** Extends only the New heading click bound by the original room-link callback. */
+    public static Object heading(Object modifier, Object route, Object click, Object composer) {
+        if (!mainThread() || route == null || click == null || !"O9.k".equals(route.getClass().getName())) {
+            return modifier;
+        }
+        Source source = findHeading(route);
+        if (source == null || api == null) return modifier;
+        try {
+            Object nativeActivity = api.consume.invoke(composer, api.localActivity);
+            Object nativeView = api.consume.invoke(composer, api.localView);
+            if (!(nativeActivity instanceof Activity) || !(nativeView instanceof View)) return modifier;
+            NewEditorialPage page = PAGES.get((Activity) nativeActivity);
+            View view = (View) nativeView;
+            if (page == null || page.indexOf(source.section.get(), view) < 0) return modifier;
+            api.start.invoke(composer, REMEMBER_HEADING);
+            try {
+                Heading heading = remembered(composer, Heading.class);
+                if (heading == null || heading.source != source || heading.page != page) {
+                    heading = new Heading(source, page, view, click);
+                    api.remember.invoke(composer, heading.observer);
+                } else {
+                    heading.click = click;
+                }
+                source.heading = new WeakReference<>(heading);
+                Object requested = api.requesterModifier.invoke(null, modifier, heading.requester);
+                Object observed = api.focusModifier.invoke(null, requested, heading.focus);
+                if (Boolean.TRUE.equals(api.getState.invoke(heading.tint)) && !view.isInTouchMode()) {
+                    return api.headingBackground.invoke(null, observed, 0x90a7a7aa00000000L, api.headingShape);
+                }
+                return observed;
+            } finally {
+                api.end.invoke(composer);
+            }
+        } catch (ReflectiveOperationException | RuntimeException error) {
+            Log.w(LOG, "Native New editorial heading unavailable", error);
+            return modifier;
+        }
+    }
+
     private static boolean television(Activity window) {
         return (window.getResources().getConfiguration().uiMode & Configuration.UI_MODE_TYPE_MASK)
                 == Configuration.UI_MODE_TYPE_TELEVISION;
@@ -122,7 +162,7 @@ public final class NewEditorialShelfOwner {
             source.updateModel((List<?>) rows);
             if (source.ids.isEmpty() || !source.inWindow((View) nativeView)) return;
             NewEditorialPage page = PAGES.get(window);
-            int sectionIndex = page == null || source.linkedHeading
+            int sectionIndex = page == null || source.linkedHeading && source.heading.get() == null
                     ? -1 : page.indexOf(source.section.get(), (View) nativeView);
             rememberList(source, state, composer, (View) nativeView, sectionIndex < 0 ? null : page, sectionIndex);
         } catch (ReflectiveOperationException | RuntimeException error) {
@@ -200,6 +240,16 @@ public final class NewEditorialShelfOwner {
         return null;
     }
 
+    private static Source findHeading(Object route) {
+        Source result = null;
+        for (Iterator<Source> it = SOURCES.iterator(); it.hasNext();) {
+            Source source = it.next();
+            if (source.callback.get() == null) it.remove();
+            else if (source.headingAction.get() == route) result = source;
+        }
+        return result;
+    }
+
     private static boolean mainThread() { return Looper.myLooper() == Looper.getMainLooper(); }
 
     private static Object field(Object object, String name) throws ReflectiveOperationException {
@@ -212,17 +262,19 @@ public final class NewEditorialShelfOwner {
 
     static final class Source {
         WeakReference<Activity> activity = new WeakReference<>(null);
-        final WeakReference<Object> section, callback;
+        final WeakReference<Object> section, callback, headingAction;
         final String group;
         final boolean linkedHeading;
         WeakReference<ListBinding> binding = new WeakReference<>(null);
+        WeakReference<Heading> heading = new WeakReference<>(null);
         List<NavigationGraph.Key> ids = Collections.emptyList();
 
-        Source(String editorialId, Object section, Object callback, boolean linkedHeading) {
+        Source(String editorialId, Object section, Object callback, Object headingAction) {
             group = ROUTE + ":" + editorialId;
             this.section = new WeakReference<>(section);
             this.callback = new WeakReference<>(callback);
-            this.linkedHeading = linkedHeading;
+            this.linkedHeading = headingAction != null;
+            this.headingAction = new WeakReference<>(headingAction);
         }
 
         boolean inWindow(View view) {
@@ -245,6 +297,66 @@ public final class NewEditorialShelfOwner {
                 keys.add(new NavigationGraph.Key(group, (String) id));
             }
             this.ids = keys;
+        }
+    }
+
+    static final class Heading extends Lifecycle {
+        final Source source;
+        final NewEditorialPage page;
+        final WeakReference<View> view;
+        final NavigationGraph.Key key;
+        final Object requester, focus, tint;
+        Object click;
+        NativeComposeControl control;
+        boolean focused;
+
+        Heading(Source source, NewEditorialPage page, View view, Object click) throws ReflectiveOperationException {
+            this.source = source;
+            this.page = page;
+            this.view = new WeakReference<>(view);
+            this.click = click;
+            key = new NavigationGraph.Key(source.group + ":heading", "title");
+            requester = api.requester.getConstructor().newInstance();
+            tint = api.createState.invoke(null, false);
+            focus = api.callback((proxy, method, args) -> {
+                focused = args[0] == api.active || args[0] == api.captured;
+                if (control != null) control.onFocusChanged(focused);
+                api.setState.invoke(tint, focused);
+                page.post();
+                return api.unit;
+            });
+        }
+
+        @Override void attached() { page.post(); }
+        @Override void detached() { close(); page.post(); }
+
+        boolean usable() {
+            View surface = view.get();
+            return live && page.live && surface != null && surface.isAttachedToWindow() && surface.isShown()
+                    && source.heading.get() == this && page.indexOf(source.section.get(), surface) >= 0;
+        }
+
+        void bind(RegisteredComponentAdapter adapter) {
+            if (control != null || !usable()) return;
+            control = new NativeComposeControl(adapter, key, ROUTE, SCOPE, this::usable, this::activate,
+                    new PinnedComposeRequester(requester));
+            control.onFocusChanged(focused);
+        }
+
+        boolean activate() {
+            if (!focused || !usable()) return false;
+            try {
+                api.action.invoke(click);
+                return true;
+            } catch (ReflectiveOperationException | RuntimeException error) {
+                Log.w(LOG, "Original New editorial heading failed", error);
+                return false;
+            }
+        }
+
+        void close() {
+            if (control != null) control.close();
+            control = null;
         }
     }
 
@@ -478,8 +590,8 @@ public final class NewEditorialShelfOwner {
     }
 
     private static final class Api extends FeedRetryOwner.Api {
-        final Method directIndex, firstOffset, outerReveal;
-        final Object localActivity;
+        final Method directIndex, firstOffset, outerReveal, headingBackground;
+        final Object localActivity, headingShape;
         Api(ClassLoader loader) throws ReflectiveOperationException {
             super(loader);
             Class<?> pager = Class.forName("X.S", false, loader);
@@ -487,6 +599,10 @@ public final class NewEditorialShelfOwner {
             firstOffset = pager.getMethod("l");
             Class<?> outer = Class.forName("U.P", false, loader);
             outerReveal = outer.getMethod("l", int.class, int.class, boolean.class);
+            Class<?> modifier = Class.forName("O0.i", false, loader);
+            headingBackground = Class.forName("K.v", false, loader).getMethod("b",
+                    modifier, long.class, Class.forName("V0.g0", false, loader));
+            headingShape = Class.forName("a0.h", false, loader).getMethod("a", float.class).invoke(null, 8f);
             localActivity = Class.forName("f.h", false, loader).getField("a").get(null);
         }
     }

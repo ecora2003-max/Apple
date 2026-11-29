@@ -34,6 +34,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.WeakHashMap;
+import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
 
 import tv.applemusic.navigation.FocusController;
@@ -76,9 +77,10 @@ public final class PinnedEpoxyPage implements AutoCloseable, View.OnAttachStateC
         final int[] resources;
         final Object parent, item;
         final FocusStyle.Role role;
+        final FixedControl fixed;
 
         Target(Key key, int row, Object parent, int column, Object item, int[] resources,
-                FocusStyle.Role role) {
+                FocusStyle.Role role, FixedControl fixed) {
             this.key = key;
             this.row = row;
             this.parent = parent;
@@ -86,6 +88,23 @@ public final class PinnedEpoxyPage implements AutoCloseable, View.OnAttachStateC
             this.item = item;
             this.resources = resources;
             this.role = role;
+            this.fixed = fixed;
+        }
+    }
+
+    private static final class FixedControl {
+        final View view, drawing;
+        final BooleanSupplier action, nativeInput;
+
+        FixedControl(View view, View drawing, BooleanSupplier action, BooleanSupplier nativeInput) {
+            this.view = view;
+            this.drawing = drawing;
+            this.action = action;
+            this.nativeInput = nativeInput;
+        }
+
+        boolean available() {
+            return view.isAttachedToWindow() && view.isLaidOut() && view.isShown() && view.isEnabled();
         }
     }
 
@@ -121,11 +140,22 @@ public final class PinnedEpoxyPage implements AutoCloseable, View.OnAttachStateC
         public Node card(String group, String id, int index, int childIndex, Object child, int resource) {
             return add(group, id, index, childIndex, child, new int[]{resource}, FocusStyle.Role.MEDIA);
         }
+        /** A layout-owned view outside the RecyclerView, with its own exact native action. */
+        public Node fixed(String group, String id, View view, View drawing, FocusStyle.Role role,
+                BooleanSupplier action, BooleanSupplier nativeInput) {
+            FixedControl control = new FixedControl(view, drawing, action, nativeInput);
+            if (!control.available()) return null;
+            Key key = new Key(route + "/" + group, id);
+            if (targets.put(key, new Target(key, -1, null, -1, null, new int[0], role, control)) != null) {
+                throw new IllegalArgumentException("Duplicate native key");
+            }
+            return new Node(key, role.name(), true);
+        }
         private Node add(String group, String id, int index, int childIndex, Object item,
                 int[] resources, FocusStyle.Role role) {
             Key key = new Key(route + "/" + group, id);
             if (targets.put(key, new Target(key, index, rows.get(index), childIndex,
-                    item, resources, role)) != null) throw new IllegalArgumentException("Duplicate native key");
+                    item, resources, role, null)) != null) throw new IllegalArgumentException("Duplicate native key");
             return new Node(key, role.name(), true);
         }
         public boolean hasNativeAction(int row, int... resources) throws ReflectiveOperationException {
@@ -178,7 +208,7 @@ public final class PinnedEpoxyPage implements AutoCloseable, View.OnAttachStateC
     private WindowRouteCoordinator.Handle handle;
     private Model current;
     private Map<Key, ContentSections.Positioning> positions = Collections.emptyMap();
-    private Key publishedEntry;
+    private Key publishedEntry, nativeInputKey;
     private boolean closed, started, didEnter;
     private String positionedVisualGroup;
     private FocusController.Request pending;
@@ -281,6 +311,8 @@ public final class PinnedEpoxyPage implements AutoCloseable, View.OnAttachStateC
         }
     }
 
+    public void fixedInputChanged() { scheduleFocus(); }
+
     private void refreshSafely() {
         if (closed) return;
         try {
@@ -315,7 +347,8 @@ public final class PinnedEpoxyPage implements AutoCloseable, View.OnAttachStateC
             if (graph.available(target.key) == null) throw new IllegalArgumentException("Unreachable native target");
             if (graph.move(target.key, NavigationGraph.Direction.UP, false, id -> null) == null) top.add(target.key);
             groups.add(target.key.group);
-            String container = target.column < 0 ? route : shelfId(target.parent);
+            String container = target.fixed != null ? route + ":fixed:" + target.key
+                    : target.column < 0 ? route : shelfId(target.parent);
             registerContainer(container);
             slots.put(target.key, new RegisteredComponentAdapter.Slot(container, slotIndex(target)));
         }
@@ -358,6 +391,14 @@ public final class PinnedEpoxyPage implements AutoCloseable, View.OnAttachStateC
         Map<Integer, View> rows = new LinkedHashMap<>();
         Set<View> activeShelves = Collections.newSetFromMap(new IdentityHashMap<>());
         for (Target target : next.targets.values()) {
+            if (target.fixed != null) {
+                View view = target.fixed.view;
+                if (target.fixed.available()) {
+                    if (!actions.add(view)) throw new IllegalArgumentException("Two model keys claim one native action");
+                    actual.put(target.key, new Mount(view, view, view));
+                }
+                continue;
+            }
             if (!rows.containsKey(target.row)) rows.put(target.row, outer.holder(target.row, target.parent));
             View row = rows.get(target.row);
             if (row == null) continue;
@@ -410,7 +451,21 @@ public final class PinnedEpoxyPage implements AutoCloseable, View.OnAttachStateC
                 && !focused.equals(beforeAction.focus.key)) beforeAction = null;
         if (focused != null) coordinator.focused(handle, focused);
         else coordinator.reconcile();
+        updateFixedInput(focused);
         presentation.context(focused != null && coordinator.ownsInput(handle), true, reduceMotion());
+    }
+
+    private void updateFixedInput(Key focused) {
+        if (current == null) return;
+        Key owner = nativeInputKey == null ? focused : nativeInputKey;
+        Target target = current.targets.get(owner);
+        boolean wantsNativeInput = target != null && target.fixed != null && target.fixed.nativeInput.getAsBoolean();
+        if (nativeInputKey == null) {
+            if (wantsNativeInput && coordinator.setNativeInput(handle, true)) nativeInputKey = owner;
+        } else if (!wantsNativeInput) {
+            coordinator.setNativeInput(handle, false);
+            nativeInputKey = null;
+        }
     }
 
     private void suspend() {
@@ -420,6 +475,7 @@ public final class PinnedEpoxyPage implements AutoCloseable, View.OnAttachStateC
             coordinator.remove(handle);
             handle = null;
         }
+        nativeInputKey = null;
         finish(false);
         for (Binding binding : bindings.values()) binding.close();
         bindings.clear();
@@ -468,7 +524,9 @@ public final class PinnedEpoxyPage implements AutoCloseable, View.OnAttachStateC
         return route + ":shelf:" + api.id.getLong(nativeRow);
     }
 
-    private static int slotIndex(Target target) { return target.column < 0 ? target.row : target.column; }
+    private static int slotIndex(Target target) {
+        return target.fixed != null ? 0 : target.column < 0 ? target.row : target.column;
+    }
 
     private void rememberFrame(NavigationHistory.Frame frame) {
         if (frame != null && route.equals(frame.route) && frame.focus != null
@@ -488,7 +546,7 @@ public final class PinnedEpoxyPage implements AutoCloseable, View.OnAttachStateC
         @Override public void materialize(int index, FocusController.Request request, Consumer<Boolean> ready) {
             finish(false);
             Target target = current == null ? null : current.targets.get(request.target.key);
-            if (target == null || slotIndex(target) != index) {
+            if (target == null || target.fixed != null || slotIndex(target) != index) {
                 ready.accept(false);
                 return;
             }
@@ -575,13 +633,21 @@ public final class PinnedEpoxyPage implements AutoCloseable, View.OnAttachStateC
             control = new NativeViewControl(adapter, target.key, route, "content", view, this::activate);
             control.bindPresentation(presentation, target.role, view,
                     () -> new AndroidViewFocusBinding.Flags(view.isSelected(), view.isActivated(), false, false),
-                    new ContentDrawing(view, target.role, target.column >= 0));
+                    new ContentDrawing(target.fixed == null ? view : target.fixed.drawing,
+                            target.role, target.column >= 0));
         }
 
         private boolean activate() {
-            if (closed || bindings.get(target.key) != this || !mount.view.isFocused() || !actionable(mount.view)) return false;
+            if (closed || bindings.get(target.key) != this || !mount.view.isFocused()) return false;
             try {
                 Target live = current.targets.get(target.key);
+                if (live != null && live.fixed != null) {
+                    boolean invoked = live.fixed.view == mount.view && live.fixed.available()
+                            && live.fixed.action.getAsBoolean();
+                    if (invoked) reconcile();
+                    return invoked;
+                }
+                if (!actionable(mount.view)) return false;
                 if (live == null || !matchesCommitted(nativeAdapter, live.row, live.parent)
                         || outer.holder(live.row, live.parent) != mount.row) return false;
                 if (live.column >= 0) {
@@ -765,7 +831,9 @@ public final class PinnedEpoxyPage implements AutoCloseable, View.OnAttachStateC
     private RegisteredComponentAdapter.Plan measuredPlan(FocusController.Request request, Binding binding)
             throws ReflectiveOperationException {
         ContentSections.Positioning policy = positions.get(binding.target.key);
-        if (policy == null) return new RegisteredComponentAdapter.Plan(null, null, reduceMotion());
+        if (policy == null || binding.target.fixed != null) {
+            return new RegisteredComponentAdapter.Plan(null, null, reduceMotion());
+        }
         View recycler = outer.recycler;
         View focused = binding.mount.view;
         View row = binding.mount.row;

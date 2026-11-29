@@ -29,6 +29,8 @@ import tv.applemusic.navigation.NavigationGraph.Direction;
 import tv.applemusic.navigation.NavigationGraph.Key;
 import tv.applemusic.navigation.RegisteredComponentAdapter;
 import tv.applemusic.navigation.WindowRouteCoordinator;
+import tv.applemusic.navigation.feed.EditorialShelfOrder.Section;
+import tv.applemusic.navigation.feed.NewEditorialShelfOwner.Heading;
 import tv.applemusic.navigation.feed.NewEditorialShelfOwner.ListBinding;
 import tv.applemusic.navigation.feed.NewEditorialShelfOwner.Row;
 import tv.applemusic.navigation.host.AndroidWindowNavigation;
@@ -51,7 +53,7 @@ final class NewEditorialPage extends NewEditorialShelfOwner.Lifecycle {
     private WindowRouteCoordinator.Handle handle;
     private RegisteredComponentAdapter adapter;
     private FocusController focus;
-    private NavigableMap<Integer, List<Key>> bound = new TreeMap<>();
+    private NavigableMap<Integer, Section> bound = new TreeMap<>();
     private Pending pending;
 
     NewEditorialPage(Activity activity, View view, Object state, Method revealSection) {
@@ -111,12 +113,14 @@ final class NewEditorialPage extends NewEditorialShelfOwner.Lifecycle {
             post();
             return;
         }
+        Heading heading = list.source.heading.get();
+        if (list.source.linkedHeading && (heading == null || !heading.usable())) return;
         Shelf shelf = shelves.get(list.sectionIndex);
         if (shelf == null) {
             shelf = new Shelf(list.sectionIndex, list.source.group);
             shelves.put(list.sectionIndex, shelf);
         }
-        shelf.keys = new ArrayList<>(list.source.ids);
+        shelf.model = new Section(heading == null ? null : heading.key, list.source.ids);
         shelf.binding = new WeakReference<>(list);
         post();
     }
@@ -151,6 +155,11 @@ final class NewEditorialPage extends NewEditorialShelfOwner.Lifecycle {
         for (Shelf shelf : shelves.values()) {
             ListBinding list = shelf.current();
             if (list == null) continue;
+            Heading heading = shelf.heading(list);
+            if (heading != null && heading.focused) {
+                if (nativeFocus != null) return;
+                nativeFocus = heading.key;
+            }
             for (Row row : list.mounted.values()) {
                 if (row.focused && row.usable()) {
                     if (nativeFocus != null) return;
@@ -161,7 +170,7 @@ final class NewEditorialPage extends NewEditorialShelfOwner.Lifecycle {
         if (nativeFocus == null) {
             if (handle == null) return;
             Key lastConfirmed = focus.confirmedFocus();
-            if (!focus.hasPendingFocus() && (lastConfirmed == null || registered.containsKey(lastConfirmed.group))) {
+            if (!focus.hasPendingFocus() && (lastConfirmed == null || isInBoundSection(lastConfirmed))) {
                 // A registered shelf lost focus to a native owner outside this graph.
                 closeGraph();
                 return;
@@ -174,32 +183,35 @@ final class NewEditorialPage extends NewEditorialShelfOwner.Lifecycle {
                 focus = session.focus();
                 adapter = new RegisteredComponentAdapter(focus, new PositionController());
             }
-            NavigableMap<Integer, List<Key>> next = new TreeMap<>();
+            NavigableMap<Integer, Section> next = new TreeMap<>();
             Map<Key, RegisteredComponentAdapter.Slot> slots = new LinkedHashMap<>();
             for (Shelf shelf : shelves.values()) {
-                List<Key> keys = focus.hasPendingFocus() && handle != null ? bound.get(shelf.index) : shelf.keys;
-                if (keys == null) continue;
-                next.put(shelf.index, keys);
+                Section model = focus.hasPendingFocus() && handle != null ? bound.get(shelf.index) : shelf.model;
+                if (model == null) continue;
+                next.put(shelf.index, model);
                 if (registered.putIfAbsent(shelf.group, shelf) == null) {
                     adapter.registerContainer(shelf.group, shelf);
                 }
-                for (int index = 0; index < keys.size(); index++) {
-                    slots.put(keys.get(index), new RegisteredComponentAdapter.Slot(shelf.group, index));
+                if (model.heading != null) slots.put(model.heading, new RegisteredComponentAdapter.Slot(shelf.group, 0));
+                for (int index = 0; index < model.cards.size(); index++) {
+                    slots.put(model.cards.get(index), new RegisteredComponentAdapter.Slot(shelf.group, index));
                 }
             }
             boolean changed = !next.equals(bound);
             if (changed) adapter.setModel(slots);
             for (Shelf shelf : shelves.values()) {
                 ListBinding list = shelf.current();
-                if (list != null && shelf.keys.equals(next.get(shelf.index))) {
+                if (list != null && shelf.model.equals(next.get(shelf.index))) {
+                    Heading heading = shelf.heading(list);
+                    if (heading != null) heading.bind(adapter);
                     for (Row row : list.mounted.values()) row.bind(adapter);
                 }
             }
             if (changed || handle == null || !regions.isRegistered(handle)) {
                 NavigationGraph graph = EditorialShelfOrder.graph(NewEditorialShelfOwner.ROUTE,
                         NewEditorialShelfOwner.SCOPE, next);
-                Key entry = next.firstEntry().getValue().get(0);
-                WindowRouteCoordinator.Exits exits = boundaries(next, slots.keySet());
+                Key entry = next.firstEntry().getValue().entry();
+                WindowRouteCoordinator.Exits exits = boundaries(next);
                 if (handle == null || !regions.isRegistered(handle)) {
                     handle = regions.registerContent(graph, adapter, entry, exits);
                 } else {
@@ -216,31 +228,49 @@ final class NewEditorialPage extends NewEditorialShelfOwner.Lifecycle {
         }
     }
 
-    private WindowRouteCoordinator.Exits boundaries(NavigableMap<Integer, List<Key>> known, Set<Key> all) {
+    private boolean isInBoundSection(Key key) {
+        for (Section section : bound.values()) {
+            if (key.equals(section.heading) || section.cards.contains(key)) return true;
+        }
+        return false;
+    }
+
+    private WindowRouteCoordinator.Exits boundaries(NavigableMap<Integer, Section> known) {
         Set<Key> shortUp = new HashSet<>();
         Set<String> heldUp = new HashSet<>();
         Set<String> heldDown = new HashSet<>();
         Map<Key, Set<Direction>> unbound = new LinkedHashMap<>();
+        Set<Key> combinedClicks = new HashSet<>();
         int lastIndex = firstIndex + indexes.size() - 1;
-        for (Map.Entry<Integer, List<Key>> shelf : known.entrySet()) {
+        for (Map.Entry<Integer, Section> shelf : known.entrySet()) {
             int index = shelf.getKey();
-            List<Key> keys = shelf.getValue();
+            Section model = shelf.getValue();
+            List<Key> keys = model.cards;
             String group = keys.get(0).group;
+            combinedClicks.addAll(keys);
             boolean first = index == firstIndex && plainPrefix;
-            if (first) shortUp.addAll(keys);
+            if (first) {
+                if (model.heading == null) shortUp.addAll(keys);
+                else shortUp.add(model.heading);
+            }
             boolean nativeUp = !first && !known.containsKey(index - 1);
             boolean nativeDown = index < lastIndex && !known.containsKey(index + 1);
-            if (!nativeUp) heldUp.add(group);
+            if (!nativeUp || model.heading != null) heldUp.add(group);
             if (!nativeDown) heldDown.add(group);
+            if (model.heading != null) {
+                if (nativeUp) unbound.put(model.heading, EnumSet.of(Direction.UP));
+                else heldUp.add(model.heading.group);
+                heldDown.add(model.heading.group);
+            }
             EnumSet<Direction> directions = EnumSet.noneOf(Direction.class);
-            if (nativeUp) directions.add(Direction.UP);
+            if (nativeUp && model.heading == null) directions.add(Direction.UP);
             if (nativeDown) directions.add(Direction.DOWN);
             if (!directions.isEmpty()) {
                 for (Key key : keys) unbound.put(key, directions);
             }
         }
         return new WindowRouteCoordinator.Exits(shortUp, heldUp, Collections.emptySet(), heldDown,
-                null, all, unbound);
+                null, combinedClicks, unbound);
     }
 
     private void closeGraph() {
@@ -248,7 +278,11 @@ final class NewEditorialPage extends NewEditorialShelfOwner.Lifecycle {
         if (handle != null) regions.remove(handle);
         for (Shelf shelf : shelves.values()) {
             ListBinding binding = shelf.binding.get();
-            if (binding != null) for (Row row : binding.mounted.values()) row.close();
+            if (binding != null) {
+                Heading heading = binding.source.heading.get();
+                if (heading != null) heading.close();
+                for (Row row : binding.mounted.values()) row.close();
+            }
         }
         handle = null;
         adapter = null;
@@ -261,7 +295,7 @@ final class NewEditorialPage extends NewEditorialShelfOwner.Lifecycle {
     private final class Shelf implements RegisteredComponentAdapter.Container {
         final int index;
         final String group;
-        List<Key> keys;
+        Section model;
         WeakReference<ListBinding> binding = new WeakReference<>(null);
 
         Shelf(int index, String group) {
@@ -273,16 +307,22 @@ final class NewEditorialPage extends NewEditorialShelfOwner.Lifecycle {
             ListBinding list = binding.get();
             return list != null && list.live && list.source.binding.get() == list
                     && indexOf(list.source.section.get(), list.view.get()) == index
-                    && list.source.ids.equals(keys) ? list : null;
+                    && list.source.ids.equals(model.cards) ? list : null;
+        }
+
+        Heading heading(ListBinding list) {
+            Heading candidate = list.source.heading.get();
+            return candidate != null && candidate.usable() && candidate.key.equals(model.heading) ? candidate : null;
         }
 
         @Override public void materialize(int cardIndex, FocusController.Request request, Consumer<Boolean> ready) {
-            if (cardIndex >= keys.size() || !keys.get(cardIndex).equals(request.target.key)) {
+            boolean targetHeading = request.target.key.equals(model.heading);
+            if (!targetHeading && (cardIndex >= model.cards.size() || !model.cards.get(cardIndex).equals(request.target.key))) {
                 ready.accept(false);
                 return;
             }
             if (pending != null) pending.finish(false);
-            Pending target = new Pending(this, cardIndex, request, ready);
+            Pending target = new Pending(this, cardIndex, targetHeading, request, ready);
             pending = target;
             handler.postDelayed(target.timeout, 800);
             handler.post(target::advance);
@@ -306,14 +346,17 @@ final class NewEditorialPage extends NewEditorialShelfOwner.Lifecycle {
     private final class Pending {
         final Shelf shelf;
         final int cardIndex;
+        final boolean targetHeading;
         final FocusController.Request request;
         final Consumer<Boolean> ready;
         final Runnable timeout = () -> finish(false);
         boolean outerRequested, innerRequested;
 
-        Pending(Shelf shelf, int cardIndex, FocusController.Request request, Consumer<Boolean> ready) {
+        Pending(Shelf shelf, int cardIndex, boolean targetHeading, FocusController.Request request,
+                Consumer<Boolean> ready) {
             this.shelf = shelf;
             this.cardIndex = cardIndex;
+            this.targetHeading = targetHeading;
             this.request = request;
             this.ready = ready;
         }
@@ -331,6 +374,11 @@ final class NewEditorialPage extends NewEditorialShelfOwner.Lifecycle {
                         outerRequested = true;
                         revealSection.invoke(state, shelf.index, 0, true);
                     }
+                    return;
+                }
+                if (targetHeading) {
+                    Heading heading = shelf.heading(list);
+                    if (heading != null && heading.control != null && heading.key.equals(request.target.key)) finish(true);
                     return;
                 }
                 Row row = list.mounted.get(request.target.key);

@@ -43,6 +43,10 @@ from verify_library_pin_editor_owner import verify_library_pin_editor_owner
 from verify_new_editorial_page import verify_new_editorial_page
 from verify_compose_artist_owner import verify as verify_artist, MODEL_HOOKS as ARTIST_MODEL_HOOKS, CONTROL_HOOKS as ARTIST_CONTROL_HOOKS
 from verify_sleep_timer_dialog_owner import verify_sleep_timer_dialog_owner
+from verify_new_editorial_heading import verify_new_editorial_heading
+from verify_select_playlist_owner import verify_select_playlist_owner
+from verify_settings_list_owner import verify_settings_list_owner
+from verify_atmos_preference_owner import verify_atmos_preference_owner
 
 ROOT = Path(__file__).resolve().parent.parent
 BRIDGE = "Ltv/applemusic/navigation/host/AndroidWindowNavigation;"
@@ -359,10 +363,20 @@ def patch_fixture(fixture, output, apkeditor, build_tools, android_jar, java, wo
     timer_two = work / "sleep-timer.dex"
     execute_patcher("PatchSleepTimerDialogOwner", artist_two, timer_two)
     verify_sleep_timer_dialog_owner(build_tools, artist_two, timer_two)
-    verify_atmos_preserved(build_tools, original_search, artist_three)
-    verify_modal_window_contract(build_tools, schedule_one, timer_two, material_four)
-    replacements = {"classes.dex": schedule_one.read_bytes(), "classes2.dex": timer_two.read_bytes(),
-                    "classes3.dex": artist_three.read_bytes()}
+    picker_two, heading_three = work / "playlist-picker.dex", work / "new-editorial-heading.dex"
+    execute_patcher("PatchSelectPlaylistOwner", timer_two, picker_two)
+    verify_select_playlist_owner(build_tools, timer_two, picker_two)
+    execute_patcher("PatchNewEditorialHeading", artist_three, heading_three)
+    verify_new_editorial_heading(build_tools, artist_three, heading_three)
+    settings_three, atmos_three = work / "settings-list.dex", work / "settings-atmos.dex"
+    execute_patcher("PatchSettingsListOwner", heading_three, settings_three)
+    verify_settings_list_owner(build_tools, heading_three, settings_three)
+    execute_patcher("PatchAtmosPreferenceOwner", settings_three, atmos_three)
+    verify_atmos_preference_owner(build_tools, settings_three, atmos_three)
+    verify_atmos_preserved(build_tools, original_search, atmos_three)
+    verify_modal_window_contract(build_tools, schedule_one, picker_two, material_four)
+    replacements = {"classes.dex": schedule_one.read_bytes(), "classes2.dex": picker_two.read_bytes(),
+                    "classes3.dex": atmos_three.read_bytes()}
     references = set()
     for payload in replacements.values():
         references.update(bridge_references(payload))

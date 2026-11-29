@@ -1,9 +1,11 @@
 package tv.applemusic.navigation.feed;
 
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 import java.util.Map;
 import java.util.NavigableMap;
+import java.util.Objects;
 
 import tv.applemusic.navigation.NavigationGraph;
 import tv.applemusic.navigation.NavigationGraph.Direction;
@@ -15,22 +17,49 @@ import tv.applemusic.navigation.NavigationGraph.Node;
 public final class EditorialShelfOrder {
     private EditorialShelfOrder() {}
 
-    public static NavigationGraph graph(String route, String scope, NavigableMap<Integer, List<Key>> shelves) {
-        NavigationGraph.Builder graph = new NavigationGraph.Builder(route, scope);
-        for (Map.Entry<Integer, List<Key>> item : shelves.entrySet()) {
-            int index = item.getKey();
-            List<Key> cards = item.getValue();
-            Key first = cards.get(0);
-            List<Node> nodes = new ArrayList<>();
-            for (Key card : cards) nodes.add(new Node(card, "MEDIA", true));
-            graph.group(first.group, NavigationGraph.Layout.HORIZONTAL, nodes, first);
-            addEdge(graph, first.group, Direction.UP, shelves.get(index - 1));
-            addEdge(graph, first.group, Direction.DOWN, shelves.get(index + 1));
+    public static final class Section {
+        public final Key heading;
+        public final List<Key> cards;
+
+        public Section(Key heading, List<Key> cards) {
+            this.heading = heading;
+            this.cards = Collections.unmodifiableList(new ArrayList<>(cards));
         }
-        return graph.entryItem(shelves.firstEntry().getValue().get(0)).build();
+
+        public Key entry() { return heading == null ? cards.get(0) : heading; }
+
+        @Override public boolean equals(Object other) {
+            if (!(other instanceof Section)) return false;
+            Section section = (Section) other;
+            return Objects.equals(heading, section.heading) && cards.equals(section.cards);
+        }
+
+        @Override public int hashCode() { return Objects.hash(heading, cards); }
     }
 
-    private static void addEdge(NavigationGraph.Builder graph, String from, Direction direction, List<Key> adjacent) {
-        if (adjacent != null) graph.boundary(from, direction, Edge.enter(adjacent.get(0).group));
+    public static NavigationGraph graph(String route, String scope, NavigableMap<Integer, Section> shelves) {
+        NavigationGraph.Builder graph = new NavigationGraph.Builder(route, scope);
+        for (Map.Entry<Integer, Section> item : shelves.entrySet()) {
+            int index = item.getKey();
+            Section section = item.getValue();
+            Key first = section.cards.get(0);
+            List<Node> nodes = new ArrayList<>();
+            for (Key card : section.cards) nodes.add(new Node(card, "MEDIA", true));
+            graph.group(first.group, NavigationGraph.Layout.HORIZONTAL, nodes, first);
+            Key heading = section.heading;
+            if (heading != null) {
+                graph.group(heading.group, NavigationGraph.Layout.VERTICAL,
+                        Collections.singletonList(new Node(heading, "SHELF_TITLE", true)), heading);
+                graph.boundary(heading.group, Direction.DOWN, Edge.enter(first.group));
+                graph.boundary(first.group, Direction.UP, Edge.to(heading));
+            }
+            Section above = shelves.get(index - 1);
+            Section below = shelves.get(index + 1);
+            if (above != null) {
+                graph.boundary(section.entry().group, Direction.UP, Edge.enter(above.cards.get(0).group));
+            }
+            if (below != null) graph.boundary(first.group, Direction.DOWN, Edge.enter(below.entry().group));
+        }
+        return graph.entryItem(shelves.firstEntry().getValue().entry()).build();
     }
 }
