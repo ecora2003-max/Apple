@@ -1,0 +1,502 @@
+"""Record guarded TV inputs and analyze video in Android's elapsed-realtime clock."""
+
+from contextlib import contextmanager
+import csv
+import json
+import math
+from pathlib import Path
+import struct
+import subprocess
+import tempfile
+import time
+import uuid
+import zlib
+
+
+class VisualError(ValueError):
+    pass
+
+
+SCALES = ("window_animation_scale", "transition_animation_scale", "animator_duration_scale")
+LEGACY_MAGIC = b"#VV1NSC0PET1ME!#"
+WINSCOPE_MAGIC = b"#VV1NSC0PET1ME2#"
+PHASES = {"before", "after", "final", "all"}
+NS_PER_MS = 1_000_000
+
+
+def need(condition, message):
+    if not condition:
+        raise VisualError(message)
+
+
+def number(value, low, high):
+    return type(value) in (int, float) and low <= value <= high
+
+
+def interval(value):
+    return (isinstance(value, list) and len(value) == 2
+            and all(number(part, 0, 1) for part in value) and value[0] < value[1])
+
+
+def rect(value):
+    return (isinstance(value, list) and len(value) == 4
+            and interval(value[::2]) and interval(value[1::2]))
+
+
+def validate_visual(spec, key_count, slug):
+    required = {"watch_ms", "max_frame_gap_ms", "tracks", "checks"}
+    optional = {"inter_key_ms", "max_input_gap_ms", "max_input_bracket_ms", "final_ms", "order"}
+    need(isinstance(spec, dict) and required <= spec.keys() <= required | optional,
+         "Invalid visual step fields")
+    need(1 <= key_count <= 6, "A visual step needs 1–6 D-pad inputs")
+    need(number(spec["watch_ms"], 100, 5000) and number(spec["max_frame_gap_ms"], 10, 250)
+         and number(spec.get("final_ms", 120), 30, spec["watch_ms"]), "Invalid visual timing window")
+    delays = spec.get("inter_key_ms", [])
+    need(isinstance(delays, list) and len(delays) == key_count - 1
+         and all(number(delay, 0, 1000) for delay in delays), "Visual inputs need an explicit interval per key pair")
+    need((key_count == 1 and "max_input_gap_ms" not in spec) or
+         (key_count > 1 and number(spec.get("max_input_gap_ms"), 40, 1600)),
+         "Multi-input steps must bound the actual input gap")
+    need(number(spec.get("max_input_bracket_ms", 350), 20, 900), "Invalid input clock bracket")
+    tracks = spec["tracks"]
+    need(isinstance(tracks, dict) and 1 <= len(tracks) <= 8, "A visual step needs 1–8 tracks")
+    for name, track in tracks.items():
+        need(slug(name) and isinstance(track, dict)
+             and set(track) == {"region", "rgb", "tolerance", "min_pixels"}, "Invalid visual track fields")
+        need(rect(track["region"]) and isinstance(track["rgb"], list) and len(track["rgb"]) == 3
+             and all(type(channel) is int and 0 <= channel <= 255 for channel in track["rgb"])
+             and type(track["tolerance"]) is int and 0 <= track["tolerance"] <= 64
+             and type(track["min_pixels"]) is int and 1 <= track["min_pixels"] <= 200_000,
+             "Invalid visual track color, geometry or pixel count")
+    checks = spec["checks"]
+    need(isinstance(checks, list) and 1 <= len(checks) <= 16, "A visual step needs 1–16 assertions")
+    ids = set()
+    for check in checks:
+        need(isinstance(check, dict) and slug(check.get("id")) and check["id"] not in ids
+             and isinstance(check.get("track"), str) and check["track"] in tracks, "Invalid visual assertion identity")
+        ids.add(check["id"])
+        base = {"id", "kind", "track"}
+        kind = check.get("kind")
+        if kind in ("visible", "absent", "inside", "no-overlap"):
+            fields = base | {"phase"}
+            if kind == "inside":
+                fields.add("region")
+                need(rect(check.get("region")), "Inside assertion requires a rectangle")
+            if kind == "no-overlap":
+                fields.add("other")
+                need(isinstance(check.get("other"), str) and check["other"] in tracks
+                     and check["other"] != check["track"], "Overlap assertion requires distinct tracks")
+            need(set(check) == fields and isinstance(check["phase"], str) and check["phase"] in PHASES,
+                 "Invalid spatial assertion fields or phase")
+        elif kind == "arrival":
+            need(set(check) == base | {"deadline_ms"} and number(check["deadline_ms"], 10, spec["watch_ms"]),
+                 "Arrival assertion requires a deadline within the recording window")
+        elif kind == "static":
+            need(set(check) == base | {"max_drift"} and number(check["max_drift"], 0, 0.10),
+                 "Static assertion requires a maximum drift")
+        elif kind == "motion":
+            fields = {"axis", "start", "end", "min_intermediate", "max_jump", "max_reversal",
+                      "max_stall_ms", "onset_ms", "deadline_ms"}
+            need(base | fields <= check.keys() <= base | fields | {"via"} and check["axis"] in ("x", "y")
+                 and interval(check["start"]) and interval(check["end"])
+                 and type(check["min_intermediate"]) is int and 1 <= check["min_intermediate"] <= 60
+                 and number(check["max_jump"], 0.001, 1) and number(check["max_reversal"], 0, 0.5)
+                 and number(check["max_stall_ms"], 10, spec["watch_ms"])
+                 and number(check["deadline_ms"], 10, spec["watch_ms"])
+                 and number(check["onset_ms"], 10, check["deadline_ms"]), "Invalid motion assertion")
+            start, end, via = check["start"], check["end"], check.get("via")
+            if via is not None:
+                need(key_count > 1 and interval(via) and
+                     (max(start[1], end[1]) < via[0] or via[1] < min(start[0], end[0])),
+                     "Return motion needs an excursion interval and at least two inputs")
+            else:
+                need("via" not in check and (start[1] < end[0] or end[1] < start[0]),
+                     "Motion needs distinct start and end intervals")
+        else:
+            raise VisualError("Unknown visual assertion")
+    need(any(check["kind"] in ("motion", "arrival", "absent", "no-overlap") for check in checks),
+         "A visual step requires a temporal or per-frame assertion")
+    order = spec.get("order", [])
+    need(isinstance(order, list) and len(order) <= 8, "Invalid visual event order")
+    events = {check["id"] for check in checks if check["kind"] in ("arrival", "motion")}
+    for rule in order:
+        need(isinstance(rule, dict) and set(rule) == {"first", "then", "max_lag_ms"}
+             and isinstance(rule["first"], str) and isinstance(rule["then"], str)
+             and {rule["first"], rule["then"]} <= events and rule["first"] != rule["then"]
+             and number(rule["max_lag_ms"], 0, spec["watch_ms"]), "Invalid visual event order rule")
+
+
+@contextmanager
+def animations(tv):
+    saved = {}
+    try:
+        for key in SCALES:
+            value = tv.shell("settings", "get", "global", key)
+            try:
+                valid = value == "null" or math.isfinite(float(value))
+            except ValueError:
+                valid = False
+            need(valid, "Cannot read original Android animation scales")
+            saved[key] = value
+            tv.shell("settings", "put", "global", key, "1.0")
+        actual = {key: tv.shell("settings", "get", "global", key) for key in SCALES}
+        need(all(value in ("1", "1.0") for value in actual.values()), "Android animations could not be enabled")
+        tv.report["visual_animation_scales"] = actual
+        yield
+    finally:
+        errors = []
+        for key, value in saved.items():
+            try:
+                command = ("delete", "global", key) if value == "null" else ("put", "global", key, value)
+                tv.shell("settings", *command)
+            except Exception as exc:
+                errors.append(exc)
+        if errors:
+            raise VisualError("Could not restore Android animation scales") from errors[0]
+
+
+def clock_ns(line):
+    first = line.split()[0]
+    seconds, hundredths = first.split(".")
+    need(seconds.isdecimal() and len(hundredths) == 2 and hundredths.isdecimal(),
+         "Unexpected Android /proc/uptime precision")
+    return int(seconds) * 1_000_000_000 + int(hundredths) * 10_000_000
+
+
+def inject(tv, keys, long_press, delays):
+    brackets = []
+    for index, key in enumerate(keys):
+        if index:
+            time.sleep(delays[index - 1] / 1000)
+        options = "--longpress " if long_press else ""
+        # The key comes exclusively from the harness allowlist. Clock reads surround the device command.
+        sample = tv.shell(f"cat /proc/uptime; input keyevent {options}{key} && cat /proc/uptime", timeout=20)
+        lines = sample.splitlines()
+        need(len(lines) == 2, "Input produced no device clock bracket")
+        start, end = map(clock_ns, lines)
+        need(start <= end, "Android input clock moved backwards")
+        bracket = [start, end + 10_000_000]
+        brackets.append(bracket)
+        tv.record("input.device_bracket", key=key, elapsed_realtime_ns=bracket)
+    return brackets
+
+
+@contextmanager
+def screenrecord(tv, name):
+    remote = f"/data/local/tmp/tv-visual-{uuid.uuid4().hex}"
+    video = tv.out / f"{name}.mp4"
+    start = f"echo $$ > {remote}.pid; exec screenrecord --verbose --size 1280x720 --time-limit 40 {remote}.mp4"
+    # A unique file name also identifies the recorder when signaling it on a shared ADB server.
+    stop = (f"pid=$(cat {remote}.pid 2>/dev/null) && "
+            f"grep -aqF {remote}.mp4 /proc/$pid/cmdline && kill -INT $pid")
+    with (tv.out / f"{name}-screenrecord.log").open("wb") as log:
+        proc = subprocess.Popen([tv.args.adb, "-s", tv.args.serial, "shell", "-T", start],
+                                stdout=log, stderr=subprocess.STDOUT)
+        try:
+            deadline = time.monotonic() + 12
+            while not tv.shell(f"test -s {remote}.mp4 && echo ready", timeout=5, check=False):
+                need(proc.poll() is None and time.monotonic() < deadline,
+                     "Android screenrecord failed to start; see private recorder log")
+                time.sleep(0.1)
+            time.sleep(0.30)
+            yield video
+        finally:
+            try:
+                if proc.poll() is None:
+                    tv.shell(stop, timeout=5, check=False)
+                    proc.wait(timeout=10)
+                if proc.returncode == 0:
+                    tv.adb("pull", f"{remote}.mp4", str(video), timeout=25)
+            finally:
+                if proc.poll() is None:
+                    proc.kill()
+                    proc.wait(timeout=5)
+                tv.shell("rm", "-f", f"{remote}.pid", f"{remote}.mp4", timeout=5, check=False)
+    need(video.is_file() and video.stat().st_size > 0, "Android screenrecord failed to finalize its MP4")
+
+
+def elapsed_timestamps(data, count):
+    # The MP4 is produced by our recorder. Check framing/count and later cross-check against video PTS.
+    for magic, header, scale in ((WINSCOPE_MAGIC, "<IqI", 1), (LEGACY_MAGIC, "<I", 1000)):
+        offset = data.find(magic)
+        if offset < 0:
+            continue
+        offset += len(magic)
+        size = struct.calcsize(header)
+        need(len(data) >= offset + size, "Truncated Winscope frame time header")
+        values = struct.unpack_from(header, data, offset)
+        need(magic != WINSCOPE_MAGIC or values[0] == 2, "Unknown Winscope metadata version")
+        need(count == values[-1] > 1 and len(data) >= offset + size + count * 8,
+             "Recorded video and Winscope frame counts disagree")
+        frames = [value * scale for value in struct.unpack_from(f"<{count}Q", data, offset + size)]
+        need(all(second > first for first, second in zip(frames, frames[1:])),
+             "Winscope frame times are not strictly increasing")
+        return frames
+    raise VisualError("Screenrecord did not embed Winscope timestamps; cannot synchronize this recording")
+
+
+def read_video(video, ffprobe, command):
+    result = command([ffprobe, "-v", "error", "-select_streams", "v:0", "-show_frames", "-show_streams",
+                      "-show_entries", "frame=best_effort_timestamp_time:stream=width,height", "-of", "json", str(video)],
+                     timeout=30)
+    metadata = json.loads(result.stdout)
+    need(len(metadata.get("streams", [])) == 1, "Video stream missing")
+    stream = metadata["streams"][0]
+    width, height = stream.get("width", 0), stream.get("height", 0)
+    need(width > 0 and height > 0, "Video resolution missing")
+    frames = metadata.get("frames", [])
+    try:
+        pts = [round(float(frame["best_effort_timestamp_time"]) * 1_000_000_000) for frame in frames]
+    except (KeyError, ValueError) as exc:
+        raise VisualError("Video PTS are missing") from exc
+    times = elapsed_timestamps(video.read_bytes(), len(pts))
+    maximum_drift = max(abs((pts_ns - pts[0]) - (elapsed_ns - times[0])) for pts_ns, elapsed_ns in zip(pts, times))
+    need(maximum_drift <= 2_000_000, "Decoded video PTS disagree with Winscope elapsed-realtime timestamps")
+    return times, pts, (width, height), maximum_drift
+
+
+def detect(frame, track):
+    import numpy as np
+
+    height, width, _channels = frame.shape
+    x0, y0, x1, y1 = track["region"]
+    left, top = int(x0 * width), int(y0 * height)
+    crop = frame[top:math.ceil(y1 * height), left:math.ceil(x1 * width)]
+    rgb = np.asarray(track["rgb"], dtype=np.int16)
+    matches = np.all(np.abs(crop.astype(np.int16) - rgb) <= track["tolerance"], axis=-1)
+    y, x = np.nonzero(matches)
+    if x.size < track["min_pixels"]:
+        return None
+    return (float((x.min() + left) / width), float((y.min() + top) / height),
+            float((x.max() + left + 1) / width), float((y.max() + top + 1) / height))
+
+
+def write_png(path, frame):
+    height, width, _channels = frame.shape
+
+    def chunk(kind, data):
+        return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data))
+
+    header = struct.pack(">IIBBBBB", width, height, 8, 2, 0, 0, 0)
+    scanlines = b"".join(b"\x00" + row.tobytes() for row in frame)
+    path.write_bytes(b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", header)
+                     + chunk(b"IDAT", zlib.compress(scanlines, 1)) + chunk(b"IEND", b""))
+
+
+def within(value, limits):
+    return limits[0] <= value <= limits[1]
+
+
+def latency(first_ns, prior_ns, bracket):
+    return [round(max(0, prior_ns - bracket[1]) / NS_PER_MS, 2),
+            round(max(0, first_ns - bracket[0]) / NS_PER_MS, 2)]
+
+
+def evaluate(check, samples, brackets, finish_ns, final_ms):
+    initial = [sample for sample in samples if sample["elapsed_realtime_ns"] < brackets[0][0]]
+    after = [sample for sample in samples if sample["elapsed_realtime_ns"] >= brackets[0][0]]
+    final = [sample for sample in after if sample["elapsed_realtime_ns"] >= finish_ns - final_ms * NS_PER_MS]
+    phases = {"before": initial, "after": after, "final": final, "all": samples}
+    kind, name = check["kind"], check["track"]
+    before_box = initial[-1]["boxes"][name]
+    violations = []
+    metrics = {}
+    if kind in ("visible", "absent", "inside", "no-overlap"):
+        for sample in phases[check["phase"]]:
+            box = sample["boxes"][name]
+            if kind == "visible":
+                valid = box is not None
+            elif kind == "absent":
+                valid = box is None
+            elif kind == "inside":
+                region = check["region"]
+                valid = box is not None and all(box[i] >= region[i] for i in (0, 1)) \
+                    and all(box[i] <= region[i] for i in (2, 3))
+            else:
+                other = sample["boxes"][check["other"]]
+                valid = box is not None and other is not None and (
+                    min(box[2], other[2]) <= max(box[0], other[0])
+                    or min(box[3], other[3]) <= max(box[1], other[1]))
+            if not valid:
+                violations.append(sample["frame"])
+        metrics["failed_frames"] = violations
+    elif kind == "static":
+        if before_box is None or any(sample["boxes"][name] is None for sample in after):
+            violations.append("track missing")
+        else:
+            drift = max(abs(observed - original) for sample in after
+                        for observed, original in zip(sample["boxes"][name], before_box))
+            metrics["max_edge_drift"] = round(drift, 6)
+            if drift > check["max_drift"]:
+                violations.append("stationary geometry moved")
+    elif kind == "arrival":
+        # A late disappearance fails even if a marker briefly entered the correct end region.
+        first_stable = next((index + 1 for index in range(len(after) - 1, -1, -1)
+                             if after[index]["boxes"][name] is None), 0)
+        if before_box is not None or first_stable == len(after):
+            violations.append("marker did not appear from the verified absent state")
+        else:
+            sample = after[first_stable]
+            previous = after[first_stable - 1] if first_stable else initial[-1]
+            measured = latency(sample["elapsed_realtime_ns"], previous["elapsed_realtime_ns"], brackets[0])
+            metrics.update({"latency_ms": measured, "arrival_frame": sample["frame"]})
+            if measured[1] > check["deadline_ms"] or not all(row["boxes"][name] for row in final):
+                violations.append("marker missed the arrival deadline or final position")
+    elif any(sample["boxes"][name] is None for sample in [initial[-1], *after]):
+        violations.append("motion track missing")
+    else:
+        axis = 0 if check["axis"] == "x" else 1
+        frames = [initial[-1], *after]
+        positions = [(sample["boxes"][name][axis] + sample["boxes"][name][axis + 2]) / 2 for sample in frames]
+        start, end = check["start"], check["end"]
+        first = next((index for index, value in enumerate(positions) if not within(value, start)), None)
+        last_outside = next((index for index in range(len(positions) - 1, -1, -1)
+                             if not within(positions[index], end)), None)
+        if not within(positions[0], start) or first is None or last_outside == len(positions) - 1:
+            violations.append("motion did not connect the expected start and final positions")
+        else:
+            settled = last_outside + 1
+            via = check.get("via")
+            direction = 1 if start[1] < (via or end)[0] else -1
+            progress = [direction * value for value in positions]
+            turn = max(range(len(progress)), key=progress.__getitem__) if via else len(progress) - 1
+            legs = [progress[:turn + 1]]
+            if via:
+                legs.append([-value for value in progress[turn:]])
+                metrics["turn_frame"] = frames[turn]["frame"]
+                metrics["turn_position"] = round(positions[turn], 6)
+                if not within(positions[turn], via) or first >= turn or turn >= settled:
+                    violations.append("motion did not turn inside the expected excursion interval")
+            reversal = max(max(leg[:index + 1]) - value for leg in legs for index, value in enumerate(leg))
+            max_jump = max(abs(second - first) for first, second in zip(positions, positions[1:]))
+            spans = [positions[first:turn]] + ([positions[turn + 1:settled]] if via else [])
+            intermediate = min(len({round(value, 2) for value in span
+                                    if not within(value, start) and not within(value, end)}) for span in spans)
+            # Treat movement below two analysis pixels as stalled. Include the interval up to next progress.
+            stall_ns = 0
+            last_progress = first - 1
+            epsilon = 0.004 if axis == 0 else 0.006
+            for index in range(first, settled + 1):
+                gap = frames[index]["elapsed_realtime_ns"] - frames[last_progress]["elapsed_realtime_ns"]
+                stall_ns = max(stall_ns, gap)
+                if abs(positions[index] - positions[last_progress]) >= epsilon:
+                    last_progress = index
+            onset = latency(frames[first]["elapsed_realtime_ns"], frames[first - 1]["elapsed_realtime_ns"], brackets[0])
+            settle = latency(frames[settled]["elapsed_realtime_ns"], frames[settled - 1]["elapsed_realtime_ns"], brackets[-1])
+            metrics.update({"onset_ms": onset, "settle_ms": settle, "onset_frame": frames[first]["frame"],
+                            "settled_frame": frames[settled]["frame"], "start": round(positions[0], 6),
+                            "end": round(positions[-1], 6), "intermediate_positions": intermediate,
+                            "max_jump": round(max_jump, 6), "max_reversal": round(reversal, 6),
+                            "max_motion_gap_ms": round(stall_ns / NS_PER_MS, 2)})
+            for condition, reason in (
+                (intermediate >= check["min_intermediate"], "too few intermediate positions"),
+                (max_jump <= check["max_jump"], "abrupt position jump"),
+                (reversal <= check["max_reversal"], "unexpected reversal"),
+                (stall_ns <= check["max_stall_ms"] * NS_PER_MS, "motion stalled"),
+                (onset[1] <= check["onset_ms"], "late movement onset"),
+                (settle[1] <= check["deadline_ms"], "late settling"),
+                (frames[settled]["elapsed_realtime_ns"] < finish_ns - final_ms * NS_PER_MS,
+                 "final position was not stable throughout the required hold"),
+            ):
+                if not condition:
+                    violations.append(reason)
+    return {"id": check["id"], "kind": kind, "status": "failed" if violations else "passed",
+            "violations": violations, **metrics}
+
+
+def evaluate_order(rule, checks, times):
+    events = [checks[rule[part]] for part in ("first", "then")]
+    frames = [event.get("onset_frame", event.get("arrival_frame")) for event in events]
+    lag = ((times[frames[1]] - times[frames[0]]) / NS_PER_MS if None not in frames else None)
+    passed = lag is not None and 0 <= lag <= rule["max_lag_ms"]
+    return {"id": f"{rule['first']}-before-{rule['then']}", "kind": "order",
+            "status": "passed" if passed else "failed", "lag_ms": round(lag, 2) if lag is not None else None,
+            "violations": [] if passed else ["visual event order or lag does not meet the configured bound"]}
+
+
+def hardware_frames(payload):
+    """Parse per-window HWUI deadlines measured since a separate gfxinfo reset."""
+    frames = set()
+    for section in payload.split("---PROFILEDATA---")[1::2]:
+        rows = csv.DictReader(section.strip().splitlines())
+        for row in rows:
+            try:
+                intended, deadline, completed = (int(row[key]) for key in
+                                                  ("IntendedVsync", "FrameDeadline", "FrameCompleted"))
+                if row["Flags"] == "0" and 0 < intended < deadline < 2**63 - 1 and intended <= completed < 2**63 - 1:
+                    frames.add((intended, deadline, completed))
+            except (KeyError, TypeError, ValueError):
+                continue
+    return {"valid_rows": len(frames), "missed_deadlines": sum(completed > deadline for _, deadline, completed in frames)}
+
+
+def analyze_video(video, spec, brackets, screen_size, command, ffmpeg="ffmpeg", ffprobe="ffprobe"):
+    import numpy as np
+
+    times, pts, resolution, drift = read_video(video, ffprobe, command)
+    width, height = resolution
+    need(abs(width / height - screen_size[0] / screen_size[1]) < 0.01,
+         "Recording and screenshot aspect ratios disagree; uncalibrated regions")
+    analysis_width = min(640, width)
+    analysis_height = round(height * analysis_width / width)
+    finish = brackets[-1][1] + round(spec["watch_ms"] * NS_PER_MS)
+    start_index = next((index for index in range(len(times) - 1, -1, -1) if times[index] < brackets[0][0]), None)
+    end_index = next((index for index, stamp in enumerate(times) if stamp >= finish), None)
+    need(start_index is not None and end_index is not None and end_index > start_index,
+         "Recording does not frame the complete input and observation window")
+    maximum_gap = max(times[index] - times[index - 1] for index in range(start_index + 1, end_index + 1)) / NS_PER_MS
+    input_bracket = max(end - start for start, end in brackets) / NS_PER_MS
+    input_gap = max((next_end - start for (start, _end), (_next_start, next_end)
+                     in zip(brackets, brackets[1:])), default=0) / NS_PER_MS
+    coverage = []
+    if maximum_gap > spec["max_frame_gap_ms"]:
+        coverage.append("recording frame gap exceeds configured evidence limit")
+    if input_bracket > spec.get("max_input_bracket_ms", 350):
+        coverage.append("device input timing bracket exceeds configured evidence limit")
+    if input_gap > spec.get("max_input_gap_ms", 0):
+        coverage.append("conservative input separation exceeds configured rapid-input limit")
+    samples = []
+    exported = set()
+    with tempfile.TemporaryDirectory(dir=video.parent) as temp:
+        raw = Path(temp) / "frames.rgb"
+        command([ffmpeg, "-v", "error", "-noautorotate", "-threads", "2", "-filter_threads", "2",
+                 "-i", str(video), "-map", "0:v:0", "-an", "-sn", "-fps_mode", "passthrough",
+                 "-vf", f"select=between(n\\,{start_index}\\,{end_index}),scale={analysis_width}:{analysis_height}",
+                 "-pix_fmt", "rgb24", "-f", "rawvideo", str(raw)], timeout=60)
+        count = end_index - start_index + 1
+        need(raw.stat().st_size == count * analysis_width * analysis_height * 3,
+             "Decoded video frame count does not match frame timestamps")
+        decoded = np.memmap(raw, dtype=np.uint8, mode="r", shape=(count, analysis_height, analysis_width, 3))
+        for offset, frame in enumerate(decoded):
+            index = start_index + offset
+            samples.append({"frame": index, "elapsed_realtime_ns": times[index], "video_pts_ns": pts[index],
+                            "boxes": {name: detect(frame, track) for name, track in spec["tracks"].items()}})
+        checks = [evaluate(check, samples, brackets, finish, spec.get("final_ms", 120)) for check in spec["checks"]]
+        observed_checks = {check["id"]: check for check in checks}
+        checks += [evaluate_order(rule, observed_checks, times) for rule in spec.get("order", [])]
+        exported.update((start_index, min(start_index + 1, end_index), end_index))
+        for check in checks:
+            exported.update(check[field] for field in ("arrival_frame", "onset_frame", "settled_frame", "turn_frame")
+                            if field in check)
+            failed = check.get("failed_frames", [])
+            if failed:
+                exported.update((failed[0], failed[-1]))
+        for index in exported:
+            write_png(video.with_name(f"{video.stem}-frame-{index:04d}.png"), decoded[index - start_index])
+    video.with_suffix(".frames.jsonl").write_text("".join(json.dumps(sample) + "\n" for sample in samples), encoding="utf-8")
+    return {"status": ("inconclusive" if coverage else "failed" if any(check["status"] == "failed" for check in checks)
+                       else "passed"), "coverage_errors": coverage, "resolution": resolution,
+            "analysis_resolution": [analysis_width, analysis_height], "frame_count": len(times),
+            "analyzed_frames": len(samples), "max_frame_gap_ms": round(maximum_gap, 2),
+            "max_pts_alignment_error_ms": round(drift / NS_PER_MS, 3),
+            "max_input_clock_bracket_ms": round(input_bracket, 2), "max_input_separation_ms": round(input_gap, 2),
+            "input_device_brackets_ns": brackets, "exported_frames": sorted(exported), "checks": checks}
+
+
+def record_video(tv, label, keys, long_press, spec):
+    with screenrecord(tv, label) as video:
+        tv.record("video.started", name=label)
+        brackets = inject(tv, keys, long_press, spec.get("inter_key_ms", []))
+        time.sleep((spec["watch_ms"] + max(150, spec["max_frame_gap_ms"])) / 1000)
+    tv.record("video.saved", name=label)
+    return video, brackets

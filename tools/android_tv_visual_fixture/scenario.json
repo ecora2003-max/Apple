@@ -1,0 +1,476 @@
+{
+  "cases": [
+    {
+      "id": "visual-positive",
+      "preconditions": [
+        {
+          "kind": "focus",
+          "node": {
+            "package": "tv.applemusic.checks.visual",
+            "content-desc": "Left"
+          }
+        }
+      ],
+      "steps": [
+        {
+          "keys": [
+            "RIGHT"
+          ],
+          "before": [
+            {
+              "kind": "focus",
+              "node": {
+                "package": "tv.applemusic.checks.visual",
+                "content-desc": "Left"
+              }
+            }
+          ],
+          "expect": [
+            {
+              "kind": "focus",
+              "node": {
+                "package": "tv.applemusic.checks.visual",
+                "content-desc": "Right"
+              }
+            }
+          ],
+          "visual": {
+            "watch_ms": 950,
+            "max_frame_gap_ms": 140,
+            "tracks": {
+              "tile": {
+                "region": [
+                  0.1,
+                  0.05,
+                  0.9,
+                  0.65
+                ],
+                "rgb": [
+                  64,
+                  224,
+                  160
+                ],
+                "tolerance": 32,
+                "min_pixels": 150
+              },
+              "header": {
+                "region": [
+                  0.0,
+                  0.0,
+                  1.0,
+                  0.2
+                ],
+                "rgb": [
+                  152,
+                  96,
+                  184
+                ],
+                "tolerance": 32,
+                "min_pixels": 150
+              },
+              "left-focus": {
+                "region": [
+                  0.08,
+                  0.73,
+                  0.33,
+                  0.94
+                ],
+                "rgb": [
+                  230,
+                  192,
+                  64
+                ],
+                "tolerance": 32,
+                "min_pixels": 150
+              },
+              "right-focus": {
+                "region": [
+                  0.66,
+                  0.73,
+                  0.92,
+                  0.94
+                ],
+                "rgb": [
+                  230,
+                  192,
+                  64
+                ],
+                "tolerance": 32,
+                "min_pixels": 150
+              }
+            },
+            "checks": [
+              {
+                "id": "new-focus-visible",
+                "kind": "arrival",
+                "track": "right-focus",
+                "deadline_ms": 350
+              },
+              {
+                "id": "old-focus-disappears",
+                "kind": "absent",
+                "track": "left-focus",
+                "phase": "final"
+              },
+              {
+                "id": "tile-movement",
+                "kind": "motion",
+                "track": "tile",
+                "axis": "x",
+                "start": [
+                  0.22,
+                  0.28
+                ],
+                "end": [
+                  0.72,
+                  0.78
+                ],
+                "min_intermediate": 3,
+                "max_jump": 0.23,
+                "max_reversal": 0.025,
+                "max_stall_ms": 235,
+                "onset_ms": 350,
+                "deadline_ms": 750
+              },
+              {
+                "id": "fixed-header",
+                "kind": "static",
+                "track": "header",
+                "max_drift": 0.004
+              },
+              {
+                "id": "no-header-overlap",
+                "kind": "no-overlap",
+                "track": "tile",
+                "other": "header",
+                "phase": "all"
+              }
+            ],
+            "order": [
+              {
+                "first": "new-focus-visible",
+                "then": "tile-movement",
+                "max_lag_ms": 155
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "visual-negative",
+      "preconditions": [
+        {
+          "kind": "focus",
+          "node": {
+            "package": "tv.applemusic.checks.visual",
+            "content-desc": "Right"
+          }
+        }
+      ],
+      "steps": [
+        {
+          "keys": [
+            "DOWN"
+          ],
+          "before": [
+            {
+              "kind": "focus",
+              "node": {
+                "package": "tv.applemusic.checks.visual",
+                "content-desc": "Right"
+              }
+            }
+          ],
+          "expect": [
+            {
+              "kind": "focus",
+              "node": {
+                "package": "tv.applemusic.checks.visual",
+                "content-desc": "Left"
+              }
+            }
+          ],
+          "visual": {
+            "watch_ms": 950,
+            "max_frame_gap_ms": 140,
+            "tracks": {
+              "tile": {
+                "region": [
+                  0.1,
+                  0.05,
+                  0.9,
+                  0.65
+                ],
+                "rgb": [
+                  64,
+                  224,
+                  160
+                ],
+                "tolerance": 32,
+                "min_pixels": 150
+              },
+              "header": {
+                "region": [
+                  0.0,
+                  0.0,
+                  1.0,
+                  0.2
+                ],
+                "rgb": [
+                  152,
+                  96,
+                  184
+                ],
+                "tolerance": 32,
+                "min_pixels": 150
+              },
+              "left-focus": {
+                "region": [
+                  0.08,
+                  0.73,
+                  0.33,
+                  0.94
+                ],
+                "rgb": [
+                  230,
+                  192,
+                  64
+                ],
+                "tolerance": 32,
+                "min_pixels": 150
+              },
+              "right-focus": {
+                "region": [
+                  0.66,
+                  0.73,
+                  0.92,
+                  0.94
+                ],
+                "rgb": [
+                  230,
+                  192,
+                  64
+                ],
+                "tolerance": 32,
+                "min_pixels": 150
+              }
+            },
+            "checks": [
+              {
+                "id": "new-focus-visible",
+                "kind": "arrival",
+                "track": "left-focus",
+                "deadline_ms": 350
+              },
+              {
+                "id": "tile-final-in-content",
+                "kind": "inside",
+                "track": "tile",
+                "region": [
+                  0.19,
+                  0.39,
+                  0.31,
+                  0.51
+                ],
+                "phase": "final"
+              },
+              {
+                "id": "tile-movement",
+                "kind": "motion",
+                "track": "tile",
+                "axis": "x",
+                "start": [
+                  0.72,
+                  0.78
+                ],
+                "end": [
+                  0.22,
+                  0.28
+                ],
+                "min_intermediate": 3,
+                "max_jump": 0.23,
+                "max_reversal": 0.025,
+                "max_stall_ms": 235,
+                "onset_ms": 350,
+                "deadline_ms": 750
+              },
+              {
+                "id": "fixed-header",
+                "kind": "static",
+                "track": "header",
+                "max_drift": 0.004
+              },
+              {
+                "id": "no-header-overlap",
+                "kind": "no-overlap",
+                "track": "tile",
+                "other": "header",
+                "phase": "all"
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "visual-rapid",
+      "preconditions": [
+        {
+          "kind": "focus",
+          "node": {
+            "package": "tv.applemusic.checks.visual",
+            "content-desc": "Left"
+          }
+        }
+      ],
+      "steps": [
+        {
+          "keys": [
+            "RIGHT",
+            "LEFT"
+          ],
+          "before": [
+            {
+              "kind": "focus",
+              "node": {
+                "package": "tv.applemusic.checks.visual",
+                "content-desc": "Left"
+              }
+            }
+          ],
+          "expect": [
+            {
+              "kind": "focus",
+              "node": {
+                "package": "tv.applemusic.checks.visual",
+                "content-desc": "Left"
+              }
+            }
+          ],
+          "visual": {
+            "watch_ms": 950,
+            "max_frame_gap_ms": 140,
+            "tracks": {
+              "tile": {
+                "region": [
+                  0.1,
+                  0.05,
+                  0.9,
+                  0.65
+                ],
+                "rgb": [
+                  64,
+                  224,
+                  160
+                ],
+                "tolerance": 32,
+                "min_pixels": 150
+              },
+              "header": {
+                "region": [
+                  0.0,
+                  0.0,
+                  1.0,
+                  0.2
+                ],
+                "rgb": [
+                  152,
+                  96,
+                  184
+                ],
+                "tolerance": 32,
+                "min_pixels": 150
+              },
+              "left-focus": {
+                "region": [
+                  0.08,
+                  0.73,
+                  0.33,
+                  0.94
+                ],
+                "rgb": [
+                  230,
+                  192,
+                  64
+                ],
+                "tolerance": 32,
+                "min_pixels": 150
+              },
+              "right-focus": {
+                "region": [
+                  0.66,
+                  0.73,
+                  0.92,
+                  0.94
+                ],
+                "rgb": [
+                  230,
+                  192,
+                  64
+                ],
+                "tolerance": 32,
+                "min_pixels": 150
+              }
+            },
+            "checks": [
+              {
+                "id": "focus-restored",
+                "kind": "visible",
+                "track": "left-focus",
+                "phase": "final"
+              },
+              {
+                "id": "late-focus-excluded",
+                "kind": "absent",
+                "track": "right-focus",
+                "phase": "final"
+              },
+              {
+                "id": "tile-movement",
+                "kind": "motion",
+                "track": "tile",
+                "axis": "x",
+                "start": [
+                  0.22,
+                  0.28
+                ],
+                "end": [
+                  0.22,
+                  0.28
+                ],
+                "min_intermediate": 1,
+                "max_jump": 0.23,
+                "max_reversal": 0.025,
+                "max_stall_ms": 235,
+                "onset_ms": 350,
+                "deadline_ms": 750,
+                "via": [
+                  0.32,
+                  0.7
+                ]
+              },
+              {
+                "id": "fixed-header",
+                "kind": "static",
+                "track": "header",
+                "max_drift": 0.004
+              },
+              {
+                "id": "no-header-overlap",
+                "kind": "no-overlap",
+                "track": "tile",
+                "other": "header",
+                "phase": "all"
+              }
+            ],
+            "inter_key_ms": [
+              140
+            ],
+            "max_input_gap_ms": 390
+          }
+        }
+      ]
+    }
+  ]
+}

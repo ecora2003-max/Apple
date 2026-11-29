@@ -11,13 +11,19 @@ import os
 from pathlib import Path
 import re
 import subprocess
+import struct
 import sys
 import time
 import xml.etree.ElementTree as ET
 from zipfile import ZipFile
 
+import android_tv_visual as visual
+
 PACKAGE = "com.apple.android.music"
 PROBE = "tv.applemusic.checks.armv7"
+SYNTHETIC_VISUAL = "tv.applemusic.checks.visual"
+SYNTHETIC_SCENARIO = Path(__file__).with_name("android_tv_visual_fixture") / "scenario.json"
+SYNTHETIC_VIOLATIONS = {"visual-negative-001": {"no-header-overlap"}}
 KEYS = {
     "UP": "KEYCODE_DPAD_UP", "DOWN": "KEYCODE_DPAD_DOWN",
     "LEFT": "KEYCODE_DPAD_LEFT", "RIGHT": "KEYCODE_DPAD_RIGHT",
@@ -122,7 +128,7 @@ def load_scenarios(path):
         require(isinstance(steps, list) and 1 <= len(steps) <= 100, "Each case needs 1–100 steps")
         for step in steps:
             require(isinstance(step, dict) and set(step) <=
-                    {"keys", "long_press", "before", "expect", "timeout_s", "capture"},
+                    {"keys", "long_press", "before", "expect", "timeout_s", "capture", "visual"},
                     "Invalid scenario step")
             keys = step.get("keys", [])
             require(isinstance(keys, list) and len(keys) <= 20 and
@@ -147,6 +153,10 @@ def load_scenarios(path):
                     and set(check["node"]) & {"resource-id", "content-desc", "text"} for check in before
                 ),
                         "OK must be its own step with a verified focused control")
+            if "visual" in step:
+                require(any(check["kind"] == "focus" for check in before),
+                        "Recorded input requires a verified starting focus")
+                visual.validate_visual(step["visual"], len(keys), slug)
     return cases
 
 
@@ -191,20 +201,20 @@ def matches(check, root, before=None):
             and first[2] <= second[2] and first[3] <= second[3])
 
 
-def crash_signals(log, started):
+def crash_signals(log, started, package=PACKAGE):
     signals = set()
     for line in log.splitlines():
         # Android logcat -v epoch begins with a decimal timestamp.
-        if PACKAGE not in line:
+        if package not in line:
             continue
         stamp = re.match(r"^\s*(\d+)\.\d+", line)
         if not stamp or int(stamp[1]) < started:
             continue
         if re.search(r"\bam_anr\s*:", line):
             signals.add("ANR")
-        if re.search(r"\bam_crash\s*:", line) or f"Process: {PACKAGE}" in line:
+        if re.search(r"\bam_crash\s*:", line) or f"Process: {package}" in line:
             signals.add("Java/process crash")
-        if f">>> {PACKAGE}" in line:
+        if f">>> {package}" in line:
             signals.add("native crash")
         if "UnsatisfiedLinkError" in line:
             signals.add("native loading error")
@@ -218,7 +228,7 @@ class Tv:
         self.report = report
         self.owned = None
         self.installed_probe = False
-        self.installed_app = False
+        self.installed_app = None
         self.started = None
         self.launch_time = time.monotonic()
 
@@ -289,7 +299,8 @@ class Tv:
         self.record("boot.ready")
 
     def install(self, apk, package):
-        require(abi_set(apk) == {"armeabi-v7a"}, "Expected a signed APK with only ARMv7 libraries")
+        expected_abis = set() if package == SYNTHETIC_VISUAL else {"armeabi-v7a"}
+        require(abi_set(apk) == expected_abis, "APK native libraries do not match the expected ABI set")
         require(not self.shell("pm", "path", package, check=False).startswith("package:"),
                 f"{package} is already installed; use a clean test AVD")
         self.record("install.start", package=package)
@@ -340,19 +351,23 @@ class Tv:
         return bool(ok), latest
 
     def capture(self, name, snapshot=None, screenshot=True):
+        size = None
         if snapshot:
             (self.out / f"{name}.xml").write_bytes(snapshot[1])
         if screenshot:
             result = self.adb("exec-out", "screencap", "-p", timeout=15, check=False)
-            if result.stdout.startswith(PNG_MAGIC):
+            if result.stdout.startswith(PNG_MAGIC) and len(result.stdout) >= 24:
                 (self.out / f"{name}.png").write_bytes(result.stdout)
+                size = struct.unpack_from(">II", result.stdout, 16)
             else:
                 self.record("capture.missing", name=name)
         self.record("capture", name=name, hierarchy=bool(snapshot))
+        return size
 
-    def run_case(self, case):
+    def run_case(self, case, expected_violations=None):
         case_id = case["id"]
         self.record("case.start", case=case_id)
+        visual_results = []
         ok, initial = self.wait_ui(case["preconditions"], 8)
         if not ok:
             self.capture(f"{case_id}-precondition", initial)
@@ -366,47 +381,71 @@ class Tv:
             if not ok:
                 self.capture(f"{label}-before-failed", before)
                 return {"id": case_id, "status": "failed", "step": index, "reason": "step guard failed"}
-            self.capture(f"{label}-before", before, screenshot=False)
+            spec = step.get("visual")
+            before_size = self.capture(f"{label}-before", before, screenshot=bool(spec))
             if step.get("keys"):
                 keys = [KEYS[key] for key in step["keys"]]
                 long_press = ["--longpress"] if step.get("long_press") else []
                 # Capture correlation includes wall duration of the input call, not hardware latency.
                 self.record("input.send", case=case_id, step=index, keys=step["keys"],
                             long_press=bool(long_press))
-                self.shell("input", "keyevent", *long_press, *keys, timeout=20)
+                if spec:
+                    require(before_size and all(before_size), "Before screenshot missing for recorded step")
+                    reset = self.adb("shell", "dumpsys", "gfxinfo", self.installed_app, "reset", check=False)
+                    video, brackets = visual.record_video(self, label, keys, bool(long_press), spec)
+                    gfx = self.adb("shell", "dumpsys", "gfxinfo", self.installed_app, "framestats", check=False)
+                    (self.out / f"{label}-gfxinfo.txt").write_bytes(gfx.stdout)
+                else:
+                    self.shell("input", "keyevent", *long_press, *keys, timeout=20)
                 self.record("input.return", case=case_id, step=index)
             ok, after = self.wait_ui(step["expect"], timeout, before[0])
-            self.capture(f"{label}-after", after, screenshot=step.get("capture", False) or not ok)
+            after_size = self.capture(f"{label}-after", after, screenshot=bool(spec) or step.get("capture", False) or not ok)
+            if spec:
+                require(after_size == before_size, "After screenshot missing or display changed during recording")
+                result = visual.analyze_video(video, spec, brackets, before_size, command)
+                if not reset.returncode and not gfx.returncode:
+                    result["hwui_diagnostic"] = visual.hardware_frames(decoded(gfx.stdout))
+                actual_failures = {check["id"] for check in result["checks"] if check["status"] == "failed"}
+                expected = (expected_violations or {}).get(label)
+                if expected:
+                    result["intentional_regression"] = sorted(expected)
+                    result["status"] = ("detected" if result["status"] == "failed" and actual_failures == expected
+                                        else "negative-control-failed")
+                visual_results.append({"step": index, **result})
+                if result["status"] not in ("passed", "detected"):
+                    return {"id": case_id, "status": "failed", "step": index, "reason": "visual evidence failed",
+                            "visual": visual_results}
             if not ok:
-                return {"id": case_id, "status": "failed", "step": index, "reason": "expected UI absent"}
-        return {"id": case_id, "status": "passed", "steps": len(case["steps"])}
+                return {"id": case_id, "status": "failed", "step": index, "reason": "expected UI absent",
+                        "visual": visual_results}
+        return {"id": case_id, "status": "passed", "steps": len(case["steps"]), "visual": visual_results}
 
-    def run_app(self, cases):
+    def run_app(self, cases, apk, package):
         require(self.report.get("armv7_jni") == "passed", "Prove the ARMv7 runtime before app testing")
-        self.report["apk_sha256"] = file_hash(self.args.apk)
-        badging = decoded(command([self.args.aapt, "dump", "badging", str(self.args.apk)]).stdout)
-        require(re.search(r"^package: name='com\.apple\.android\.music' ", badging, re.M),
-                "The private fixture package does not match Apple Music")
+        self.report["apk_sha256"] = file_hash(apk)
+        badging = decoded(command([self.args.aapt, "dump", "badging", str(apk)]).stdout)
+        require(re.search(rf"^package: name='{re.escape(package)}' ", badging, re.M),
+                "Fixture package does not match the chosen runtime test mode")
         require(re.search(r"^leanback-launchable-activity:", badging, re.M),
                 "The private fixture does not declare a Leanback launchable activity")
         self.report["apk_version_code"] = re.search(r"versionCode='(\d+)'", badging)[1]
-        self.install(self.args.apk, PACKAGE)
-        self.installed_app = True
+        self.install(apk, package)
+        self.installed_app = package
         self.started = int(self.shell("date", "+%s"))
         self.record("app.launch")
         launch = self.shell("am", "start", "-W", "-a", "android.intent.action.MAIN", "-c",
-                            "android.intent.category.LEANBACK_LAUNCHER", "-p", PACKAGE, timeout=45)
+                            "android.intent.category.LEANBACK_LAUNCHER", "-p", package, timeout=45)
         (self.out / "app-launch.txt").write_text(launch + "\n", encoding="utf-8")
-        require("Status: ok" in launch and PACKAGE in launch, "Apple Music Leanback launch failed")
-        require(bool(poll(15, lambda: self.shell("pidof", PACKAGE, check=False))),
-                "Apple Music process did not stay up after launch")
+        require("Status: ok" in launch and package in launch, "Fixture Leanback launch failed")
+        require(bool(poll(15, lambda: self.shell("pidof", package, check=False))),
+                "Fixture process did not stay up after launch")
         self.report["app_launch"] = "passed"
         for case in cases:
-            self.report["cases"].append(self.run_case(case))
+            self.report["cases"].append(self.run_case(case, SYNTHETIC_VIOLATIONS if package == SYNTHETIC_VISUAL else None))
             if self.report["cases"][-1]["status"] == "failed":
                 break
         self.capture("app-final", self.ui())
-        require(bool(self.shell("pidof", PACKAGE, check=False)), "Apple Music process exited")
+        require(bool(self.shell("pidof", package, check=False)), "Fixture process exited")
         require(not any(result["status"] == "failed" for result in self.report["cases"]),
                 "A scenario failed")
         require(not any(result["status"] == "skipped" for result in self.report["cases"]),
@@ -418,7 +457,7 @@ class Tv:
         full = self.adb("logcat", "-d", "-v", "epoch", "-b", "main", "-b", "system",
                         "-b", "crash", "-b", "events", timeout=20)
         (self.out / "logcat.txt").write_bytes(full.stdout)
-        self.report["crash_signals"] = crash_signals(decoded(full.stdout), self.started)
+        self.report["crash_signals"] = crash_signals(decoded(full.stdout), self.started, self.installed_app)
         require(not self.report["crash_signals"], "App crash or ANR detected")
         require((self.out / "app-final.png").is_file(), "Final app screenshot missing")
 
@@ -434,7 +473,7 @@ class Tv:
         else:
             # The preflight check requires a fresh package. Only remove this run's installs.
             if self.installed_app:
-                self.adb("uninstall", PACKAGE, timeout=20)
+                self.adb("uninstall", self.installed_app, timeout=20)
             if self.installed_probe:
                 self.adb("uninstall", PROBE, timeout=20)
 
@@ -456,6 +495,7 @@ def main():
     parser.add_argument("--validate-scenario", type=Path, metavar="JSON")
     parser.add_argument("--probe-apk", type=Path, help="Signed synthetic ARMv7 JNI probe APK")
     parser.add_argument("--apk", type=Path, help="Authorized signed private Apple Music fixture")
+    parser.add_argument("--synthetic-visual-apk", type=Path, help="Signed repository-owned visual fixture for public CI")
     parser.add_argument("--scenario", type=Path, help="Private declarative scenario JSON")
     parser.add_argument("--avd", help="Launch and wipe a dedicated, disposable test AVD")
     parser.add_argument("--serial", default="emulator-5554", help="ADB emulator serial")
@@ -474,13 +514,16 @@ def main():
             return 0
         require(args.out and args.probe_apk, "--out and --probe-apk are required")
         require(args.scenario is None or args.apk is not None, "--scenario requires --apk")
+        require(not (args.apk and args.synthetic_visual_apk), "Select one app fixture per runtime test")
         require(1 <= args.boot_timeout <= 900, "--boot-timeout must be 1–900 seconds")
         require(re.fullmatch(r"emulator-[0-9]{4}", args.serial) and
                 int(args.serial[9:]) in range(5554, 5684, 2), "Use an even emulator port from 5554 to 5682")
         out = args.out.resolve()
         repo = Path(__file__).resolve().parents[1]
         require(repo != out and repo not in out.parents, "Evidence directory must be outside the repository")
-        cases = load_scenarios(args.scenario) if args.scenario else []
+        scenario = SYNTHETIC_SCENARIO if args.synthetic_visual_apk else args.scenario
+        cases = load_scenarios(scenario) if scenario else []
+        recording = any("visual" in step for case in cases for step in case["steps"])
         out.mkdir(mode=0o700)
     except (CheckError, OSError, ValueError) as exc:
         print(f"TV harness configuration error: {exc}", file=sys.stderr)
@@ -489,6 +532,7 @@ def main():
     report = {
         "started_utc": datetime.now(timezone.utc).isoformat(), "serial": args.serial,
         "status": "failed", "armv7_jni": "not-run", "app_launch": "not-run", "cases": [],
+        "app_kind": "synthetic-visual" if args.synthetic_visual_apk else "private-apple-music" if args.apk else "none",
         "requested_cases": [case["id"] for case in cases],
     }
     tv = Tv(args, out, report)
@@ -498,9 +542,15 @@ def main():
             try:
                 tv.start()
                 tv.run_probe()
-                if args.apk:
-                    tv.run_app(cases)
-            except (CheckError, OSError, ValueError) as exc:
+                if args.synthetic_visual_apk:
+                    with visual.animations(tv):
+                        tv.run_app(cases, args.synthetic_visual_apk, SYNTHETIC_VISUAL)
+                elif recording:
+                    with visual.animations(tv):
+                        tv.run_app(cases, args.apk, PACKAGE)
+                elif args.apk:
+                    tv.run_app(cases, args.apk, PACKAGE)
+            except (CheckError, ImportError, OSError, ValueError, subprocess.TimeoutExpired) as exc:
                 failures.append(str(exc))
             finally:
                 try:

@@ -1,4 +1,4 @@
-name: Android TV ARMv7 probe
+name: Android TV ARMv7 and visual probe
 
 on:
   push:
@@ -9,6 +9,9 @@ on:
       - 'tools/android_tv_probe/**'
       - 'tools/test_android_tv.py'
       - 'tools/test_android_tv_harness.py'
+      - 'tools/android_tv_visual.py'
+      - 'tools/test_android_tv_visual.py'
+      - 'tools/android_tv_visual_fixture/**'
   workflow_dispatch:
 
 permissions:
@@ -40,7 +43,9 @@ jobs:
       - name: Provision emulator host libraries
         run: |
           sudo apt-get update
-          sudo apt-get install -y libpulse0 libnss3 libx11-6 libx11-xcb1 libxcb1 libxkbcommon0 libgl1 libegl1
+          sudo apt-get install -y libpulse0 libnss3 libx11-6 libx11-xcb1 libxcb1 libxkbcommon0 libgl1 libegl1 ffmpeg python3-numpy
+      - name: Check video analysis with deterministic frames
+        run: python3 -B tools/test_android_tv_visual.py
       - name: Enable emulator KVM
         run: |
           test -c /dev/kvm
@@ -58,10 +63,13 @@ jobs:
           printf 'no\n' | avdmanager create avd --name apple-tv-probe --package "$TV_IMAGE" --device 'tv_1080p'
       - name: Build the disposable ARMv7 JNI probe
         run: tools/android_tv_probe/build.sh "$RUNNER_TEMP/tv-arm-probe.apk"
-      - name: Boot Google TV and run ARMv7 JNI
+      - name: Build synthetic visual fixture
+        run: tools/android_tv_visual_fixture/build.sh "$RUNNER_TEMP/tv-visual.apk"
+      - name: Boot Google TV and run JNI and recorded visual checks
         run: |
           python3 -B tools/test_android_tv.py --avd apple-tv-probe --boot-timeout 300 \
-            --probe-apk "$RUNNER_TEMP/tv-arm-probe.apk" --out "$RUNNER_TEMP/tv-probe-results" || result=$?
+            --probe-apk "$RUNNER_TEMP/tv-arm-probe.apk" --synthetic-visual-apk "$RUNNER_TEMP/tv-visual.apk" \
+            --out "$RUNNER_TEMP/tv-probe-results" || result=$?
           if test -f "$RUNNER_TEMP/tv-probe-results/result.json"; then
             cat "$RUNNER_TEMP/tv-probe-results/result.json"
           fi
