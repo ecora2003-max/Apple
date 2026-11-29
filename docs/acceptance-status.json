@@ -1,6 +1,6 @@
 {
-  "schema": 1,
-  "status_rule": "Model/static/synthetic tests do not mark actual_app_runtime or philips passed; each passed field requires real evidence.",
+  "schema": 2,
+  "status_rule": "Model/static/synthetic tests do not mark actual_app_runtime or philips passed; each passed field requires real evidence. Visual pass requires timed assertion results, explicit sampling limits, nonempty checks, live 1x animations and private video hash; continuous context alone is not a visual pass.",
   "cases": [
     {
       "id": "N01",

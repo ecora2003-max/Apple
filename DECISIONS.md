@@ -137,6 +137,8 @@ Die Anhänge erfassen die Änderungen nach `4a8b3f8`. Ihr Prüfstand bezieht sic
 | NAV-046 | Nativer Playlist-Picker mit festen realen SearchView-Eingabefeld und bestätigter Modellaktion, IME-Handoff. | [P7 Playlist Choice](docs/decision-notes/p7-playlist-choice.md); JVM/SDK/DEX, DialogHost-Variante/Laufzeit offen. |
 | NAV-047 | Haupteinstellungen/Crossfade-Optionen und Atmos-Preference-Liste an echte Originalmodelle/Adapterindizes binden. EQ-Systempanel bleibt Original-Intent, kein fingierter Ersatz. | [P8 Settings](docs/decision-notes/p8-settings-list.md); JVM/SDK/DEX, eigener Crossfade-Edit-Mode und private Laufzeit offen. |
 
+| NAV-048 | Visuelle Abnahme erfordert echte funktionsbezogene, vollständig abgetastete Video-Assertions; Rohaufnahme oder synthetischer Test zählt nicht. Das öffentliche Gate prüft nur Metadaten, private Inhalte werden unabhängig abgenommen. | [Abnahme-Gate](docs/VISUAL_ACCEPTANCE.md#nachweis-gate-des-abnahmeregisters), vier Hostregressionen einschließlich Negativkontrollen; 0 tatsächliche App-/visuelle/Philips-Pässe. |
+
 ## Pflege
 
 Die [Arbeitsanweisung](AGENTS.md#5-entscheidungsregister-und-parallele-änderungen) regelt die Integration. Ein neuer Eintrag erhält eine fortlaufende `NAV-xxx`-ID und einen Indexeintrag. Status, Bezugsstand, Codepfade und Methoden, Begründung und verworfene Optionen, Abhängigkeiten, Sonderfälle sowie konkrete Nachweise sind Pflicht. Bei Ablösung bleiben beide IDs auffindbar und verweisen aufeinander. Für Änderungen am selben Beschluss werden der bestehende Eintrag und sein Bezugsstand aktualisiert, solange die Entscheidung weitergilt.

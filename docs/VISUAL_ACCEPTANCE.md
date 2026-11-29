@@ -26,6 +26,12 @@ Dies ergänzt die 52 vorhandenen Test-IDs (Spezifikation §14); keine bestehende
 
 **Kalibrierung:** Die Spezifikation schlägt 150 ms Füllung, 180 ms Skalierung/Blase, 220–300 ms Positionsanimation und 500 ms reservierten Langdruck vor. Dies sind Startwerte, keine bestätigten Laufzeitwerte. Die Messung loggt Input→Fokus, Fokus→Position, Settling-Zeit, Zwischenkorrekturen, Abspringen aus dem Clip und Endposition; konkrete Toleranzen und Konfidenz hängen vom gemessenen Layout und Capture ab. Kein künstliches Warten auf vollständige Fokusanimation. Beim rapid-input Nachweis muss das aktuelle Ziel nachgeführt werden, nicht jeder Zwischenframe alter Zielanimationen abgespielt werden.
 
+## Nachweis-Gate des Abnahmeregisters
+
+`tools/check_acceptance_coverage.py` überprüft die öffentliche Metadatenstruktur, nicht den Inhalt privater Belege. Für das Feld `visual_runtime=passed` muss ein echter `real-app`- oder `philips`-Lauf mit verifiziertem APK-SHA-256, Gerätebeschreibung, beobachtetem Ergebnis und privater Belegreferenz angegeben sein. `animations_enabled` muss nachweislich wahr sein. `evidence_mode` muss `isolated-steps` oder `philips-observed` sein. `full-case-video`/kontinuierlicher Kontext bleibt ergänzend, niemals ein isolierter visueller Pass.
+
+Jede `visual_results`-Messung enthält `video_sha256`, `criteria` (konkrete Test-ID und vorab kalibrierter Sollwert), `status=passed`, leere `coverage_errors`, wenigstens zwei `analyzed_frames`, `max_frame_gap_ms` und vorab festgelegtes `sampling_limit_ms` (im vom Harness validierten Bereich bis 250 ms), sowie alle bestandenen `checks` mit ID und leerer Violations-Liste. Keine Verschlechterung der Messgrenzen nachträglich, keine automatisierte Freigabe aufgrund einer bloßen Deklaration. Die unabhängige private inhaltliche Prüfung bleibt notwendig. Reine Modelltests, synthetische Videos, ABI-Tests und Vollablauf-Aufnahmen qualifizieren nicht. Negative Kontrollen werden im Inventory-CI ausgeführt.
+
 ## Status
 
 TV-/ARMv7-Probe bereits tatsächlich erfolgreich; visuelle synthetische Regression und privater Apple-Music-Videolauf gesondert nachweisen. Bis autorisierte private KVM-Umgebung bereit ist, keine Apple-Music-Laufzeitaussage. Die originale Philips-Fernbedienung, Audio/HDMI/Atmos und tatsächliche Updatekompatibilität erfordern physische Zielgeräteprüfung.
