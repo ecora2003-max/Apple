@@ -422,11 +422,11 @@ class Tv:
                     result["status"] = ("detected" if result["status"] == "failed" and actual_failures == expected
                                         else "negative-control-failed")
                 visual_results.append({"step": index, **result})
-                if result["status"] not in ("passed", "detected"):
-                    return {"id": case_id, "status": "failed", "step": index, "reason": "visual evidence failed",
-                            "visual": visual_results}
             if not ok:
                 return {"id": case_id, "status": "failed", "step": index, "reason": "expected UI absent",
+                        "visual": visual_results}
+            if spec and result["status"] not in ("passed", "detected"):
+                return {"id": case_id, "status": "failed", "step": index, "reason": "visual evidence failed",
                         "visual": visual_results}
         return {"id": case_id, "status": "passed", "steps": len(case["steps"]), "visual": visual_results}
 
@@ -456,8 +456,12 @@ class Tv:
                 "Fixture process did not stay up after launch")
         self.report["app_launch"] = "passed"
         for case in cases:
-            self.report["cases"].append(self.run_case(case, SYNTHETIC_VIOLATIONS if package == SYNTHETIC_VISUAL else None))
-            if self.report["cases"][-1]["status"] == "failed":
+            synthetic = package == SYNTHETIC_VISUAL
+            result = self.run_case(case, SYNTHETIC_VIOLATIONS if synthetic else None)
+            self.report["cases"].append(result)
+            # The synthetic cases share a TV session. New guards remain mandatory, but a
+            # recording defect alone does not invalidate a verified semantic end state.
+            if result["status"] == "failed" and not (synthetic and result.get("reason") == "visual evidence failed"):
                 break
         self.capture("app-final", self.ui())
         require(bool(self.shell("pidof", package, check=False)), "Fixture process exited")

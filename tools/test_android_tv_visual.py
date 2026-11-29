@@ -106,6 +106,11 @@ class VisualHarnessTest(unittest.TestCase):
         self.assertEqual(result["status"], "failed")
         self.assertIn("unexpected reversal", result["violations"])
 
+        wide_end = dict(check, end=[0.15, 0.55])
+        result = visual.evaluate(wide_end, frames, brackets, 1_060_000_000, 120)
+        self.assertEqual(result["status"], "failed")
+        self.assertIn("motion did not connect the expected start and final positions", result["violations"])
+
     def test_video_config_requires_timing_and_valid_cross_check_references(self):
         self.spec["order"][0]["first"] = "a non-event"
         with self.assertRaisesRegex(visual.VisualError, "event order"):

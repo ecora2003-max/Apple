@@ -419,7 +419,8 @@ def evaluate(check, samples, brackets, finish_ns, final_ms):
         first = next((index for index, value in enumerate(positions) if not within(value, start)), None)
         last_outside = next((index for index in range(len(positions) - 1, -1, -1)
                              if not within(positions[index], end)), None)
-        if not all(within(position(sample), start) for sample in initial) or first is None or last_outside == len(positions) - 1:
+        if (not all(within(position(sample), start) for sample in initial) or first is None
+                or last_outside is None or last_outside == len(positions) - 1):
             violations.append("motion did not connect the expected start and final positions")
         else:
             settled = last_outside + 1

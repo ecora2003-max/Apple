@@ -60,14 +60,14 @@ jobs:
           "$ANDROID_HOME/emulator/emulator" -accel-check
           "$ANDROID_HOME/emulator/emulator" -version
           cat "$ANDROID_HOME/system-images/android-34/google-tv/x86/source.properties"
-          printf 'no\n' | avdmanager create avd --name apple-tv-probe --package "$TV_IMAGE" --device 'tv_1080p'
+          printf 'no\n' | avdmanager create avd --name apple-tv-visual --package "$TV_IMAGE" --device 'tv_720p'
       - name: Build the disposable ARMv7 JNI probe
         run: tools/android_tv_probe/build.sh "$RUNNER_TEMP/tv-arm-probe.apk"
       - name: Build synthetic visual fixture
         run: tools/android_tv_visual_fixture/build.sh "$RUNNER_TEMP/tv-visual.apk"
       - name: Boot Google TV and run JNI and recorded visual checks
         run: |
-          python3 -B tools/test_android_tv.py --avd apple-tv-probe --boot-timeout 300 \
+          python3 -B tools/test_android_tv.py --avd apple-tv-visual --boot-timeout 300 \
             --probe-apk "$RUNNER_TEMP/tv-arm-probe.apk" --synthetic-visual-apk "$RUNNER_TEMP/tv-visual.apk" \
             --out "$RUNNER_TEMP/tv-probe-results" || result=$?
           if test -f "$RUNNER_TEMP/tv-probe-results/result.json"; then
