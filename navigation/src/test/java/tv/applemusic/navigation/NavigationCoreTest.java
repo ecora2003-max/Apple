@@ -14,6 +14,8 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.function.Consumer;
 
+import tv.applemusic.navigation.input.InputRouter;
+
 public final class NavigationCoreTest {
     private static final NavigationGraph.Key TAB = key("top", "library");
     private static final NavigationGraph.Key SIDE = key("top", "playlist");
@@ -27,12 +29,13 @@ public final class NavigationCoreTest {
         skipUnavailableItemsAndPreventWrapping();
         retainStableIdentityAndChooseLogicalFallback();
         returnFromTopToExactContentAcrossGroups();
+        routeRemoteInputThroughConfirmedFocus();
         onlyFocusConfirmedNativeBindings();
         resolveRapidInputsBeforeLazyRealization();
         invalidateRequestsAcrossDataAndScopeChanges();
         restoreMatchingRouteAndNestedModalHistory();
         rejectInvalidGraphData();
-        System.out.println("NavigationCoreTest: 9 scenarios passed");
+        System.out.println("NavigationCoreTest: 10 scenarios passed");
     }
 
     private static void useDeclaredOrderingAndExplicitEdges() {
@@ -80,6 +83,26 @@ public final class NavigationCoreTest {
         controller.move(DOWN, false);
         equal(SECOND, controller.confirmedFocus());
         equal(Integer.valueOf(62), adapter.positioned.restoreFrame.scrollOffsets.get("grid"));
+    }
+
+    private static void routeRemoteInputThroughConfirmedFocus() {
+        FocusController controller = new FocusController(new NavigationHistory());
+        TestAdapter adapter = new TestAdapter();
+        controller.bind(library(), adapter, null);
+        InputRouter router = new InputRouter();
+        router.setContext(new InputRouter.Context(
+                new InputRouter.Scope(new NavigationInputTarget(controller, null), null), null));
+        equal(true, router.handle(InputRouter.Key.DOWN, InputRouter.Phase.DOWN, 100));
+        equal(FIRST, controller.confirmedFocus());
+        router.handle(InputRouter.Key.DOWN, InputRouter.Phase.UP, 180);
+        router.handle(InputRouter.Key.OK, InputRouter.Phase.DOWN, 200);
+        router.handle(InputRouter.Key.OK, InputRouter.Phase.REPEAT, 600);
+        router.handle(InputRouter.Key.OK, InputRouter.Phase.UP, 640);
+        equal(1, Collections.frequency(adapter.events, "activate:album-1"));
+        equal(false, router.handle(InputRouter.Key.BACK, InputRouter.Phase.DOWN, 650));
+        router.handle(InputRouter.Key.UP, InputRouter.Phase.DOWN, 700);
+        equal(true, router.onHoldDeadline(router.pendingHold(), 1200));
+        equal(TAB, controller.confirmedFocus());
     }
 
     private static void onlyFocusConfirmedNativeBindings() {

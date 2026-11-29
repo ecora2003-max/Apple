@@ -16,9 +16,9 @@ Die App-Komponenten an den gemeinsamen Navigationskern anbinden und ihre Aktione
 | P3 | Anker, Positionierung, Animation, Clip und Lazy-Adapter | Planer und Steuerung geprüft, App-Anbindung offen | `PositionFixtureTest` |
 | P4 | Top/Bottom, Hauptseiten, Mediathek, Genre-/Suchseiten | Graphen für Top, Hauptseiten und Suche geprüft, App-Anbindung offen | `TopToolbarTest`, `ToolbarRegistrationTest`, `MainContentNavigationTest`, `SearchNavigationTest` |
 | P5 | Details, Artists, Mehrzeilenlisten und Shelves | Detailgraph geprüft, App-Anbindung offen | `DetailNavigationTest` |
-| P6 | Player, Queue, Lyrics, Video, Cast, Timer | Offen | — |
-| P7 | Mediathek-/Playlistverwaltung und Downloads | Offen | — |
-| P8 | Modals, Einstellungen, Regler, Formulare, IME | Offen | — |
+| P6 | Player, Queue, Lyrics, Video, Cast, Timer | Seek-, Queue-, Video- und Lyrics-Modi auf Modellebene geprüft | `NativeEditModeTest`, `MediaInputTest`; native Medienrouten und Ausgabefunktionen offen |
+| P7 | Mediathek-/Playlistverwaltung und Downloads | Umordnungsmodus auf Modellebene geprüft | `NativeEditModeTest`; native Verwaltungsrouten offen |
+| P8 | Modals, Einstellungen, Regler, Formulare, IME | Modal- und Reglerlogik geprüft, native IME-Anforderung kompiliert | `InputRouterTest`, `NativeEditModeTest`, `NativeImeRequest`; App-Einbindung offen |
 | P9 | Sonderseiten und vollständige Routenabdeckung | Statisches Inventar, Laufzeitabdeckung offen | [Native Layouts und Handler](NATIVE_SURFACES.md) |
 | P10 | Integration, Abnahme, Gerätetest, Release | Offen | — |
 
@@ -32,6 +32,7 @@ Verbindliche Test-IDs mit exakten Kriterien im [Hauptdokument, Abschnitt 14](APP
 |---|---|---|---|---|
 | 29.11.2026 | P1–P3 | JVM-Tests bestanden | `tools/test-navigation.sh` | Die Tests verwenden kontrollierte Modelle und ersetzen keinen Nachweis am tatsächlichen Android-Layout. |
 | 29.11.2026 | P4–P5 | JVM-Tests bestanden | `tools/test-navigation.sh` | Einschließlich seitlicher Toolbar-Aktionen, Rückkehr aus Top und natürlicher Rastergrenze. Sichtbarkeit, Maße und native Callbacks im App-Prozess offen. |
+| 29.11.2026 | P6–P8 | JVM-Tests bestanden | `NativeEditModeTest`, `MediaInputTest` | Bestätigen, Abbrechen, Umordnen, verdeckte Videoelemente und manuelle Liedtextnavigation mit kontrollierten nativen Schnittstellen. |
 | 29.11.2026 | P1–P5 | Android-Kompilierung und DEX-Konvertierung bestanden | `tools/check-navigation-android.sh "$ANDROID_JAR" "$ANDROID_BUILD_TOOLS"` | Android SDK 35 und D8 für API 30. |
 
 | Abnahmetest-IDs | Belegter Anteil | Ausstehender Nachweis |
