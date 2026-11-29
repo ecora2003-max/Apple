@@ -191,6 +191,10 @@ public final class FocusController {
         return graph != null && graph.hasHold(logicalFocus(), direction, this::remembered);
     }
 
+    boolean hasShortMove(NavigationGraph.Direction direction) {
+        return graph != null && graph.move(logicalFocus(), direction, false, this::remembered) != null;
+    }
+
     public boolean move(NavigationGraph.Direction direction, boolean held) {
         if (graph == null) {
             return false;

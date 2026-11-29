@@ -28,6 +28,7 @@ public final class WindowRouteCoordinator {
         final Set<Key> shortUp, shortDown, nativeOkKeys;
         final Set<String> heldUp, heldDown;
         final Key activeTabDown;
+        final Map<Key, Set<Direction>> nativeDirections;
         public Exits(Collection<Key> shortUp, Collection<String> heldUpGroups,
                 Collection<Key> shortDown, Collection<String> heldDownGroups) {
             this(shortUp, heldUpGroups, shortDown, heldDownGroups, null);
@@ -41,12 +42,21 @@ public final class WindowRouteCoordinator {
         public Exits(Collection<Key> shortUp, Collection<String> heldUpGroups,
                 Collection<Key> shortDown, Collection<String> heldDownGroups, Key activeTabDown,
                 Collection<Key> nativeOkKeys) {
+            this(shortUp, heldUpGroups, shortDown, heldDownGroups, activeTabDown, nativeOkKeys, Collections.emptyMap());
+        }
+        /** At explicitly declared unsupported boundaries, defer to the original direction handling. */
+        public Exits(Collection<Key> shortUp, Collection<String> heldUpGroups,
+                Collection<Key> shortDown, Collection<String> heldDownGroups, Key activeTabDown,
+                Collection<Key> nativeOkKeys, Map<Key, ? extends Collection<Direction>> nativeDirections) {
             this.shortUp = immutable(shortUp);
             this.shortDown = immutable(shortDown);
             this.heldUp = immutable(heldUpGroups);
             this.heldDown = immutable(heldDownGroups);
             this.activeTabDown = activeTabDown;
             this.nativeOkKeys = immutable(nativeOkKeys);
+            Map<Key, Set<Direction>> directions = new LinkedHashMap<>();
+            nativeDirections.forEach((key, value) -> directions.put(key, immutable(value)));
+            this.nativeDirections = Collections.unmodifiableMap(directions);
         }
         public static Exits none() {
             return new Exits(Collections.emptySet(), Collections.emptySet(),
@@ -58,6 +68,7 @@ public final class WindowRouteCoordinator {
         private void validate(NavigationGraph graph) {
             if (!graph.regionKeys().containsAll(shortUp) || !graph.regionKeys().containsAll(shortDown)
                     || !graph.regionKeys().containsAll(nativeOkKeys)
+                    || !graph.regionKeys().containsAll(nativeDirections.keySet())
                     || !graph.regionGroups().containsAll(heldUp) || !graph.regionGroups().containsAll(heldDown)
                     || activeTabDown != null && graph.available(activeTabDown) == null) {
                 throw new IllegalArgumentException("Cross-zone origin is not in the local model");
@@ -494,6 +505,17 @@ public final class WindowRouteCoordinator {
                                 && current.equals(session.focus().confirmedFocus())
                                 && current.equals(adapter.nativeFocusedKey())
                                 ? InputRouter.Policy.DELEGATE : InputRouter.Policy.CONSUME;
+                    }
+                    if (main != null && key.isDirection()) {
+                        Direction direction = Direction.valueOf(key.name());
+                        Set<Direction> nativeAtOrigin = main.exits.nativeDirections.get(current);
+                        if (nativeAtOrigin != null && nativeAtOrigin.contains(direction)
+                                && !session.focus().hasShortMove(direction) && !session.focus().reservesHold(direction)) {
+                            return !session.focus().hasPendingFocus()
+                                    && current.equals(session.focus().confirmedFocus())
+                                    && current.equals(adapter.nativeFocusedKey())
+                                    ? InputRouter.Policy.DELEGATE : InputRouter.Policy.CONSUME;
+                        }
                     }
                     if (key == InputRouter.Key.UP && top == null && main != null
                             && main.exits.shortUp.contains(current)) return InputRouter.Policy.DELEGATE;

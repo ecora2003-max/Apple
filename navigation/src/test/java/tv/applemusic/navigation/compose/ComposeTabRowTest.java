@@ -3,6 +3,7 @@ package tv.applemusic.navigation.compose;
 import static tv.applemusic.navigation.NavigationGraph.Direction.LEFT;
 import static tv.applemusic.navigation.NavigationGraph.Direction.RIGHT;
 import static tv.applemusic.navigation.compose.ComposeTabRow.LEADING;
+import static tv.applemusic.navigation.compose.ComposeTabRow.LIBRARY_EDIT_DONE;
 import static tv.applemusic.navigation.compose.ComposeTabRow.MENU;
 import static tv.applemusic.navigation.compose.ComposeTabRow.NEW_PLAYLIST;
 import static tv.applemusic.navigation.compose.ComposeTabRow.OVERFLOW;
@@ -42,6 +43,12 @@ public final class ComposeTabRowTest {
         NavigationGraph narrowGraph = new ComposeTabRow(narrow, new HashSet<>(narrow), search).graph();
         check(move(narrowGraph, search, RIGHT).equals(OVERFLOW));
         check(narrowGraph.entry(group -> null).key.equals(ComposeTabRow.key(search)));
+        List<String> edit = ComposeTabRow.order(false, nativeCenter, Collections.singletonList(LIBRARY_EDIT_DONE), false);
+        NavigationGraph editGraph = new ComposeTabRow(edit, new HashSet<>(edit), library).graph();
+        check(move(editGraph, search, RIGHT).equals(LIBRARY_EDIT_DONE));
+        check(move(editGraph, LIBRARY_EDIT_DONE, LEFT).equals(search));
+        check(editGraph.available(ComposeTabRow.key(NEW_PLAYLIST)) == null);
+        check(editGraph.entry(group -> null).key.equals(ComposeTabRow.key(library)));
         Map<String, Double> centers = ComposeTabRow.sideCenters(0, 1200, 400, 800, 16, 44,
                 LEADING, Arrays.asList(NEW_PLAYLIST, OVERFLOW));
         check(centers.get(LEADING) == 362);
@@ -49,7 +56,7 @@ public final class ComposeTabRowTest {
         check(centers.get(OVERFLOW) == 898);
         check(ComposeTabRow.sideCenters(370, 880, 400, 800, 16, 44,
                 LEADING, Arrays.asList(NEW_PLAYLIST, OVERFLOW)).isEmpty());
-        System.out.println("Compose native toolbar: 16 assertions passed");
+        System.out.println("Compose native toolbar: 20 assertions passed");
     }
 
     private static String move(NavigationGraph graph, String id, NavigationGraph.Direction direction) {

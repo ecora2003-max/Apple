@@ -16,6 +16,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.Consumer;
 
@@ -37,6 +38,7 @@ final class PinnedSearchHintList {
     final IndexedContainer indexed;
     private final Object controller;
     private final Runnable invalidated;
+    private final SearchLibraryHintOwner libraryEvidence;
     private final Object adapter;
     private final Field modelId;
     private final Field boundModel;
@@ -74,13 +76,21 @@ final class PinnedSearchHintList {
     private final AtomicLong publishedRevision = new AtomicLong();
     private String query;
     private SearchEditorOwner editor;
+    private Object librarySection;
+    private Set<Object> libraryEntities;
 
     PinnedSearchHintList(Object fragment, ViewGroup recycler, Object controller, Runnable invalidated)
             throws ReflectiveOperationException {
+        this(fragment, recycler, controller, invalidated, null);
+    }
+
+    PinnedSearchHintList(Object fragment, ViewGroup recycler, Object controller, Runnable invalidated,
+            SearchLibraryHintOwner libraryEvidence) throws ReflectiveOperationException {
         this.fragment = fragment;
         this.recycler = recycler;
         this.controller = controller;
         this.invalidated = invalidated;
+        this.libraryEvidence = libraryEvidence;
         ClassLoader loader = controller.getClass().getClassLoader();
         Class<?> rootRecycler = Class.forName("androidx.recyclerview.widget.RecyclerView", false, loader);
         Class<?> rootHolder = Class.forName("androidx.recyclerview.widget.RecyclerView$D", false, loader);
@@ -168,10 +178,20 @@ final class PinnedSearchHintList {
 
     void invalidateModel() { modelCurrent = false; }
 
+    boolean hasNativeProof(String term) {
+        return recycler.isShown() && recycler.isAttachedToWindow()
+                && (libraryEvidence == null || libraryEvidence.provenSection(term) != null);
+    }
+
     List<SearchSuggestionModel.Row> read(SearchEditorOwner editor, String nativeQuery, long generation,
             Map<Key, SearchEditorOwner.ItemView> views) throws ReflectiveOperationException {
         this.editor = editor;
         query = nativeQuery;
+        if (libraryEvidence != null) {
+            librarySection = libraryEvidence.provenSection(nativeQuery);
+            if (librarySection == null) return null;
+            libraryEntities = libraryEvidence.entityInstances(librarySection);
+        }
         List<?> models = (List<?>) readModels.invoke(adapter);
         Map<Integer, Mounted> mounted = mounts(models);
         List<SearchSuggestionModel.Row> rows = new ArrayList<>();
@@ -182,6 +202,7 @@ final class PinnedSearchHintList {
         Map<Integer, String> ids = new HashMap<>();
         for (int i = 0; i < models.size(); i++) {
             String id = key(models.get(i), nativeQuery);
+            if (id == null && libraryEvidence != null) return null;
             if (id != null) {
                 ids.put(i, id);
                 occurrences.put(id, 1 + occurrences.getOrDefault(id, 0));
@@ -228,8 +249,10 @@ final class PinnedSearchHintList {
         currentSlots.put(key, index);
         currentViews.put(key, new SearchEditorOwner.ItemView(view, row, view, role, () -> {
             SearchEditorOwner.ItemView current = currentViews.get(key);
-            return modelCurrent && current != null && current.control == view && view.isFocused()
+            return modelCurrent && editor.isCurrentSuggestionList(this)
+                    && current != null && current.control == view && view.isFocused()
                     && SearchEditorOwner.isAction(view) && query.equals(editor.currentNativeQuery())
+                    && (libraryEvidence == null || libraryEvidence.provenSection(query) == librarySection)
                     && view.performClick();
         }));
     }
@@ -243,19 +266,21 @@ final class PinnedSearchHintList {
 
     private String key(Object model, String term) throws ReflectiveOperationException {
         if (term == null || term.isEmpty()) return null;
-        if (textType.isInstance(model) && term.equals(textPrefix.get(model))) {
+        if (libraryEvidence == null && textType.isInstance(model) && term.equals(textPrefix.get(model))) {
             Object hint = textHint.get(model);
             String value = hint == null ? null : (String) searchTerm.invoke(hint);
             return value == null || value.isEmpty() ? null : "query:" + value;
         }
-        if (mediaModelType.isInstance(model) && term.equals(mediaPrefix.get(model))) {
+        if (mediaModelType.isInstance(model)
+                && (libraryEvidence != null || term.equals(mediaPrefix.get(model)))) {
             Object item = mediaEntity.get(model);
-            if (item == null) return null;
+            if (item == null || libraryEvidence != null && !libraryEntities.contains(item)) return null;
             Object scope = mediaType.invoke(item);
+            String prefix = libraryEvidence == null ? "" : "library/";
             String id = (String) mediaId.invoke(item);
-            if (id != null && !id.isEmpty()) return scope + "/media:" + id;
+            if (id != null && !id.isEmpty()) return prefix + scope + "/media:" + id;
             Object local = persistentId.invoke(item);
-            return local == null ? null : scope + "/local:" + local;
+            return local == null ? null : prefix + scope + "/local:" + local;
         }
         return null;
     }
@@ -306,7 +331,8 @@ final class PinnedSearchHintList {
         double goal = PositionPlanner.ensureVisible(axis, row);
         NativeScrollAxis motion = new NativeScrollAxis(() -> Math.max(0, Math.min(max,
                 current + top - item.row.getTop())), () -> max, next -> {
-            if (!modelCurrent || item.row.getParent() != recycler || !item.control.isFocused()) return;
+            if (!modelCurrent || !editor.isCurrentSuggestionList(this)
+                    || item.row.getParent() != recycler || !item.control.isFocused()) return;
             int delta = (int) Math.round(next - current - top + item.row.getTop());
             if (delta != 0 && recycler.canScrollVertically(delta > 0 ? 1 : -1)) recycler.scrollBy(0, delta);
         });
@@ -328,6 +354,8 @@ final class PinnedSearchHintList {
         modelCurrent = false;
         currentViews.clear();
         currentSlots.clear();
+        librarySection = null;
+        libraryEntities = null;
         restoreFocusability(java.util.Collections.emptyMap());
     }
 

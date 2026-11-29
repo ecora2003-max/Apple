@@ -14,6 +14,7 @@ import java.lang.reflect.Proxy;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Comparator;
+import java.util.EnumSet;
 import java.util.Iterator;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -300,7 +301,15 @@ public final class RadioFeaturedOwner {
             NavigationGraph graph = new NavigationGraph.Builder(ROUTE, SCOPE)
                     .group(group, NavigationGraph.Layout.VERTICAL, nodes, focused.tag.key)
                     .entryItem(focused.tag.key).build();
-            scope = regions.registerContent(graph, adapter, focused.tag.key, WindowRouteCoordinator.Exits.none());
+            Map<NavigationGraph.Key, Set<NavigationGraph.Direction>> nativeVertical = new LinkedHashMap<>();
+            nativeVertical.computeIfAbsent(local.get(0).tag.key,
+                    key -> EnumSet.noneOf(NavigationGraph.Direction.class)).add(NavigationGraph.Direction.UP);
+            nativeVertical.computeIfAbsent(local.get(local.size() - 1).tag.key,
+                    key -> EnumSet.noneOf(NavigationGraph.Direction.class)).add(NavigationGraph.Direction.DOWN);
+            WindowRouteCoordinator.Exits exits = new WindowRouteCoordinator.Exits(
+                    Collections.emptySet(), Collections.emptySet(), Collections.emptySet(), Collections.emptySet(),
+                    null, Collections.emptySet(), nativeVertical);
+            scope = regions.registerContent(graph, adapter, focused.tag.key, exits);
         }
 
         void release() {

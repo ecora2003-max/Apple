@@ -19,6 +19,7 @@ public final class ComposeTabRow {
     public static final String MENU = "menu";
     public static final String LEADING = "side:leading";
     public static final String NEW_PLAYLIST = "side:library:new-playlist";
+    public static final String LIBRARY_EDIT_DONE = "side:library:edit-done";
     public static final String OVERFLOW = "side:overflow";
     private final NavigationGraph graph;
 

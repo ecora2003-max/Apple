@@ -13,10 +13,11 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 
+import tv.applemusic.navigation.FocusController;
 import tv.applemusic.navigation.NavigationGraph.Key;
 import tv.applemusic.navigation.visual.FocusStyle;
 
-/** Adds proven native scope tabs and cloud suggestions to the existing editor scope. */
+/** Adds verified native scope tabs and suggestion lists to the existing editor scope. */
 public final class SearchSuggestionOwner {
     private static final String PAGER_TAG = "SEARCH_VIEW_PAGER_FRAGMENT_TAG";
     private static final String CLOUD = "com.apple.android.music.search.fragments.viewpager.SearchHintsEpoxyController";
@@ -38,7 +39,8 @@ public final class SearchSuggestionOwner {
     private final Field indicatorColor;
     private final Method setIndicatorColor;
     private Integer originalIndicatorColor;
-    PinnedSearchHintList cloud;
+    private PinnedSearchHintList cloud;
+    private PinnedSearchHintList library;
     private boolean dirty = true;
     private int observedPage = -1;
     private String query;
@@ -96,6 +98,27 @@ public final class SearchSuggestionOwner {
         }
     }
 
+    static void attachLibrary(Object fragment, View recycler, Object controller, SearchLibraryHintOwner proof)
+            throws ReflectiveOperationException {
+        if (!(recycler instanceof ViewGroup)) return;
+        SearchSuggestionOwner owner = BY_PAGER.get(SearchEditorOwner.call(fragment, "getParentFragment"));
+        if (owner == null || !"f1".equals(SearchEditorOwner.call(fragment, "getTag"))) return;
+        if (owner.library != null) owner.library.close();
+        owner.library = new PinnedSearchHintList(fragment, (ViewGroup) recycler, controller, owner::invalidate, proof);
+        owner.library.start();
+        owner.invalidate();
+    }
+
+    static void detachLibrary(Object fragment) {
+        for (SearchSuggestionOwner owner : BY_PAGER.values()) {
+            if (owner.library != null && owner.library.fragment == fragment) {
+                owner.library.close();
+                owner.library = null;
+                owner.invalidate();
+            }
+        }
+    }
+
     /** Original normalized search text was committed to SearchViewModel in r1. */
     public static void queryChanged(Object editorFragment, String query) {
         if (!SearchEditorOwner.hasEditor(editorFragment)) return;
@@ -143,7 +166,7 @@ public final class SearchSuggestionOwner {
         }
     }
 
-    boolean isCloudPage(SearchEditorOwner editor) {
+    boolean ownsCurrentPage(SearchEditorOwner editor) {
         if (closed || !root.isAttachedToWindow() || !root.isShown()
                 || !SearchEditorOwner.within(root, editor.pane)) {
             observedPage = -1;
@@ -155,8 +178,9 @@ public final class SearchSuggestionOwner {
                 observedPage = page;
                 dirty = true;
                 if (page != 0 && cloud != null) cloud.suspend();
+                if (page != 1 && library != null) library.suspend();
             }
-            return page == 0;
+            return page == 0 || page == 1 && library != null && library.hasNativeProof(query);
         } catch (ReflectiveOperationException unavailable) {
             observedPage = -1;
             return false;
@@ -164,6 +188,21 @@ public final class SearchSuggestionOwner {
     }
 
     boolean isLibraryPage() { return observedPage == 1; }
+    PinnedSearchHintList currentList() { return observedPage == 1 ? library : cloud; }
+
+    boolean isCurrentList(PinnedSearchHintList list) {
+        try {
+            int page = (Integer) currentItem.invoke(pager);
+            return page == 0 && list == cloud || page == 1 && list == library;
+        } catch (ReflectiveOperationException unavailable) {
+            return false;
+        }
+    }
+
+    void cancel(FocusController.Request request) {
+        if (cloud != null) cloud.indexed.cancel(request);
+        if (library != null) library.indexed.cancel(request);
+    }
 
     boolean needsRefresh() {
         return dirty || visibleTabCount() != lastTabCount;
@@ -188,30 +227,41 @@ public final class SearchSuggestionOwner {
             publicationFloor = cloud.publication();
             cloud.invalidateModel();
         }
+        if (library != null) library.invalidateModel();
         invalidate();
     }
 
-    void refresh(SearchEditorOwner editor, boolean hasBack) {
+    boolean refresh(SearchEditorOwner editor, boolean hasBack) {
         dirty = false;
         Map<Key, SearchEditorOwner.ItemView> targets = new LinkedHashMap<>();
         List<Key> scopes = new ArrayList<>();
         List<SearchSuggestionModel.Row> rows = Collections.emptyList();
+        PinnedSearchHintList list = currentList();
+        boolean inLibrary = isLibraryPage();
         try {
             lastTabCount = visibleTabCount();
             readTabs(scopes, targets);
-            if (cloud != null && cloud.recycler.isAttachedToWindow() && cloud.recycler.isShown()
-                    && cloud.publication() > publicationFloor) {
-                rows = cloud.read(editor, query, generation, targets);
-            } else if (cloud != null) {
-                cloud.suspend();
+            boolean published = list != null && list.hasNativeProof(query)
+                    && (inLibrary || list.publication() > publicationFloor);
+            if (published) {
+                rows = list.read(editor, query, generation, targets);
+            } else if (list != null) {
+                list.suspend();
+            }
+            if (inLibrary && (rows == null || rows.isEmpty())) {
+                if (list != null) list.suspend();
+                return false;
             }
             editor.applySuggestions(new SearchSuggestionModel(hasBack, scopes,
-                    SearchSuggestionModel.APPLE, rows), targets);
-            if (cloud != null && cloud.publication() > publicationFloor) cloud.reportMounted();
+                    inLibrary ? SearchSuggestionModel.LIBRARY : SearchSuggestionModel.APPLE, rows), targets);
+            if (published) list.reportMounted();
+            return true;
         } catch (ReflectiveOperationException | RuntimeException unavailable) {
-            if (cloud != null) cloud.suspend();
+            if (list != null) list.suspend();
+            if (inLibrary) return false;
             editor.applySuggestions(new SearchSuggestionModel(hasBack, Collections.emptyList(), null,
                     Collections.emptyList()), Collections.emptyMap());
+            return true;
         }
     }
 
@@ -280,6 +330,7 @@ public final class SearchSuggestionOwner {
             }
         }
         if (cloud != null) cloud.close();
+        if (library != null) library.close();
         restoreTabs(Collections.emptyMap());
         SearchEditorOwner.invalidateSuggestions(editorFragment);
     }

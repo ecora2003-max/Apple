@@ -116,9 +116,15 @@ Die Anhänge erfassen die Änderungen nach `4a8b3f8`. Ihr Prüfstand bezieht sic
 | NAV-030 | Einspaltiger echter Radio-Sendeplan mit Lazy-State und verifiziertem Lockup-Callback. | [P4 Feed](docs/decision-notes/p4-feed.md); DEX, weitere Layouts und Laufzeit offen. |
 | NAV-031 | Abnahme-Inventar mit 52 Spezifikations-IDs; bestanden nur mit nach Art differenziertem tatsächlichen Nachweis. | [Statusmatrix](docs/acceptance-status.json), `python3 tools/check_acceptance_coverage.py`; aktuell kein tatsächlicher Apple-Music-/Philips-Pass. |
 
-| NAV-032 | Normale Radio-CTA-Spalte und Neu-Regale mit einem tatsächlichen Pager-Item pro Seite. | [P4 Feed](docs/decision-notes/p4-feed.md); SDK/DEX geprüft. **Bekannter offener Übergang:** isolierte Section kann an nicht gebundenen Nachbarn Richtungen blockieren. Folgestufe muss exakte Grenzdelegation oder vollständigen Nachbargraph ergänzen. |
+| NAV-032 | Normale Radio-CTA-Spalte und Neu-Regale mit einem tatsächlichen Pager-Item pro Seite. | [P4 Feed](docs/decision-notes/p4-feed.md); SDK/DEX geprüft. Teilgrenzen durch NAV-035 ergänzt; vollständige Feed-Graphen und Laufzeit bleiben offen. |
 | NAV-033 | Native Kurz-/Lang-OK-Sequenz nur für explizit registrierte, real bestätigte CombinedClickable-Keys; ausstehende Realisierung verbraucht OK ohne Aktion. | [Window-Vertrag](docs/decision-notes/route-coordinator.md), 12 Cross-Region-Regressionen bestanden. |
 | NAV-034 | Lifecycle-/Holder-Recovery in Mediathek: echter resumed/visible Scope, vorhandener Holder via N(View)/J(index) und aktuelle Modell-ID statt Zielsuche. | [P7 Listen](docs/decision-notes/p7-library-lists.md); SDK/JVM geprüft, Gerät offen. |
+
+| NAV-035 | Explizite Delegation an ungebundener Richtungsgrenze nur bei nachweislich bestätigtem Fokus und ohne vorhandene kurze Modellkante/Long-Hold. Behebt NAV-032-Integrationsbefund, keine heuristische Zielsuche im eigenen Graph. | [Feed-Grenzen](docs/decision-notes/p4-feed.md); 13 Cross-Region-Szenarien, SDK/DEX; Geräteabnahme offen. |
+| NAV-036 | Native Ergebnis-Körper und Mediathek-Suchvorschläge streng an Original-query generation, Pager-, Callback- und Antwortobjektidentität. | [Result Body](docs/decision-notes/p4-result-body.md), [Library Hints](docs/decision-notes/p4-library-hints.md); JVM/SDK/DEX, unklare Varianten nativ und runtime offen. |
+| NAV-037 | Originaler Kategorie-Editor mit nativer Checkbox und tatsächlich vorhandener Done-Toolbar-Aktion; keine fingierte Bearbeitungs-/Undo-Semantik. | [P7 Editor](docs/decision-notes/p7-library-category-editor.md), [Top](docs/decision-notes/p4-toolbar.md); JVM/SDK/DEX, Reorder/Pins und Laufzeit offen. |
+| NAV-038 | Native synchronisierte Lyrics-Zeilen mit originaler Song-/TTML-ID und schmalem Positions-Follow-Guard; Highlight unverändert. Nativer Cast-Dialog mit bestätigtem Session-/Volume-Handler, explizitem Edit-Modus und echtem Modal-Lifecycle. | [P6 Player](docs/decision-notes/p6-player.md); JVM/SDK/DEX, echte Wiedergabe, Lyrics Share, Video und weitere Dialoge offen. |
+| NAV-039 | Native einzelne Einstellungsoptionen an tatsächlichem Ra.P-Modell, originalen Selectable und nativem Auswahlcallback. | [P8 Präferenzoptionen](docs/decision-notes/p8-preference-options.md); JVM/SDK/DEX, Hauptsettings/Regler und Laufzeit offen. |
 
 ## Pflege
 

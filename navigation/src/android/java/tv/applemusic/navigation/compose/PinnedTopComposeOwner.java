@@ -135,6 +135,16 @@ public final class PinnedTopComposeOwner {
         }
     }
 
+    /** The original Done action rendered by either native Library edit mode. */
+    public static void libraryEditDone(Object fragment, Object action) {
+        try {
+            Owner owner = owner(activity(fragment));
+            if (owner != null) remember(TAGS, action, new Tag(owner, ComposeTabRow.LIBRARY_EDIT_DONE, 0, null));
+        } catch (ReflectiveOperationException | RuntimeException error) {
+            Log.w(LOG, "Native library Done action unavailable", error);
+        }
+    }
+
     /** The original menu list, including the independently supplied Refresh item. */
     public static void libraryMenu(Object fragment, Object nativeItems) {
         try {

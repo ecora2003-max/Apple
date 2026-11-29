@@ -161,7 +161,8 @@ public final class SearchEditorOwner implements View.OnAttachStateChangeListener
         int code = key.getKeyCode();
         if (code != KeyEvent.KEYCODE_ENTER && code != KeyEvent.KEYCODE_NUMPAD_ENTER) return false;
         SearchEditorOwner owner = EDITORS.get(activity.getCurrentFocus());
-        return owner != null && owner.activity == activity && owner.active();
+        return (owner != null && owner.activity == activity && owner.active())
+                || SearchResultBodyOwner.nativeEditorHasFocus(activity);
     }
 
     /** A closed IME must not make the native editor consume another Back just to clear focus. */
@@ -255,8 +256,8 @@ public final class SearchEditorOwner implements View.OnAttachStateChangeListener
                 else current.materialize(index, request, ready);
             }
             @Override public void cancel(FocusController.Request request) {
-                IndexedContainer current = suggestionLayout();
-                if (current != null) current.cancel(request);
+                SearchSuggestionOwner owner = SearchSuggestionOwner.forEditor(fragment);
+                if (owner != null) owner.cancel(request);
             }
             @Override public void position(RegisteredComponentAdapter.Control control,
                     FocusController.Request request, Consumer<RegisteredComponentAdapter.Plan> ready) {
@@ -273,7 +274,13 @@ public final class SearchEditorOwner implements View.OnAttachStateChangeListener
 
     private IndexedContainer suggestionLayout() {
         SearchSuggestionOwner owner = SearchSuggestionOwner.forEditor(fragment);
-        return owner == null || owner.cloud == null ? null : owner.cloud.indexed;
+        PinnedSearchHintList list = owner == null ? null : owner.currentList();
+        return list == null ? null : list.indexed;
+    }
+
+    boolean isCurrentSuggestionList(PinnedSearchHintList list) {
+        SearchSuggestionOwner owner = SearchSuggestionOwner.forEditor(fragment);
+        return owner != null && owner.isCurrentList(list);
     }
 
     String currentNativeQuery() {
@@ -384,14 +391,17 @@ public final class SearchEditorOwner implements View.OnAttachStateChangeListener
         boolean hasBack = isAction(back);
         SearchSuggestionOwner suggestions = SearchSuggestionOwner.forEditor(fragment);
         boolean isPager = (recent == null || !recent.active()) && suggestions != null;
-        boolean showCloud = isPager && suggestions.isCloudPage(this);
-        if (isPager && suggestions.isLibraryPage()) {
+        boolean showSuggestions = isPager && suggestions.ownsCurrentPage(this);
+        if (isPager && suggestions.isLibraryPage() && !showSuggestions) {
             releaseGraph();
             return;
         }
-        if (showCloud) {
-            if (handle == null || hasBack != backAvailable || publishedSuggestions == null
-                    || suggestions.needsRefresh()) suggestions.refresh(this, hasBack);
+        if (showSuggestions) {
+            if ((handle == null || hasBack != backAvailable || publishedSuggestions == null
+                    || suggestions.needsRefresh()) && !suggestions.refresh(this, hasBack)) {
+                releaseGraph();
+                return;
+            }
         } else if (handle == null || hasBack != backAvailable || recentRemoved || publishedSuggestions != null
                 || (recent != null && recent.needsRefresh())) {
             recentRemoved = false;
@@ -548,7 +558,7 @@ public final class SearchEditorOwner implements View.OnAttachStateChangeListener
     }
 
     /** Applies group dimming to the actual native row and restores the original alpha. */
-    private static final class RowBrightness implements AndroidViewFocusBinding.Drawing {
+    static final class RowBrightness implements AndroidViewFocusBinding.Drawing {
         private final View row;
         private float initial;
         private float applied = Float.NaN;

@@ -110,7 +110,8 @@ public final class WindowRouteCoordinatorTest {
         panelAcquisitionNeverResumesOldGraph();
         duplicateRegionCannotCorruptLiveOwner();
         nativeCombinedClickOnlyAtConfirmedKey();
-        System.out.println("WindowRouteCoordinatorTest: 12 cross-region model scenarios passed");
+        nativeBoundaryOnlyWithoutRegisteredMoveOrHold();
+        System.out.println("WindowRouteCoordinatorTest: 13 cross-region model scenarios passed");
     }
 
     private static WindowRouteCoordinator.Exits exits(Region main, Key fixedDown) {
@@ -376,6 +377,36 @@ public final class WindowRouteCoordinatorTest {
                 "pending destination cannot activate previous native target");
         check(input.handle(InputRouter.Key.OK, InputRouter.Phase.UP, 1050), "pending release suppressed");
         check(main.controls.get(main.key("simple")).clicks == 1, "old target never activated");
+    }
+
+    private static void nativeBoundaryOnlyWithoutRegisteredMoveOrHold() {
+        Window w = new Window();
+        Region top = new Region(w, "top", "tabs", "new");
+        Region main = new Region(w, "new", "shelf", "one", "two");
+        w.regions.registerTop(top.graph(Layout.HORIZONTAL, "new"), top.adapter, top.key("new"));
+        Map<Key, java.util.List<Direction>> nativeDirections = new LinkedHashMap<>();
+        nativeDirections.put(main.key("one"), Arrays.asList(Direction.UP, Direction.DOWN));
+        nativeDirections.put(main.key("two"), Arrays.asList(Direction.UP, Direction.DOWN));
+        WindowRouteCoordinator.Exits exits = new WindowRouteCoordinator.Exits(
+                Collections.singleton(main.key("one")), Collections.singleton(main.group), Collections.emptySet(),
+                Collections.emptySet(), null, Collections.emptySet(), nativeDirections);
+        WindowRouteCoordinator.Handle handle = w.regions.registerContent(
+                main.graph(Layout.VERTICAL, "one"), main.adapter, main.key("one"), exits);
+        main.nativeFocus("one", handle);
+        InputRouter input = w.session.router();
+        check(input.handle(InputRouter.Key.DOWN, InputRouter.Phase.DOWN, 0), "modeled neighbor remains owned");
+        check(input.handle(InputRouter.Key.DOWN, InputRouter.Phase.UP, 50), "modeled neighbor release");
+        check(w.session.focus().confirmedFocus().equals(main.key("two")), "navigates to modeled neighbor");
+        check(!input.handle(InputRouter.Key.DOWN, InputRouter.Phase.DOWN, 100), "explicit unsupported boundary delegates");
+        check(!input.handle(InputRouter.Key.DOWN, InputRouter.Phase.UP, 150), "native boundary keeps complete sequence");
+        check(input.handle(InputRouter.Key.UP, InputRouter.Phase.DOWN, 200), "held up remains reserved");
+        check(input.handle(InputRouter.Key.UP, InputRouter.Phase.REPEAT, 1100), "held up stays inside owner");
+        check(input.handle(InputRouter.Key.UP, InputRouter.Phase.UP, 1150), "held up release is consumed");
+        check(w.session.focus().confirmedFocus().equals(top.key("new")), "long Up reaches active tab");
+        main.nativeFocus("one", handle);
+        check(input.handle(InputRouter.Key.UP, InputRouter.Phase.DOWN, 1200), "known top edge remains owned");
+        check(input.handle(InputRouter.Key.UP, InputRouter.Phase.UP, 1250), "known top edge handles short release");
+        check(w.session.focus().confirmedFocus().equals(top.key("new")), "short Up reaches known active tab");
     }
 
     private static void independentNativeFocusCapturesContentOrigin() {

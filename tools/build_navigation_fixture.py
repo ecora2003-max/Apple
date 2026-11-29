@@ -32,6 +32,13 @@ from verify_search_result_categories import verify_search_result_categories
 from verify_radio_schedule_owner import verify_radio_schedule_owner
 from verify_radio_featured_owner import verify_radio_featured_owner
 from verify_new_editorial_owner import verify_new_editorial_owner
+from verify_library_edit_done_owner import verify_library_edit_done_owner
+from verify_library_category_editor_owner import verify_library_category_editor_owner
+from verify_lyrics_panel_owner import verify_lyrics_panel_owner
+from verify_search_result_body import verify_search_result_body
+from verify_preference_option_owner import verify_preference_option_owner
+from verify_cast_dialog_owner import verify_cast_dialog_owner
+from verify_search_library_hints import verify_search_library_hints
 
 ROOT = Path(__file__).resolve().parent.parent
 BRIDGE = "Ltv/applemusic/navigation/host/AndroidWindowNavigation;"
@@ -316,10 +323,30 @@ def patch_fixture(fixture, output, apkeditor, build_tools, android_jar, java, wo
     new_two, new_three = work / "new-editorial-2.dex", work / "new-editorial-3.dex"
     execute_patcher("PatchNewEditorialOwner", queue_two, new_two, featured_three, new_three)
     verify_new_editorial_owner(build_tools, queue_two, new_two, featured_three, new_three)
-    verify_atmos_preserved(build_tools, original_search, new_three)
-    verify_modal_window_contract(build_tools, schedule_one, new_two, material_four)
-    replacements = {"classes.dex": schedule_one.read_bytes(), "classes2.dex": new_two.read_bytes(),
-                    "classes3.dex": new_three.read_bytes()}
+    previous_two = new_two
+    for name, output_name, verify in (
+        ("PatchLibraryEditDoneOwner", "library-edit-done", verify_library_edit_done_owner),
+        ("PatchLibraryCategoryEditorOwner", "library-category-editor", verify_library_category_editor_owner),
+        ("PatchLyricsPanelOwner", "lyrics-panel", verify_lyrics_panel_owner),
+        ("PatchCastDialogOwner", "cast-dialog", verify_cast_dialog_owner),
+    ):
+        next_two = work / (output_name + ".dex")
+        execute_patcher(name, previous_two, next_two)
+        verify(build_tools, previous_two, next_two)
+        previous_two = next_two
+        print(f"Verified native patch stage {output_name}", flush=True)
+    result_three, pref_three = work / "search-result-body.dex", work / "preference-options.dex"
+    execute_patcher("PatchSearchResultBodyOwner", new_three, result_three)
+    verify_search_result_body(build_tools, new_three, result_three)
+    execute_patcher("PatchPreferenceOptionOwner", result_three, pref_three)
+    verify_preference_option_owner(build_tools, result_three, pref_three)
+    hints_three = work / "library-hints.dex"
+    execute_patcher("PatchSearchLibraryHintOwner", pref_three, hints_three)
+    verify_search_library_hints(build_tools, pref_three, hints_three)
+    verify_atmos_preserved(build_tools, original_search, hints_three)
+    verify_modal_window_contract(build_tools, schedule_one, previous_two, material_four)
+    replacements = {"classes.dex": schedule_one.read_bytes(), "classes2.dex": previous_two.read_bytes(),
+                    "classes3.dex": hints_three.read_bytes()}
     references = set()
     for payload in replacements.values():
         references.update(bridge_references(payload))

@@ -13,6 +13,7 @@ import java.lang.reflect.Method;
 import java.lang.reflect.Proxy;
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.EnumSet;
 import java.util.HashSet;
 import java.util.Iterator;
 import java.util.LinkedHashMap;
@@ -253,7 +254,13 @@ public final class NewEditorialShelfOwner {
                     NavigationGraph graph = new NavigationGraph.Builder(ROUTE, SCOPE)
                             .group(source.group, NavigationGraph.Layout.HORIZONTAL, nodes, first)
                             .entryItem(first).build();
-                    WindowRouteCoordinator.Exits exits = WindowRouteCoordinator.Exits.none();
+                    Map<NavigationGraph.Key, Set<NavigationGraph.Direction>> nativeVertical = new LinkedHashMap<>();
+                    for (NavigationGraph.Key key : bound) {
+                        nativeVertical.put(key, EnumSet.of(NavigationGraph.Direction.UP, NavigationGraph.Direction.DOWN));
+                    }
+                    WindowRouteCoordinator.Exits exits = new WindowRouteCoordinator.Exits(
+                            Collections.emptySet(), Collections.emptySet(), Collections.emptySet(),
+                            Collections.emptySet(), null, bound, nativeVertical);
                     if (scope == null) scope = regions.registerContent(graph, adapter, first, exits);
                     else regions.updateContent(scope, graph, first, exits);
                 }
