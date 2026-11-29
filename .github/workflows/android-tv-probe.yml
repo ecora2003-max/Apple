@@ -1,0 +1,55 @@
+name: Android TV ARMv7 probe
+
+on:
+  push:
+    branches:
+      - codex/apple-music-tv-navigation
+    paths:
+      - '.github/workflows/android-tv-probe.yml'
+      - 'tools/android_tv_probe/**'
+      - 'tools/test_android_tv.py'
+      - 'tools/test_android_tv_harness.py'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: android-tv-armv7-probe
+  cancel-in-progress: true
+
+jobs:
+  probe:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Check the harness without an emulator
+        run: python3 -B tools/test_android_tv_harness.py
+      - name: Enable emulator KVM
+        run: |
+          test -c /dev/kvm
+          sudo chown "$(id -u)" /dev/kvm
+          test -r /dev/kvm && test -w /dev/kvm
+      - name: Install Android TV SDK packages
+        env:
+          TV_IMAGE: 'system-images;android-34;google-tv;x86'
+        run: |
+          sdkmanager --install 'platform-tools' 'emulator' 'platforms;android-34' \
+            'build-tools;35.0.0' 'ndk;27.3.13750724' "$TV_IMAGE"
+          "$ANDROID_HOME/emulator/emulator" -accel-check
+          "$ANDROID_HOME/emulator/emulator" -version
+          cat "$ANDROID_HOME/system-images/android-34/google-tv/x86/source.properties"
+          printf 'no\n' | avdmanager create avd --name apple-tv-probe --package "$TV_IMAGE" --device 'tv_1080p'
+      - name: Build the disposable ARMv7 JNI probe
+        run: tools/android_tv_probe/build.sh "$RUNNER_TEMP/tv-arm-probe.apk"
+      - name: Boot Google TV and run ARMv7 JNI
+        run: |
+          python3 -B tools/test_android_tv.py --avd apple-tv-probe --boot-timeout 300 \
+            --probe-apk "$RUNNER_TEMP/tv-arm-probe.apk" --out "$RUNNER_TEMP/tv-probe-results" || result=$?
+          if test -f "$RUNNER_TEMP/tv-probe-results/result.json"; then
+            cat "$RUNNER_TEMP/tv-probe-results/result.json"
+          fi
+          exit "${result:-0}"

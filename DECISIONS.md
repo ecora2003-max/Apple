@@ -94,6 +94,7 @@ Die Anhänge erfassen die Änderungen nach `4a8b3f8`. Ihr Prüfstand bezieht sic
 | NAV-011 | Der gepinnte Compose-Pilot bindet die tatsächlich gerenderten Menü-/Tab-Aktionen. NAV-006 bleibt Soll für die vollständige obere Navigation. | Modellgeprüft und Hook statisch geprüft. [Compose-Pilot](docs/decision-notes/compose.md) |
 | NAV-012 | Suchübersicht an Original-Header, Epoxy-Modell und aktive Holder binden. Abhängigkeiten NAV-003, NAV-005 und NAV-008. | Modellgeprüft und Hook statisch geprüft. [Genre-Owner](docs/decision-notes/genres.md), [Such-Audit](docs/decision-notes/search-audit.md) |
 | NAV-013 | Gepinnte Dispatch-, Refresh- und Owner-Patches komponieren. Neue Such-Lifecycle-Hooks ändern `classes3.dex`; die Atmos-Zielmethode wird weiterhin separat verglichen. | Owner-Patches einschließlich Negativkontrollen statisch geprüft. [Patch-Komposition](docs/decision-notes/integration.md), [DEX-Prüfung](docs/decision-notes/dex-verification.md) |
+| NAV-014 | Reproduzierbare Android-TV-Laufzeitprüfung: zuerst echte ARMv7-JNI-Sonde, anschließend autorisierte private Fixture; separate Nachweisstufen und exclusive Runner. | Host-/statisch geprüft, erste CI-Sonde und Apple-Music-Laufzeit offen. [Teststrategie](docs/ANDROID_TV_TESTING.md), [Entscheidung](docs/decision-notes/emulator.md) |
 
 ## Pflege
 

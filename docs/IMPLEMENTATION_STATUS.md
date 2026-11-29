@@ -72,6 +72,10 @@ Detaillierter Wiederaufnahmevertrag und native APIs: [NATIVE_BINDING_CONTRACT.md
 
 Statuswerte: offen, in Arbeit, teilweise vorbereitet, blockiert, implementiert (Nachweis ausstehend), abgenommen. Ein Paket ist erst abgenommen, wenn seine notwendigen Tests tatsächlich bestanden sind. Tests, die wegen Gerätemangel nicht möglich sind, bleiben ausdrücklich offen.
 
+## Automatisierte Android-TV-Laufzeitprüfung
+
+[Harness und Teststrategie](ANDROID_TV_TESTING.md), [NAV-014](../DECISIONS.md#fortsetzungsphase-2): 6 Hosttests bestanden, Probe-Java/DEX und Manifest statisch geprüft. Der frühere Ernährungsprojekt-Referenzlauf auf KVM wurde bestätigt (keine TV-ARMv7-Abnahme). Erste öffentliche CI-ARMv7-JNI-Sonde läuft erst nach dem Workflow-Commit; private App-Installation/Start, D-Pad-Szenarien und alle 52 Runtime-Abnahmen offen. Keine private APK oder Nutzerdaten im CI-Workflow.
+
 ## Abnahmetest-Protokoll
 
 Verbindliche Test-IDs mit exakten Kriterien im [Hauptdokument, Abschnitt 14](APPLE-MUSIC-TV-SPEZIFIKATION.md#14-abnahmekatalog-und-teststrategie): N01–N34, F01–F06, M01–M07, D01–D03, R01–R02. Alle 52 sind initial offen. N29–N34 ergänzen die seitlichen Top-Aktionsblasen (Zurück und alle conditional Toolbar-Actions).

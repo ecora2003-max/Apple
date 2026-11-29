@@ -13,6 +13,7 @@ Ziel dieses Projekts ist eine nachvollziehbare, layoutbasierte TV-Bedienung der 
 | [Gesamtplanung](docs/APPLE-MUSIC-TV-SPEZIFIKATION.md) | Technische Soll-Spezifikation: Architektur, Stilregeln, konkrete Seiten-/Tastenkanten, Positionierungsanker, Sonderfälle, P0–P10 und 52 Abnahmetests |
 | [Ausgangsbasis](docs/BASELINE.md) | Erwartete Originaldatei, Referenzprojekt, Verifikations- und Build-Gates |
 | [Native Bindungsschicht](docs/NATIVE_BINDING_CONTRACT.md) | Native API-Verträge, Window-/Scope- und Holder-Lifecycle, Position- und Fokusports, Wiederaufnahme der konkreten Original-Owner |
+| [Android-TV-Tests](docs/ANDROID_TV_TESTING.md) | Reproduzierbarer Emulator-/ARMv7-Kompatibilitätsprobe und privater App-Laufzeitharness |
 | [Implementierungsstand](docs/IMPLEMENTATION_STATUS.md) | Zu aktualisierender Fortschritts-, Test- und Blocker-Nachweis |
 
 ## Implementierungsreihenfolge

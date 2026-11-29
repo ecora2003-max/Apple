@@ -1,0 +1,98 @@
+#!/usr/bin/env python3
+"""Host-side checks for the TV harness. These do not execute Android or Apple Music."""
+
+import json
+from pathlib import Path
+import tempfile
+from types import SimpleNamespace
+import unittest
+from unittest.mock import patch
+import xml.etree.ElementTree as ET
+
+from test_android_tv import CheckError, PACKAGE, Tv, crash_signals, load_scenarios, matches
+
+SCREEN = ET.fromstring("""
+<hierarchy>
+  <node package="com.example.fixture" resource-id="test:layout/root" bounds="[0,0][1920,1080]">
+    <node package="com.example.fixture" resource-id="test:id/header" bounds="[0,0][1920,80]"/>
+    <node package="com.example.fixture" resource-id="test:id/item1" focused="true"
+          selected="false" bounds="[7,90][130,180]"/>
+    <node package="com.example.fixture" resource-id="test:id/item2" focused="false"
+          selected="true" bounds="[7,180][130,270]"/>
+  </node>
+</hierarchy>
+""")
+ITEM = {"package": "com.example.fixture", "resource-id": "test:id/item1"}
+GUARD = {"kind": "focus", "node": ITEM}
+
+
+class HarnessTest(unittest.TestCase):
+    def read_case(self, step):
+        contents = {"cases": [{"id": "N01-smoke", "preconditions": [GUARD], "steps": [step]}]}
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "scenario.json"
+            path.write_text(json.dumps(contents), encoding="utf-8")
+            return load_scenarios(path)
+
+    def test_ok_needs_its_own_guarded_step(self):
+        with self.assertRaisesRegex(CheckError, "verified focused control"):
+            self.read_case({"keys": ["OK"], "expect": [GUARD]})
+        with self.assertRaisesRegex(CheckError, "verified focused control"):
+            self.read_case({"keys": ["RIGHT", "OK"], "before": [GUARD], "expect": [GUARD]})
+        self.assertEqual(len(self.read_case({"keys": ["OK"], "before": [GUARD], "expect": [GUARD]})), 1)
+
+    def test_focus_does_not_treat_selection_as_focus(self):
+        self.assertTrue(matches(GUARD, SCREEN))
+        self.assertFalse(matches({"kind": "focus", "node": {"selected": "true"}}, SCREEN))
+        duplicate_focus = ET.fromstring('<hierarchy><node focused="true"/><node focused="true"/></hierarchy>')
+        self.assertFalse(matches({"kind": "focus", "node": {"focused": "true"}}, duplicate_focus))
+
+    def test_layout_bounds_fit_and_move(self):
+        header = {"resource-id": "test:id/header"}
+        self.assertTrue(matches({"kind": "below", "node": ITEM, "reference": header}, SCREEN))
+        root = {"resource-id": "test:layout/root"}
+        self.assertTrue(matches({"kind": "inside", "node": ITEM, "reference": root}, SCREEN))
+        previous = ET.fromstring('<hierarchy><node package="com.example.fixture" '
+                                 'resource-id="test:id/item1" bounds="[7,85][130,175]"/></hierarchy>')
+        self.assertTrue(matches({"kind": "bounds-changed", "node": ITEM}, SCREEN, previous))
+        self.assertFalse(matches({"kind": "bounds-same", "node": ITEM}, SCREEN, previous))
+        self.assertFalse(matches({"kind": "bounds-changed", "node": ITEM}, SCREEN, None))
+
+    def test_crash_signals_are_app_and_time_specific(self):
+        log = f"""
+11.000 I am_crash: [3,{PACKAGE}]
+20.001 I am_crash: [3,another.sample.app]
+20.002 E AndroidRuntime: Process: {PACKAGE}, PID: 912
+20.003 E DEBUG: >>> {PACKAGE} <<<
+20.004 I am_anr: [3,{PACKAGE}]
+"""
+        self.assertEqual(crash_signals(log, 20), ["ANR", "Java/process crash", "native crash"])
+        self.assertEqual(crash_signals(log, 21), [])
+
+    def test_probe_requires_instrumentation_native_result(self):
+        with tempfile.TemporaryDirectory() as directory:
+            report = {}
+            tv = Tv(SimpleNamespace(probe_apk=Path("probe.apk")), Path(directory), report)
+            with patch.object(tv, "install"), patch.object(tv, "adb") as adb:
+                adb.return_value = SimpleNamespace(returncode=0, stderr=b"",
+                                                   stdout=b"INSTRUMENTATION_CODE: -1\n")
+                with self.assertRaisesRegex(CheckError, "did not execute"):
+                    tv.run_probe()
+                self.assertEqual(report["armv7_jni"], "failed")
+                adb.return_value.stdout += b"INSTRUMENTATION_RESULT: armv7=137\n"
+                tv.run_probe()
+                self.assertEqual(report["armv7_jni"], "passed")
+
+    def test_precondition_skip_never_sends_input(self):
+        with tempfile.TemporaryDirectory() as directory:
+            tv = Tv(SimpleNamespace(), Path(directory), {})
+            case = {"id": "N01", "preconditions": [GUARD],
+                    "steps": [{"keys": ["OK"], "before": [GUARD], "expect": [GUARD]}]}
+            with patch.object(tv, "wait_ui", return_value=(False, None)), \
+                    patch.object(tv, "capture"), patch.object(tv, "shell") as adb:
+                self.assertEqual(tv.run_case(case)["status"], "skipped")
+                adb.assert_not_called()
+
+
+if __name__ == "__main__":
+    unittest.main()
