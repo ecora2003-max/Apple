@@ -1,0 +1,123 @@
+# Copy this template into .github/workflows/ in an explicitly authorized PRIVATE repository.
+# No push/PR triggers. Never place private fixture assets in the public source repository.
+name: Private Android TV UI acceptance
+
+on:
+  workflow_dispatch:
+    inputs:
+      harness_ref:
+        description: Exact reviewed public source commit (40 lowercase hex digits)
+        required: true
+        type: string
+      fixture_release:
+        description: Tag of an authorized private test release containing fixture.apk
+        required: true
+        type: string
+      mode:
+        description: Runtime mode (launch, calibrated isolated assertions, or calibrated contextual recording)
+        type: choice
+        options: [launch, isolated-steps, full-case-video]
+        default: launch
+      upload_private_evidence:
+        description: Retain private raw diagnostics/videos for seven days
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+concurrency:
+  group: private-apple-tv-ui
+  cancel-in-progress: false
+
+jobs:
+  private-run:
+    if: github.event.repository.private == true
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - name: Confirm private repository and explicit source
+        env:
+          GH_TOKEN: ${{ github.token }}
+          HARNESS_REF: ${{ inputs.harness_ref }}
+          RELEASE_TAG: ${{ inputs.fixture_release }}
+        run: |
+          set -eu
+          test "$(gh api "repos/$GITHUB_REPOSITORY" --jq .private)" = true
+          [[ "$HARNESS_REF" =~ ^[0-9a-f]{40}$ ]]
+          [[ "$RELEASE_TAG" =~ ^[A-Za-z0-9][A-Za-z0-9._-]{0,79}$ ]]
+          umask 077
+          mkdir "$RUNNER_TEMP/private-fixture"
+      - name: Checkout reviewed harness, never private APK source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ecora2003-max/Apple
+          ref: ${{ inputs.harness_ref }}
+          persist-credentials: false
+      - name: Provision host and validate harness
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libpulse0 libnss3 libx11-6 libx11-xcb1 libxcb1 libxkbcommon0 libgl1 libegl1 ffmpeg python3-numpy
+          test -c /dev/kvm
+          sudo chown "$(id -u)" /dev/kvm
+          python3 -B tools/test_android_tv_harness.py
+          python3 -B tools/test_android_tv_visual.py
+          python3 -B tools/test_acceptance_coverage.py
+      - uses: actions/setup-java@b843ebf9b913146b38da2eaa7aeddf76074ae1ad # v6.1.0
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd # v4.0.4
+        with:
+          packages: 'platform-tools platforms;android-34 build-tools;35.0.0'
+      - name: Install pinned TV image and build own ABI probe
+        env:
+          TV_IMAGE: 'system-images;android-34;google-tv;x86'
+        run: |
+          sdkmanager --install 'platform-tools' 'emulator' 'platforms;android-34' \
+            'build-tools;35.0.0' 'ndk;27.3.13750724' "$TV_IMAGE"
+          "$ANDROID_HOME/emulator/emulator" -accel-check
+          printf 'no\n' | avdmanager create avd --name apple-tv-private --package "$TV_IMAGE" --device 'tv_1080p'
+          tools/android_tv_probe/build.sh "$RUNNER_TEMP/private-fixture/arm-probe.apk"
+      - name: Fetch authorized assets exclusively from this private repository
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ inputs.fixture_release }}
+          MODE: ${{ inputs.mode }}
+        run: |
+          set -eu
+          umask 077
+          test "$(gh api "repos/$GITHUB_REPOSITORY" --jq .private)" = true
+          gh release download "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --pattern fixture.apk \
+            --output "$RUNNER_TEMP/private-fixture/fixture.apk" >/dev/null
+          if [ "$MODE" != launch ]; then
+            gh release download "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --pattern scenario.json \
+              --output "$RUNNER_TEMP/private-fixture/scenario.json" >/dev/null
+            python3 -B tools/test_android_tv.py --validate-scenario "$RUNNER_TEMP/private-fixture/scenario.json"
+          fi
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify "$RUNNER_TEMP/private-fixture/fixture.apk" >/dev/null
+      - name: Run private Google TV fixture
+        id: runtime
+        env:
+          MODE: ${{ inputs.mode }}
+        run: |
+          set -eu
+          umask 077
+          args=()
+          case "$MODE" in
+            launch) ;;
+            isolated-steps) args+=(--scenario "$RUNNER_TEMP/private-fixture/scenario.json") ;;
+            full-case-video) args+=(--scenario "$RUNNER_TEMP/private-fixture/scenario.json" --full-case-video) ;;
+            *) exit 2 ;;
+          esac
+          python3 -B tools/test_android_tv.py --avd apple-tv-private --boot-timeout 300 \
+            --probe-apk "$RUNNER_TEMP/private-fixture/arm-probe.apk" \
+            --apk "$RUNNER_TEMP/private-fixture/fixture.apk" \
+            --out "$RUNNER_TEMP/private-fixture/results" "${args[@]}"
+      - name: Retain private evidence only by explicit request
+        if: always() && github.event.repository.private == true && inputs.upload_private_evidence == true && steps.runtime.outcome != 'skipped'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: private-apple-tv-evidence
+          path: ${{ runner.temp }}/private-fixture/results/
+          if-no-files-found: warn
+          retention-days: 7
