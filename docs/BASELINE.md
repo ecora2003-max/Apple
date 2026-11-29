@@ -2,17 +2,31 @@
 
 ## Bereitgestelltes Originalpaket
 
-| Merkmal | Metadatenstand |
+| Merkmal | Verifizierter Stand |
 |---|---|
-| Erwartetes Paket | com.apple.android.music |
+| Paket | com.apple.android.music |
 | Zielversion | 7.0.0 |
-| Erwarteter Versioncode | 1614 |
-| Datei | `com.apple.android.music_7.0.0-1614_4arch_7dpi_2ec5994ecd4a506baa029ce20492c349_apkmirror.com.apkm` |
+| Versioncode | 1614 |
+| Originaldatei (gesicherte Kopie) | `Apple Music 7.0.0 Original (unverändert).apkm` |
 | Größe laut Drive-Metadaten | 192.451.202 Byte |
 | Aufbewahrungsort | Privater Google-Drive-Ordner **Apple Music** |
-| Status | Datei anhand autorisierter Drive-Metadaten gefunden; Originalität, Signaturen, Split-/ABI-Inhalt und SHA-256 noch nicht durch Byteprüfung bestätigt |
+| Status | Originalarchiv heruntergeladen und geprüft; SHA-256 stimmt mit der dokumentierten Referenz überein; ursprüngliche Datei separat unverändert auf Drive gesichert. |
+| SHA-256 Original | `08219d7f9ab143e4ca5858964c630e8b197881eff0e8dff0742cdc7510bf4b1c` |
 
 Der private Datei-/Ordnerlink wird im Aufgabenprompt übergeben, nicht in dieses öffentliche Repository geschrieben. Lade das Paket über autorisierten Zugriff in einen nicht versionierten Arbeitsordner. Falls die Codex-Umgebung keinen Drive-Zugriff hat, muss der Nutzer die Datei dort separat bereitstellen. Keine öffentliche Freigabe veranlassen und keine andere App-Version ohne ausdrückliche Freigabe einsetzen.
+
+## Atmos-Arbeitsbasis für den Philips (29.11.2026)
+
+Der bisher als Originalquelle übergebene private Drive-Dateilink verweist jetzt auf **Apple Music Atmos Basis ARMv7.apkm** (82.666.767 Byte). Das vollständige unveränderte Original ist als eigene Datei im selben Ordner gespeichert. Für den P0-Vergleich beide Dateinamen bewusst unterscheiden; private Links werden im Aufgabenprompt übermittelt.
+
+- SHA-256 der ARMv7-Arbeitsbasis: `276811f55e91a04857aac8d040970eacbdbafca282898e190ad968e8828e94bd`.
+- App-Version und Code bleiben **7.0.0 / 1614**. Keine neue TV-Releaseversion; keine Übernahme der Navigation. Das Paket ist eine Split-APKM (Basis, ARMv7, sieben Dichte-Splits), keine monolithische APK.
+- Exakt derselbe gezielte Atmos-Kompatibilitätspatch wie im früheren TV-Projekt: in `base.apk/classes3.dex`, `com.apple.android.music.util.AudioDeviceCapabilities.isDolbyAtmosAvailable(AudioCapabilities)`, wurde einzig der Const-String-Verweis `audio/eac3-joc` zu `audio/eac3` geändert (Instruktionsoffset 0x3bddf0; Stringindex 0x6cf8 → 0x6cf7). DEX-Headerprüfsummen neu berechnet; keine andere funktionale ZIP-Datei geändert. Das alte Projekt enthält nach Repacking/DEX-Neuordnung eine andere DEX-Nummer; nicht blind `classes6.dex` anwenden.
+- Ursprüngliche Ressourcen, Manifest, enthaltene native Bibliotheken und DEX-Dateien sonst identisch; kein `TvControls` und kein alter Navigations-Hook hinzugefügt. Neun enthaltene Splits statisch geprüft, auf 16-KiB-Seiten ausgerichtet und mit dem vorhandenen TV-Zertifikat signiert (SHA-256 `75e7f7ec88f61c0b35114ec6c63f1c45d20fb7ca733c4a6abb481ad7d72d6ff7`). Ursprüngliche äußere APKMirror-Archivsignatur wurde bei der Modifikation nicht beibehalten.
+- Vollständiger Original-ABI-Bestand bleibt in der Originaldatei. Die modifizierte Arbeitsbasis enthält nur die für den Philips vorgesehene ARMv7-Architektur (Dateigrößenlimit des Transfers).
+- Statische Prüfung des Atmos-Patches, Archivs, Signatur, DEX-Diffs und Paketdaten bestanden; **keine Geräte- oder Atmos-Ausgabeprüfung dieser neuen Basis**. Die 1614-Version ist kein reguläres Upgrade über höhere TV-Buildnummern. P0 bleibt offen für die übrigen Kompatibilitätsanpassungen, Laufzeitnachweise und Integrationsschritte.
+
+Codex kann die bereits gepatchte Arbeitsbasis für die Integrationsentwicklung nutzen, muss den Originalvergleich ausführen und den Patch beim späteren Merge/Build anhand der tatsächlichen Zielmethode erhalten. Den Patch nicht erneut anwenden, falls die Methode bereits den neuen MIME-String enthält.
 
 ## Alte TV-Referenz
 
@@ -22,8 +36,8 @@ Zielgerät: Philips 55OLED708/12, Google TV; bisher wurde eine ARMv7-kompatible 
 
 ## P0 – Prüfschritte
 
-- [ ] Datei autorisiert lokal bereitgestellt; vollständiges Archiv lesbar.
-- [ ] SHA-256 ermittelt und mit verlässlich bereitgestelltem Originalreferenz-Hash verglichen; Quelle/Prüfergebnis dokumentiert. Keine unbestätigte Originalität behaupten.
+- [x] Originaldatei im Vorbereitungsworkspace autorisiert bereitgestellt; vollständiges Archiv lesbar (in neuer Codex-Umgebung erneut bereitstellen).
+- [x] Original-SHA-256 mit dokumentierter Referenz verglichen; statische Byteprüfung bestanden.
 - [ ] Manifest, Versioncode, Signatur/Zertifikat, alle enthaltenen Splits, ABI und Ressourceninventar verifiziert; passende Zielkonfiguration festgelegt.
 - [ ] Originalbasis gegen Altstand verglichen und unabhängige Mods von alter Navigation getrennt.
 - [ ] Eigener reproduzierbarer Build- und Patch-/Adapterweg geplant/implementiert; keine proprietären Original-/Extraktdateien im öffentlichen Git-Verlauf.
