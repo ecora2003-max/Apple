@@ -39,6 +39,10 @@ from verify_search_result_body import verify_search_result_body
 from verify_preference_option_owner import verify_preference_option_owner
 from verify_cast_dialog_owner import verify_cast_dialog_owner
 from verify_search_library_hints import verify_search_library_hints
+from verify_library_pin_editor_owner import verify_library_pin_editor_owner
+from verify_new_editorial_page import verify_new_editorial_page
+from verify_compose_artist_owner import verify as verify_artist, MODEL_HOOKS as ARTIST_MODEL_HOOKS, CONTROL_HOOKS as ARTIST_CONTROL_HOOKS
+from verify_sleep_timer_dialog_owner import verify_sleep_timer_dialog_owner
 
 ROOT = Path(__file__).resolve().parent.parent
 BRIDGE = "Ltv/applemusic/navigation/host/AndroidWindowNavigation;"
@@ -343,10 +347,22 @@ def patch_fixture(fixture, output, apkeditor, build_tools, android_jar, java, wo
     hints_three = work / "library-hints.dex"
     execute_patcher("PatchSearchLibraryHintOwner", pref_three, hints_three)
     verify_search_library_hints(build_tools, pref_three, hints_three)
-    verify_atmos_preserved(build_tools, original_search, hints_three)
-    verify_modal_window_contract(build_tools, schedule_one, previous_two, material_four)
-    replacements = {"classes.dex": schedule_one.read_bytes(), "classes2.dex": previous_two.read_bytes(),
-                    "classes3.dex": hints_three.read_bytes()}
+    pin_two, editorial_two = work / "library-pin-editor.dex", work / "new-editorial-page.dex"
+    execute_patcher("PatchLibraryPinEditorOwner", previous_two, pin_two)
+    verify_library_pin_editor_owner(build_tools, previous_two, pin_two)
+    execute_patcher("PatchNewEditorialPage", pin_two, editorial_two)
+    verify_new_editorial_page(build_tools, pin_two, editorial_two)
+    artist_two, artist_three = work / "artist-two.dex", work / "artist-three.dex"
+    execute_patcher("PatchComposeArtistOwner", editorial_two, hints_three, artist_two, artist_three)
+    verify_artist(build_tools, editorial_two, artist_two, ARTIST_MODEL_HOOKS)
+    verify_artist(build_tools, hints_three, artist_three, ARTIST_CONTROL_HOOKS)
+    timer_two = work / "sleep-timer.dex"
+    execute_patcher("PatchSleepTimerDialogOwner", artist_two, timer_two)
+    verify_sleep_timer_dialog_owner(build_tools, artist_two, timer_two)
+    verify_atmos_preserved(build_tools, original_search, artist_three)
+    verify_modal_window_contract(build_tools, schedule_one, timer_two, material_four)
+    replacements = {"classes.dex": schedule_one.read_bytes(), "classes2.dex": timer_two.read_bytes(),
+                    "classes3.dex": artist_three.read_bytes()}
     references = set()
     for payload in replacements.values():
         references.update(bridge_references(payload))

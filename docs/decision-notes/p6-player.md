@@ -39,7 +39,7 @@ Jedes Steuerelement verwendet tatsächlichen Android-Fokus und `performClick()` 
 - Der kompakte Titelbereich hat im Original einen Long-Click-Kontextpfad. Der gemeinsame OK-Kurzdruck-Dispatcher steuert zurzeit das Öffnen, sein Langdruck auf diesem Ziel ist ausstehend. Die originale Listener-Installation des Long-Click bleibt erhalten.
 - Der native Handoff schützt die Vollbild-Panes vor einer gleichzeitig steuernden Hauptseite. Der Abschnitt zum Vollbild-Song-Pane dokumentiert die eigene Navigation und die noch nötige Abnahme.
 - Der Queue-Owner und die zugehörigen Modellgrenzen sind unten dokumentiert. Reorder, kontextuelle Aktionen und geräteabhängige Queue-Varianten bleiben offen.
-- Die Navigation synchronisierter Lyrics ist unten dokumentiert. Lyrics-Share und statische Texte, Video-Control-Reveal, Cast-Geräteauswahl und Sleep Timer bleiben separate Originaloberflächen mit ausstehender TV-Abnahme.
+- Die Navigation synchronisierter Lyrics ist unten dokumentiert. Lyrics-Share und statische Texte, Video-Control-Reveal und Cast-Geräteauswahl bleiben separate Originaloberflächen mit ausstehender TV-Abnahme.
 - N05, N34, F03–F06, M02–M07 und R02 am konkreten TV bzw. mit aktiver Wiedergabe, Konto, Cast-Ziel und realer Audioausgabe prüfen. Der statische Stand belegt keine Atmos- oder Wiedergabeausgabe.
 
 ## Vollbild-Song-Pane
@@ -71,7 +71,7 @@ Jedes Steuerelement verwendet tatsächlichen Android-Fokus und `performClick()` 
 - `PatchLyricsPanelOwner.java` bindet das tatsächliche `onCreateView`-Ergebnis an PC 0x37a, native Hide/View-Destroy- und Sheet-Lifecycle sowie den engen Follow-Guard. `verify_lyrics_panel_owner.py` verifiziert exakte Instruktionen, Branchziele und unveränderte übrige Disassembly im bereits gepatchten Queue-/Song-/Mini-DEX. Static/Loading-/Error-Adapter ohne belegte anklickbare TTML-Zeilen behalten ihre native Verwaltung. Native Share-Lyrics-Auswahl, separate statische Lesefläche, mögliche weitere Original-Scrollpfade und Geräteverhalten sind offen.
 - `LyricsPanelNavigationTest` prüft native Reihenfolge und Kontrollübergänge, stabile Zeilen beim Modellwechsel und Trennung gleicher Zeilen-IDs unterschiedlicher Songs. `MediaInputTest` enthält ebenfalls die Hostprüfung für den Auto-Scroll-Modus.
 
-Für Video, Cast-Geräteauswahl und Sleep Timer stehen weitere TV-Unterseiten aus. Die Steuerelemente rufen die vorhandenen Handler auf.
+Für Video und Cast-Geräteauswahl stehen weitere TV-Unterseiten aus. Die Steuerelemente rufen die vorhandenen Handler auf.
 
 
 ## Verbundener Cast-Controller
@@ -83,3 +83,13 @@ Für Video, Cast-Geräteauswahl und Sleep Timer stehen weitere TV-Unterseiten au
 - `CastVolumeBinding` prüft die echte Cast-Session sowie den unveränderten nativen Eingabebereich 0–20. Links/Rechts nach OK sendet über den tatsächlichen Original-Listener `CastControllerDialogFragment$onViewCreated$6.onProgressChanged(...,true)` einen Schritt von 1 bzw. bei beschleunigtem Repeat 2. Der native Listener rechnet auf den vorhandenen Empfängerwert um. Die sichtbare Position kommt weiterhin aus der bestätigten nativen Empfängerbenachrichtigung. Wechsel oder Verlust der Session invalidiert die Bearbeitung. Native Tönung markiert vorübergehend den Bearbeitungsmodus.
 - `PatchCastDialogOwner.java` erfasst bei PC 0x80 von `onViewCreated` genau die vorher tatsächlich installierte SeekBar und deren ursprünglichen Listener. Native Pfade ohne Regler überspringen den Hook. `onDestroyView` löst den Owner vor der ursprünglichen Freigabe. `verify_cast_dialog_owner.py` prüft beide Instruktionsfolgen, Originalzweige und unveränderte übrige Disassembly auf dem vorausgehenden Lyrics-/Queue-/Song-/Mini-DEX.
 - Die beiden zusätzlichen JVM-Szenarien zu Reihenfolge und nicht verfügbarem Regler, Android SDK 35/D8 API 30 und der eigenständige DEX-Nachweis bestanden. Externe Geräte-Discovery, Empfängerlautstärke, mögliche Native-Scrollkorrekturen des Containers und funktionale Cast-Wiedergabe bleiben Teil der Geräteabnahme.
+
+
+## Sleep Timer
+
+**Status:** Das Originalmodal mit seinen tatsächlichen Epoxy-Optionen ist statisch integriert. Timerwahl, Ablauf und Fokuswiederherstellung am laufenden TV-Player sind ausstehend.
+
+- `com.apple.android.music.common.actionsheet.b0` erzeugt die native Timeransicht `sleep_timer_dialog_fragment` und hängt den tatsächlichen `SleepTimerEpoxyController` ein. `SleepTimerDialogOwner` erfasst diesen Recycler und Controller zwischen installierter Originalzuordnung und `setData`. Für jede tatsächlich vom Original angebotene Option erfasst derselbe Scope das native Enum `b0$a` samt erstelltem `s0`-Optionsmodell. Die Identität folgt dem Enum. Titel, Laufzeitangaben und nicht angebotene Optionen ergeben keine Fokuspunkte.
+- Der abgeglichene Epoxy-Adapter liefert die aktuelle Originalreihenfolge und wahre Modellindices. Aktuelle Option und Checkmark stammen aus `s0.x` und bleiben vom nativen Komponentenfokus getrennt. Der Einstieg bevorzugt den tatsächlich ausgewählten Timer, wenn vorhanden. Spätere Ablauf- oder Inhaltsereignisse bauen das Originalmodell auf und ändern das Fokusziel nur bei einem nicht mehr gültigen Eintrag.
+- Der echte Holder muss Originalmodell, native Epoxy-ID und stabile Option belegen. OK führt exakt den vorhandenen Klicklistener aus. Validierung, Auswahl, Ausschalten, Ablauf und Dialogereignisse bleiben bei `SleepTimerViewModel` und den Originaloptionen. Native Scope-Lifecycle am Dialog-Decor und Recycler gibt die Eingabe und den erfassten Ursprung beim Schließen frei.
+- `PatchSleepTimerDialogOwner.java` bindet das originale `b0.onCreateView` bei PC 0x65 und die erzeugte Option in `SleepTimerEpoxyController.buildModels` bei PC 0x104. `verify_sleep_timer_dialog_owner.py` prüft beide Einsätze, Originalzweige und übrige Disassembly auf dem vorausgehenden Cast-/Lyrics-/Queue-/Song-/Mini-DEX. Zwei zusätzliche JVM-Szenarien, Android SDK 35/D8 API 30 sowie die isolierte DEX-Prüfung bestanden.

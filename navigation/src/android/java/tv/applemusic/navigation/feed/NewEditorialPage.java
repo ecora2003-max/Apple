@@ -1,0 +1,361 @@
+package tv.applemusic.navigation.feed;
+
+import android.app.Activity;
+import android.os.Handler;
+import android.os.Looper;
+import android.util.Log;
+import android.view.View;
+
+import java.lang.ref.WeakReference;
+import java.lang.reflect.Method;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.EnumSet;
+import java.util.HashSet;
+import java.util.IdentityHashMap;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.NavigableMap;
+import java.util.Objects;
+import java.util.Set;
+import java.util.TreeMap;
+import java.util.function.Consumer;
+
+import tv.applemusic.navigation.BoundNavigationSession;
+import tv.applemusic.navigation.FocusController;
+import tv.applemusic.navigation.NavigationGraph;
+import tv.applemusic.navigation.NavigationGraph.Direction;
+import tv.applemusic.navigation.NavigationGraph.Key;
+import tv.applemusic.navigation.RegisteredComponentAdapter;
+import tv.applemusic.navigation.WindowRouteCoordinator;
+import tv.applemusic.navigation.feed.NewEditorialShelfOwner.ListBinding;
+import tv.applemusic.navigation.feed.NewEditorialShelfOwner.Row;
+import tv.applemusic.navigation.host.AndroidWindowNavigation;
+import tv.applemusic.navigation.position.PositionController;
+
+/** Coordinates consecutive proven shelves in the same original New lazy list. */
+final class NewEditorialPage extends NewEditorialShelfOwner.Lifecycle {
+    private static final String LOG = "TVNewEditorial";
+    private final Handler handler = new Handler(Looper.getMainLooper());
+    private final WeakReference<Activity> activity;
+    private final WeakReference<View> view;
+    private final Object state;
+    private final Method revealSection;
+    private final NavigableMap<Integer, Shelf> shelves = new TreeMap<>();
+    private final Map<String, Shelf> registered = new LinkedHashMap<>();
+    private Map<Object, Integer> indexes = Collections.emptyMap();
+    private int firstIndex;
+    private boolean plainPrefix, posted;
+    private WindowRouteCoordinator regions;
+    private WindowRouteCoordinator.Handle handle;
+    private RegisteredComponentAdapter adapter;
+    private FocusController focus;
+    private NavigableMap<Integer, List<Key>> bound = new TreeMap<>();
+    private Pending pending;
+
+    NewEditorialPage(Activity activity, View view, Object state, Method revealSection) {
+        this.activity = new WeakReference<>(activity);
+        this.view = new WeakReference<>(view);
+        this.state = state;
+        this.revealSection = revealSection;
+    }
+
+    boolean matches(Object state, View view) {
+        return this.state == state && this.view.get() == view;
+    }
+
+    int indexOf(Object section, View view) {
+        Integer index = indexes.get(section);
+        return index == null || this.view.get() != view ? -1 : index;
+    }
+
+    void update(List<?> nativeSections, int prefix, boolean plainPrefix) throws ReflectiveOperationException {
+        Map<Object, Integer> next = new IdentityHashMap<>();
+        Set<String> ids = new HashSet<>();
+        for (int index = 0; index < nativeSections.size(); index++) {
+            Object item = nativeSections.get(index);
+            if (item == null || !"com.apple.android.music.mediaapi.models.EditorialElement"
+                    .equals(item.getClass().getName())) {
+                next.clear();
+                break;
+            }
+            String id = (String) item.getClass().getMethod("getId").invoke(item);
+            if (id == null || id.isEmpty() || !ids.add(id)) {
+                next.clear();
+                break;
+            }
+            next.put(item, prefix + index);
+        }
+        if (prefix != firstIndex || this.plainPrefix != plainPrefix || !sameIndex(next)) {
+            closeGraph();
+            shelves.clear();
+            firstIndex = prefix;
+            this.plainPrefix = plainPrefix;
+            indexes = next;
+        }
+        post();
+    }
+
+    private boolean sameIndex(Map<Object, Integer> next) {
+        if (next.size() != indexes.size()) return false;
+        for (Map.Entry<Object, Integer> item : next.entrySet()) {
+            if (!item.getValue().equals(indexes.get(item.getKey()))) return false;
+        }
+        return true;
+    }
+
+    void observe(ListBinding list) {
+        if (!live || !list.live || list.source.binding.get() != list || list.mounted.isEmpty()
+                || list.source.ids.isEmpty() || indexOf(list.source.section.get(), list.view.get()) != list.sectionIndex) {
+            post();
+            return;
+        }
+        Shelf shelf = shelves.get(list.sectionIndex);
+        if (shelf == null) {
+            shelf = new Shelf(list.sectionIndex, list.source.group);
+            shelves.put(list.sectionIndex, shelf);
+        }
+        shelf.keys = new ArrayList<>(list.source.ids);
+        shelf.binding = new WeakReference<>(list);
+        post();
+    }
+
+    @Override void attached() { post(); }
+
+    @Override void detached() {
+        closeGraph();
+        shelves.clear();
+        indexes = Collections.emptyMap();
+        NewEditorialShelfOwner.forgetPage(this);
+    }
+
+    void post() {
+        if (!live || posted) return;
+        posted = true;
+        handler.post(() -> {
+            posted = false;
+            reconcile();
+        });
+    }
+
+    private void reconcile() {
+        Activity window = activity.get();
+        View surface = view.get();
+        if (!live || window == null || surface == null || !surface.isShown() || !surface.isAttachedToWindow()
+                || !Objects.equals(surface.getWindowToken(), window.getWindow().getDecorView().getWindowToken())) {
+            closeGraph();
+            return;
+        }
+        Key nativeFocus = null;
+        for (Shelf shelf : shelves.values()) {
+            ListBinding list = shelf.current();
+            if (list == null) continue;
+            for (Row row : list.mounted.values()) {
+                if (row.focused && row.usable()) {
+                    if (nativeFocus != null) return;
+                    nativeFocus = row.key;
+                }
+            }
+        }
+        if (nativeFocus == null) {
+            if (handle == null) return;
+            Key lastConfirmed = focus.confirmedFocus();
+            if (!focus.hasPendingFocus() && (lastConfirmed == null || registered.containsKey(lastConfirmed.group))) {
+                // A registered shelf lost focus to a native owner outside this graph.
+                closeGraph();
+                return;
+            }
+        }
+        try {
+            if (adapter == null) {
+                BoundNavigationSession session = AndroidWindowNavigation.forActivity(window).session();
+                regions = session.regions();
+                focus = session.focus();
+                adapter = new RegisteredComponentAdapter(focus, new PositionController());
+            }
+            NavigableMap<Integer, List<Key>> next = new TreeMap<>();
+            Map<Key, RegisteredComponentAdapter.Slot> slots = new LinkedHashMap<>();
+            for (Shelf shelf : shelves.values()) {
+                List<Key> keys = focus.hasPendingFocus() && handle != null ? bound.get(shelf.index) : shelf.keys;
+                if (keys == null) continue;
+                next.put(shelf.index, keys);
+                if (registered.putIfAbsent(shelf.group, shelf) == null) {
+                    adapter.registerContainer(shelf.group, shelf);
+                }
+                for (int index = 0; index < keys.size(); index++) {
+                    slots.put(keys.get(index), new RegisteredComponentAdapter.Slot(shelf.group, index));
+                }
+            }
+            boolean changed = !next.equals(bound);
+            if (changed) adapter.setModel(slots);
+            for (Shelf shelf : shelves.values()) {
+                ListBinding list = shelf.current();
+                if (list != null && shelf.keys.equals(next.get(shelf.index))) {
+                    for (Row row : list.mounted.values()) row.bind(adapter);
+                }
+            }
+            if (changed || handle == null || !regions.isRegistered(handle)) {
+                NavigationGraph graph = EditorialShelfOrder.graph(NewEditorialShelfOwner.ROUTE,
+                        NewEditorialShelfOwner.SCOPE, next);
+                Key entry = next.firstEntry().getValue().get(0);
+                WindowRouteCoordinator.Exits exits = boundaries(next, slots.keySet());
+                if (handle == null || !regions.isRegistered(handle)) {
+                    handle = regions.registerContent(graph, adapter, entry, exits);
+                } else {
+                    regions.updateContent(handle, graph, entry, exits);
+                }
+                bound = next;
+            }
+            if (nativeFocus != null) regions.focused(handle, nativeFocus);
+            regions.reconcile();
+            if (pending != null) pending.advance();
+        } catch (RuntimeException error) {
+            Log.w(LOG, "Native New editorial page unavailable", error);
+            closeGraph();
+        }
+    }
+
+    private WindowRouteCoordinator.Exits boundaries(NavigableMap<Integer, List<Key>> known, Set<Key> all) {
+        Set<Key> shortUp = new HashSet<>();
+        Set<String> heldUp = new HashSet<>();
+        Set<String> heldDown = new HashSet<>();
+        Map<Key, Set<Direction>> unbound = new LinkedHashMap<>();
+        int lastIndex = firstIndex + indexes.size() - 1;
+        for (Map.Entry<Integer, List<Key>> shelf : known.entrySet()) {
+            int index = shelf.getKey();
+            List<Key> keys = shelf.getValue();
+            String group = keys.get(0).group;
+            boolean first = index == firstIndex && plainPrefix;
+            if (first) shortUp.addAll(keys);
+            boolean nativeUp = !first && !known.containsKey(index - 1);
+            boolean nativeDown = index < lastIndex && !known.containsKey(index + 1);
+            if (!nativeUp) heldUp.add(group);
+            if (!nativeDown) heldDown.add(group);
+            EnumSet<Direction> directions = EnumSet.noneOf(Direction.class);
+            if (nativeUp) directions.add(Direction.UP);
+            if (nativeDown) directions.add(Direction.DOWN);
+            if (!directions.isEmpty()) {
+                for (Key key : keys) unbound.put(key, directions);
+            }
+        }
+        return new WindowRouteCoordinator.Exits(shortUp, heldUp, Collections.emptySet(), heldDown,
+                null, all, unbound);
+    }
+
+    private void closeGraph() {
+        if (pending != null) pending.finish(false);
+        if (handle != null) regions.remove(handle);
+        for (Shelf shelf : shelves.values()) {
+            ListBinding binding = shelf.binding.get();
+            if (binding != null) for (Row row : binding.mounted.values()) row.close();
+        }
+        handle = null;
+        adapter = null;
+        focus = null;
+        regions = null;
+        bound.clear();
+        registered.clear();
+    }
+
+    private final class Shelf implements RegisteredComponentAdapter.Container {
+        final int index;
+        final String group;
+        List<Key> keys;
+        WeakReference<ListBinding> binding = new WeakReference<>(null);
+
+        Shelf(int index, String group) {
+            this.index = index;
+            this.group = group;
+        }
+
+        ListBinding current() {
+            ListBinding list = binding.get();
+            return list != null && list.live && list.source.binding.get() == list
+                    && indexOf(list.source.section.get(), list.view.get()) == index
+                    && list.source.ids.equals(keys) ? list : null;
+        }
+
+        @Override public void materialize(int cardIndex, FocusController.Request request, Consumer<Boolean> ready) {
+            if (cardIndex >= keys.size() || !keys.get(cardIndex).equals(request.target.key)) {
+                ready.accept(false);
+                return;
+            }
+            if (pending != null) pending.finish(false);
+            Pending target = new Pending(this, cardIndex, request, ready);
+            pending = target;
+            handler.postDelayed(target.timeout, 800);
+            handler.post(target::advance);
+        }
+
+        @Override public void cancel(FocusController.Request request) {
+            if (pending != null && pending.request == request) pending.clear();
+        }
+
+        @Override public void position(RegisteredComponentAdapter.Control control, FocusController.Request request,
+                Consumer<RegisteredComponentAdapter.Plan> ready) {
+            ready.accept(new RegisteredComponentAdapter.Plan(null, null, false));
+        }
+
+        @Override public int offset() {
+            ListBinding list = current();
+            return list == null ? 0 : list.offset();
+        }
+    }
+
+    private final class Pending {
+        final Shelf shelf;
+        final int cardIndex;
+        final FocusController.Request request;
+        final Consumer<Boolean> ready;
+        final Runnable timeout = () -> finish(false);
+        boolean outerRequested, innerRequested;
+
+        Pending(Shelf shelf, int cardIndex, FocusController.Request request, Consumer<Boolean> ready) {
+            this.shelf = shelf;
+            this.cardIndex = cardIndex;
+            this.request = request;
+            this.ready = ready;
+        }
+
+        void advance() {
+            if (pending != this) return;
+            if (request.isCancelled() || !live) {
+                clear();
+                return;
+            }
+            try {
+                ListBinding list = shelf.current();
+                if (list == null) {
+                    if (!outerRequested) {
+                        outerRequested = true;
+                        revealSection.invoke(state, shelf.index, 0, true);
+                    }
+                    return;
+                }
+                Row row = list.mounted.get(request.target.key);
+                if (row != null && row.index == cardIndex && row.control != null && row.usable()) {
+                    finish(true);
+                } else if (!innerRequested) {
+                    innerRequested = true;
+                    list.reveal(cardIndex);
+                }
+            } catch (ReflectiveOperationException | RuntimeException error) {
+                Log.w(LOG, "Native New editorial target unavailable", error);
+                finish(false);
+            }
+        }
+
+        void finish(boolean available) {
+            if (pending != this) return;
+            clear();
+            ready.accept(available);
+            post();
+        }
+
+        void clear() {
+            handler.removeCallbacks(timeout);
+            if (pending == this) pending = null;
+        }
+    }
+}

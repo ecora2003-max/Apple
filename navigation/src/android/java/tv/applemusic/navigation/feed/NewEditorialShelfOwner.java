@@ -20,6 +20,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.WeakHashMap;
 import java.util.function.Consumer;
 
 import tv.applemusic.navigation.BoundNavigationSession;
@@ -36,11 +37,13 @@ import tv.applemusic.navigation.position.PositionController;
 /** Binds a one-card-page native EditorialElement shelf in the New feed. */
 public final class NewEditorialShelfOwner {
     private static final String LOG = "TVNewEditorial";
-    private static final String ROUTE = "new:editorial-shelf";
-    private static final String SCOPE = "horizontal-pager";
+    static final String ROUTE = "new:editorial-shelf";
+    static final String SCOPE = "horizontal-pager";
     private static final int REMEMBER_LIST = 0x32a27d65;
     private static final int REMEMBER_ROW = 0x266a61d7;
+    private static final int REMEMBER_PAGE = 0x4d7fdcb0;
     private static final List<Source> SOURCES = new ArrayList<>();
+    private static final Map<Activity, NewEditorialPage> PAGES = new WeakHashMap<>();
     private static Api api;
 
     private NewEditorialShelfOwner() {}
@@ -49,12 +52,55 @@ public final class NewEditorialShelfOwner {
     public static void model(Object renderer, Object action) {
         if (!mainThread() || renderer == null || action == null) return;
         try {
-            Object id = call(field(renderer, "c"), "getId");
+            Object section = field(renderer, "c");
+            Object id = call(section, "getId");
             if (!(id instanceof String) || ((String) id).isEmpty() || find(action) != null) return;
-            SOURCES.add(new Source((String) id, action));
+            SOURCES.add(new Source((String) id, section, action, field(renderer, "e") != null));
         } catch (ReflectiveOperationException | RuntimeException error) {
             Log.w(LOG, "Native New editorial shelf model unavailable", error);
         }
+    }
+
+    /** Uses the exact outer LazyColumn renderer and its already resolved state. */
+    public static void page(Object renderer, Object state, Object composer) {
+        if (!mainThread() || renderer == null || state == null) return;
+        try {
+            Object model = field(renderer, "a");
+            Object rows = field(model, "b");
+            if (!(rows instanceof List)) return;
+            if (api == null) api = new Api(composer.getClass().getClassLoader());
+            Object window = api.consume.invoke(composer, api.localActivity);
+            Object nativeView = api.consume.invoke(composer, api.localView);
+            if (!(window instanceof Activity) || !(nativeView instanceof View)) return;
+            Activity activity = (Activity) window;
+            if (!television(activity)) return;
+            boolean accountAvailable = model.getClass().getField("a").getBoolean(model);
+            boolean notificationHidden = renderer.getClass().getField("b").getBoolean(renderer);
+            int prefix = (accountAvailable ? 0 : 1) + (!notificationHidden || accountAvailable ? 1 : 0);
+            api.start.invoke(composer, REMEMBER_PAGE);
+            try {
+                NewEditorialPage page = remembered(composer, NewEditorialPage.class);
+                if (page == null || !page.matches(state, (View) nativeView)) {
+                    page = new NewEditorialPage(activity, (View) nativeView, state, api.outerReveal);
+                    api.remember.invoke(composer, page.observer);
+                }
+                page.update((List<?>) rows, prefix, accountAvailable && notificationHidden);
+                PAGES.put(activity, page);
+            } finally {
+                api.end.invoke(composer);
+            }
+        } catch (ReflectiveOperationException | RuntimeException error) {
+            Log.w(LOG, "Native New editorial outer list unavailable", error);
+        }
+    }
+
+    static void forgetPage(NewEditorialPage page) {
+        PAGES.values().removeIf(candidate -> candidate == page);
+    }
+
+    private static boolean television(Activity window) {
+        return (window.getResources().getConfiguration().uiMode & Configuration.UI_MODE_TYPE_MASK)
+                == Configuration.UI_MODE_TYPE_TELEVISION;
     }
 
     /** From the actual pager renderer before composing its native pages. */
@@ -71,24 +117,28 @@ public final class NewEditorialShelfOwner {
             Object nativeView = api.consume.invoke(composer, api.localView);
             if (!(activity instanceof Activity) || !(nativeView instanceof View)) return;
             Activity window = (Activity) activity;
-            if ((window.getResources().getConfiguration().uiMode & Configuration.UI_MODE_TYPE_MASK)
-                    != Configuration.UI_MODE_TYPE_TELEVISION) return;
+            if (!television(window)) return;
             source.activity = new WeakReference<>(window);
             source.updateModel((List<?>) rows);
             if (source.ids.isEmpty() || !source.inWindow((View) nativeView)) return;
-            rememberList(source, state, composer, (View) nativeView);
+            NewEditorialPage page = PAGES.get(window);
+            int sectionIndex = page == null || source.linkedHeading
+                    ? -1 : page.indexOf(source.section.get(), (View) nativeView);
+            rememberList(source, state, composer, (View) nativeView, sectionIndex < 0 ? null : page, sectionIndex);
         } catch (ReflectiveOperationException | RuntimeException error) {
             Log.w(LOG, "Native New editorial pager unavailable", error);
         }
     }
 
-    private static void rememberList(Source source, Object state, Object composer, View view)
+    private static void rememberList(Source source, Object state, Object composer, View view,
+            NewEditorialPage page, int sectionIndex)
             throws ReflectiveOperationException {
         api.start.invoke(composer, REMEMBER_LIST);
         try {
             ListBinding binding = remembered(composer, ListBinding.class);
-            if (binding == null || binding.source != source || binding.state != state) {
-                binding = new ListBinding(source, state, view);
+            if (binding == null || binding.source != source || binding.state != state || binding.page != page
+                    || binding.sectionIndex != sectionIndex) {
+                binding = new ListBinding(source, state, view, page, sectionIndex);
                 api.remember.invoke(composer, binding.observer);
             }
             // Composition creates row modifiers before RememberObserver onRemembered applies them.
@@ -160,16 +210,19 @@ public final class NewEditorialShelfOwner {
         return object.getClass().getMethod(name).invoke(object);
     }
 
-    private static final class Source {
+    static final class Source {
         WeakReference<Activity> activity = new WeakReference<>(null);
-        final WeakReference<Object> callback;
+        final WeakReference<Object> section, callback;
         final String group;
+        final boolean linkedHeading;
         WeakReference<ListBinding> binding = new WeakReference<>(null);
         List<NavigationGraph.Key> ids = Collections.emptyList();
 
-        Source(String editorialId, Object callback) {
+        Source(String editorialId, Object section, Object callback, boolean linkedHeading) {
             group = ROUTE + ":" + editorialId;
+            this.section = new WeakReference<>(section);
             this.callback = new WeakReference<>(callback);
+            this.linkedHeading = linkedHeading;
         }
 
         boolean inWindow(View view) {
@@ -195,11 +248,13 @@ public final class NewEditorialShelfOwner {
         }
     }
 
-    private static final class ListBinding extends Lifecycle implements IndexedContainer.NativeLayout {
+    static final class ListBinding extends Lifecycle implements IndexedContainer.NativeLayout {
         final Handler handler = new Handler(Looper.getMainLooper());
         final Source source;
         final Object state;
         final WeakReference<View> view;
+        final NewEditorialPage page;
+        final int sectionIndex;
         final Map<NavigationGraph.Key, Row> mounted = new LinkedHashMap<>();
         final IndexedContainer container = new IndexedContainer(this);
         List<NavigationGraph.Key> bound = Collections.emptyList();
@@ -208,19 +263,28 @@ public final class NewEditorialShelfOwner {
         RegisteredComponentAdapter adapter;
         FocusController.Request pending;
 
-        ListBinding(Source source, Object state, View view) {
+        ListBinding(Source source, Object state, View view, NewEditorialPage page, int sectionIndex) {
             this.source = source;
             this.state = state;
             this.view = new WeakReference<>(view);
+            this.page = page;
+            this.sectionIndex = sectionIndex;
         }
 
         @Override void attached() { handler.post(this::reconcile); }
-        @Override void detached() { release(); }
+        @Override void detached() {
+            release();
+            if (page != null) page.post();
+        }
         @Override public void cancel(FocusController.Request request) {
             if (pending == request) pending = null;
         }
 
         void reconcile() {
+            if (page != null) {
+                page.observe(this);
+                return;
+            }
             Activity activity = source.activity.get();
             View surface = view.get();
             if (!live || activity == null || surface == null || !source.inWindow(surface)
@@ -246,7 +310,7 @@ public final class NewEditorialShelfOwner {
                 }
                 boolean changed = !bound.equals(source.ids);
                 if (changed) configure();
-                for (Row row : mounted.values()) row.bind();
+                for (Row row : mounted.values()) row.bind(adapter);
                 if (scope == null || changed) {
                     NavigationGraph.Key first = bound.get(0);
                     List<NavigationGraph.Node> nodes = new ArrayList<>();
@@ -294,11 +358,15 @@ public final class NewEditorialShelfOwner {
         @Override public void realizeIndex(int index, FocusController.Request request) {
             pending = request;
             try {
-                api.directIndex.invoke(state, 0f, index, true);
+                reveal(index);
             } catch (ReflectiveOperationException | RuntimeException error) {
                 pending = null;
                 throw new IndexedContainer.NativeUnavailable();
             }
+        }
+
+        void reveal(int index) throws ReflectiveOperationException {
+            api.directIndex.invoke(state, 0f, index, true);
         }
 
         @Override public PositionController.Motion scheduleRealizationTimeout(Runnable timeout) {
@@ -319,7 +387,7 @@ public final class NewEditorialShelfOwner {
         }
     }
 
-    private static final class Row extends Lifecycle {
+    static final class Row extends Lifecycle {
         final ListBinding list;
         final NavigationGraph.Key key;
         final int index;
@@ -367,9 +435,9 @@ public final class NewEditorialShelfOwner {
                     && key.equals(list.source.ids.get(index));
         }
 
-        void bind() {
+        void bind(RegisteredComponentAdapter adapter) {
             if (control != null || !usable()) return;
-            control = new NativeComposeControl(list.adapter, key, ROUTE, SCOPE, this::usable, this::activate,
+            control = new NativeComposeControl(adapter, key, ROUTE, SCOPE, this::usable, this::activate,
                     new PinnedComposeRequester(requester));
             control.onFocusChanged(focused);
             list.container.onItemBound(key, index);
@@ -390,7 +458,7 @@ public final class NewEditorialShelfOwner {
         }
     }
 
-    private abstract static class Lifecycle implements InvocationHandler {
+    abstract static class Lifecycle implements InvocationHandler {
         final Object observer = Proxy.newProxyInstance(api.observer.getClassLoader(), new Class<?>[]{api.observer}, this);
         boolean live;
         abstract void attached();
@@ -410,13 +478,15 @@ public final class NewEditorialShelfOwner {
     }
 
     private static final class Api extends FeedRetryOwner.Api {
-        final Method directIndex, firstOffset;
+        final Method directIndex, firstOffset, outerReveal;
         final Object localActivity;
         Api(ClassLoader loader) throws ReflectiveOperationException {
             super(loader);
             Class<?> pager = Class.forName("X.S", false, loader);
             directIndex = pager.getMethod("v", float.class, int.class, boolean.class);
             firstOffset = pager.getMethod("l");
+            Class<?> outer = Class.forName("U.P", false, loader);
+            outerReveal = outer.getMethod("l", int.class, int.class, boolean.class);
             localActivity = Class.forName("f.h", false, loader).getField("a").get(null);
         }
     }

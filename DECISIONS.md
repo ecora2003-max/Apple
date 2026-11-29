@@ -126,6 +126,11 @@ Die Anhänge erfassen die Änderungen nach `4a8b3f8`. Ihr Prüfstand bezieht sic
 | NAV-038 | Native synchronisierte Lyrics-Zeilen mit originaler Song-/TTML-ID und schmalem Positions-Follow-Guard; Highlight unverändert. Nativer Cast-Dialog mit bestätigtem Session-/Volume-Handler, explizitem Edit-Modus und echtem Modal-Lifecycle. | [P6 Player](docs/decision-notes/p6-player.md); JVM/SDK/DEX, echte Wiedergabe, Lyrics Share, Video und weitere Dialoge offen. |
 | NAV-039 | Native einzelne Einstellungsoptionen an tatsächlichem Ra.P-Modell, originalen Selectable und nativem Auswahlcallback. | [P8 Präferenzoptionen](docs/decision-notes/p8-preference-options.md); JVM/SDK/DEX, Hauptsettings/Regler und Laufzeit offen. |
 
+| NAV-040 | Nativer Pin-Editor: stabile IDs im tatsächlichen Originalmodell, echte Entfernung und Done; kein erfundenes Reorder. | [P7 Pins](docs/decision-notes/p7-library-pin-editor.md); JVM/SDK/DEX, weitere Verwaltung/Laufzeit offen. |
+| NAV-041 | Vertikale Nachbarschaft nativer Neu-Regale mit tatsächlichen LazyColumn-Slots, gemeinsamer Owner und erinnerte Karten. Ungebundene Varianten werden nicht übersprungen. | [P4 Feed](docs/decision-notes/p4-feed.md); JVM/SDK/DEX, anklickbare Titel und Laufzeit offen. |
+| NAV-042 | Original-Artist-Header und tatsächliche Top-Songs-Modellzeilen/Spalten mit gebundenen nativen Klickaktionen. | [P5 Artist](docs/decision-notes/p5-compose-artist.md); JVM/SDK/DEX, weitere Compose-Detailvarianten und Laufzeit offen. |
+| NAV-043 | Sleep-Timer im echten modalen Scope mit Originalmodell und Bestätigungsaktion; keine fingierten Timerzustände. | [P6 Player](docs/decision-notes/p6-player.md); JVM/SDK/DEX, echte Laufzeit offen. |
+
 ## Pflege
 
 Die [Arbeitsanweisung](AGENTS.md#5-entscheidungsregister-und-parallele-änderungen) regelt die Integration. Ein neuer Eintrag erhält eine fortlaufende `NAV-xxx`-ID und einen Indexeintrag. Status, Bezugsstand, Codepfade und Methoden, Begründung und verworfene Optionen, Abhängigkeiten, Sonderfälle sowie konkrete Nachweise sind Pflicht. Bei Ablösung bleiben beide IDs auffindbar und verweisen aufeinander. Für Änderungen am selben Beschluss werden der bestehende Eintrag und sein Bezugsstand aktualisiert, solange die Entscheidung weitergilt.

@@ -1,0 +1,15 @@
+# P7 Pin-Bearbeitung in der Mediathek
+
+## Geltung und native Bindung
+
+- Spezifikation §9, NAV-019/NAV-027. Beim tatsächlichen Wechsel nach `LIBRARY_EDIT_PINS` registriert `LibraryPinEditorOwner` das Raster der tatsächlich vorhandenen Entfernen-Symbole als Inhaltsbereich. Der normale Mediathekbereich, die Kategorie-Bearbeitung und die getrennte native Fertig-Aktion behalten ihre eigenen Owner. Ohne Pins entsteht kein Inhaltsziel.
+- `LibraryComposeContentFragment.w1` liefert die native `V.Y`-Instanz. `library3.f.invoke` liefert den abgeschlossenen nativen LazyGrid-Scope. Der Owner verwendet nur das `library3.o`-Intervall desselben Fragments im Pin-Edit-Modus. Index und Spaltenzahl stammen aus dem Intervall und `f.d`; die stabile ID liefert direkt die native `V.i.a`-Factory `library3.m → b3.k`. Die konkreten MediaEntity-Instanzen koppeln die Datenslots an das native Rendering.
+- Der eigentliche klickbare Modifier für das Entfernen-Symbol kommt in `LibraryPinKt.b` ausschließlich aus dem Stock-Bearbeitungszweig. Seine ursprüngliche `LX/f`-Action (Variante 2) delegiert an `Rb.h0` (Variante 8) desselben Fragments, die Originalberechtigungen prüft und `LibraryViewModel.unpinItem` mit dem nativen Bearbeitungsflag und der ursprünglichen Abschlussaktion aufruft. OK bei bestätigtem echten Fokus führt genau diese Action aus. Kein eigener Pinstatus, kein künstlicher Dialog und kein separater Datenpfad. Touch- und Accessibility-Callbacks bleiben an der ursprünglichen Clickable-Implementierung.
+- Compose FocusRequester, nativer FocusState und die ursprüngliche Kreisform am selben Modifier. Unrealisierte Zielitems werden über einen Versuch am bekannten absoluten `V.Y.j`-Index materialisiert. Navigieren allein verändert keine Pins. Bei Modelländerung bleiben vorhandene IDs erhalten; aus einem entfernten Pin wählt der bestehende Fokuscontroller den nächsten überlebenden Eintrag der alten Reihenfolge, sonst den vorhergehenden. Bei leerer Liste wird die Inhaltsregion entfernt.
+- Kein expliziter Pin- oder Kategorien-Verschiebemodus in diesem Slice. Die nativen Drag-Callbacks und Commitpfade existieren, die D-Pad-Einleitung und der sichere Rückweg über tatsächliche Drag-Geometrie sind noch ungeprüft. Das fokussierbare Entfernen-Symbol ist kein Drag-Handle.
+
+## Nachweise und Integration
+
+- `LibraryPinEditLayoutTest` prüft native Rasterordnung, abs. Indizes, LTR/RTL, stabile IDs bei Datenänderung, Ersatzfokus und leere/ungültige Modelle. JVM-Suite und Android SDK/D8 API 30 bestanden.
+- `PatchLibraryPinEditorOwner.java` folgt im classes2-DEX auf `PatchLibraryCategoryEditorOwner`; `verify_library_pin_editor_owner.py` vergleicht den kompletten verbleibenden nativen Code und die originalen Sprünge. Geprüfte Eingangs-/Ausgangs-SHA-256 `c46e2936f5b96a055c1e664799b6806b876522923571945f5e2b7ae4423592e3` → `cc3dd2192e1e7282a840c78ea3b19ec40eac8dfd137c7d927bb22df5720a5745`.
+- Native TV-Laufzeit, tatsächliche Feed-Aktualisierung nach erfolgreicher oder fehlgeschlagener Entfixierung, visueller Fokus des kleinen Symbols und Abnahme D01/D02 bleiben offen. M03 benötigt den separaten expliziten Verschiebemodus.

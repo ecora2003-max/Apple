@@ -1,6 +1,14 @@
 # Implementierungsstand
 
-**Stand 29.11.2026 – kombinierte fünfte Integrationswelle: statisch geprüft, Laufzeitabnahme der echten App offen.** Die TV-/ARMv7-Laufzeitsonde auf GitHub ist erfolgreich. Die neu integrierten Teilowner sind nicht mit vollständiger Routenabdeckung oder Freigabe gleichzusetzen.
+**Stand 29.11.2026 – kombinierte sechste Integrationswelle: statisch geprüft, Laufzeitabnahme der echten App offen.** Die TV-/ARMv7-Laufzeitsonde auf GitHub ist erfolgreich. Die neu integrierten Teilowner sind nicht mit vollständiger Routenabdeckung oder Freigabe gleichzusetzen.
+
+## Sechste Integrationswelle (P4, P5, P6, P7)
+
+- [NAV-040–043](../DECISIONS.md): nativer Pin-Editor, tatsächliche Adjazen­z unlinked Neu-Regale, Compose-Artist-Header und Top-Songs-Modell, modaler Sleep Timer. Keine vollständige Routenabdeckung.
+- **36 JVM-Suiten, 13 Cross-Region-Szenarien, 20 Toolbar-Assertions, SDK/D8, 123 exakte Bridge-Deskriptoren, sequentielle DEX-Komparatoren, Atmos-Methodencode, unveränderte 25 ARMv7-Libs und 16-KiB-Alignment bestanden.** Unsigniertes privates Fixture SHA-256 `eef38b99154cc1a805e7e04c3289e52571e0d05fbea0d4fb3d662aa81f3cc5e0`.
+- Das vorherige private signierte Wave5-Testfixture SHA-256 `bad5426193959223559ed5d4f5e700def2220211d45f30825b8919495183ed4a`, Paket com.apple.android.music, Version 1614/7.0.0, hat laut apksigner dasselbe Zertifikat wie TV.7 (SHA-256 `75e7f7ec88f61c0b35114ec6c63f1c45d20fb7ca733c4a6abb481ad7d72d6ff7`). Kein Update für TV.7/1621, kein Release und keine Geräteinstallation.
+- [Synthetische Video-CI 46318682193](https://github.com/ecora2003-max/Apple/actions/runs/46318682193): negativer Überlagerungstest erkennt den eingebauten Fehler in 18 Frames (max. Gap 38,76 ms); schneller Eingabeablauf bestanden (max. Gap 38,27 ms). Positiver Ablauf: sechs Einzelprüfungen positiv, 19 Zwischenpositionen, Fokus vor Bewegung um 45,16 ms; Gesamtstatus inconclusive wegen 155,16 ms Frame-Gap gegenüber 140 ms Limit. Keine Apple-App-Abnahme.
+- Offen: weitere Feed-/Album-/Verwaltungs-/Video-/Einstellungstypen, vollständige Abnahme und Philips/Atmos-Ausgabe. Private Laufzeitinfrastruktur unverändert blockiert.
 
 ## Fünfte Integrationswelle (P4, P6, P7, P8)
 
