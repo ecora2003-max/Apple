@@ -1,0 +1,37 @@
+# Original binaries, extracted app contents and build artifacts must remain private.
+*.apk
+*.apkm
+*.apks
+*.xapk
+*.aab
+*.dex
+*.jks
+*.keystore
+*.p12
+*.pfx
+*.pem
+*.key
+*.key.json
+.env
+.env.*
+secrets/
+signing/
+signing-backup/
+private/
+input/
+inputs/
+original/
+originals/
+extracted/
+decompiled/
+decoded/
+scratch/
+work/
+build/
+out/
+dist/
+.gradle/
+local.properties
+# Logs and temporary local configuration
+*.log
+*.tmp
