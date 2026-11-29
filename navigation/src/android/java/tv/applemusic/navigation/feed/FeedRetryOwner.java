@@ -40,22 +40,31 @@ public final class FeedRetryOwner {
     private FeedRetryOwner() {}
 
     public static void model(Object fragment, Object nativeState, Object retry) {
-        if (Looper.myLooper() != Looper.getMainLooper() || fragment == null || nativeState == null || retry == null) {
+        if (Looper.myLooper() != Looper.getMainLooper() || fragment == null || nativeState == null) {
             return;
         }
         String owner = fragment.getClass().getName();
         String state = nativeState.getClass().getName();
+        boolean successful = NEW.equals(owner) && "com.apple.android.music.newtab.f$c".equals(state)
+                || RADIO.equals(owner) && "com.apple.android.music.radio3.g$c".equals(state);
         String route;
         if (NEW.equals(owner) && "com.apple.android.music.newtab.f$a".equals(state)) {
             route = "new:retry";
         } else if (RADIO.equals(owner) && "com.apple.android.music.radio3.g$a".equals(state)) {
             route = "radio:retry";
+        } else if (successful) {
+            route = null;
         } else {
             return;
         }
         try {
             Object window = fragment.getClass().getMethod("getActivity").invoke(fragment);
             if (!(window instanceof Activity) || !isTv((Activity) window)) return;
+            if (successful) {
+                NativeFeedOrigin.model(fragment, nativeState, (Activity) window);
+                return;
+            }
+            if (retry == null) return;
             for (Iterator<Tag> it = ACTIONS.iterator(); it.hasNext();) {
                 Object existing = it.next().action.get();
                 if (existing == null || existing == retry) it.remove();

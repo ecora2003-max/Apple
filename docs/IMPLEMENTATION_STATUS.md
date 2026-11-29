@@ -1,6 +1,12 @@
 # Implementierungsstand
 
-**Stand 29.11.2026 – kombinierte zehnte Integrationswelle: statisch geprüft, Laufzeitabnahme der echten App offen.** Die TV-/ARMv7-Laufzeitsonde auf GitHub ist erfolgreich. Die neu integrierten Teilowner sind nicht mit vollständiger Routenabdeckung oder Freigabe gleichzusetzen.
+**Stand 29.11.2026 – kombinierte elfte Integrationswelle: statisch geprüft, Laufzeitabnahme der echten App offen.** Die TV-/ARMv7-Laufzeitsonde auf GitHub ist erfolgreich. Die neu integrierten Teilowner sind nicht mit vollständiger Routenabdeckung oder Freigabe gleichzusetzen.
+
+## Elfte Integrationswelle (P3–P5, P8)
+
+- [NAV-064–067](../DECISIONS.md): echte Compose-Album-Related-Shelves (gebundene Ein-Karten-Pager), neuer GiftCard-Dialogowner, Neu-/Radio-Ursprung vor der Originalaktion und gemessene Legacy-Epoxy-Viewportbegrenzung. Die vorherigen Auditbefunde bleiben durch Regressionen abgesichert.
+- Nachweis: **47 JVM-Suiten, SDK/D8, 166 exakte Bridge-Deskriptoren, drei sequentielle Original-DEX-Prüfstufen, unveränderter Atmos-Methodencode/25 ARMv7-Libs, ZIP/16-KiB-Alignment bestanden.** Privates unsigniertes Fixture SHA-256 `eb55b3848b3a46d9380aa29cb6faa864822d9f72a5286f10db695152b2d8fbd1`; testweise signierter Build SHA-256 `8be57aaa64dd2b0aefadcaa09f40633982389581d15ffd97d86d753e61664aba` mit demselben TV.7-Zertifikat (v3), Paketversion 1614/7.0.0 und Leanback MainActivity. Nur für neue private Emulator-Testinstallation, kein Upgrade von 1621 und kein Release.
+- Weiterhin offen: nicht gebundene Modellvarianten (z. B. mehrspaltige Related-Pager, separate Track-Optionen, Formulare, Sonderseiten), private tatsächliche App-Abnahme 0/52. Keine Freigabe. Die öffentlichen dynamischen Video-Sonden testen ausschließlich synthetische Inhalte.
 
 ## Zehnte Integrationswelle (P1–P3, P6, P7, P9)
 
@@ -90,7 +96,7 @@ Offene Arbeit: weitere P4 Neu/Radio und Suchergebnisse, P5 andere Detail-/Artist
 
 ## Aktueller nächster Schritt
 
-Weitere native Anbindungen in den parallel bearbeiteten Paketen P4–P9 vervollständigen; nächste Welle: normaler Radio-/Neu-Inhalt, Suchergebnislisten, Artist-/Compose-Details, Lyrics und verbleibende Mediathekverwaltung. Gemeinsame Owner- und DEX-Verträge in jeder Welle prüfen. Für private tatsächliche UI-/Video-Abnahme ist eine autorisierte ARMv7-fähige Emulatorumgebung mit KVM oder ein zugänglicher Philips nötig; öffentliche CI verarbeitet nur eigene synthetische Fixtures. Keine Freigabe ohne Laufzeitnachweis.
+Die elf Integrationswellen und die visuellen Testwerkzeuge sind getrennt nach Modell-/SDK-/DEX- und tatsächlichen Emulatornachweisen zu beurteilen. Vor der nächsten vollständigen Implementierungs- und Korrekturwelle ist eine autorisierte private ARMv7-fähige Android-TV-Laufzeit bereitzustellen. Siehe [private CI-Vorlage](../tools/private-tv-ci/README.md), [52-Punkte-Register](acceptance-status.json) und [visuelle Sollkriterien](VISUAL_ACCEPTANCE.md). Auf diesem Host kein erreichbares ADB-Gerät bzw. KVM; zugängliche GitHub-Repositories öffentlich. Die private App darf nicht in öffentliche CI oder öffentliches Repo hochgeladen werden. Nach realem App-Start private Szenarien kalibrieren, mit Animationen 1× Video aufnehmen, instabile Owner vor weiteren breiten statischen Änderungen korrigieren und die noch offenen Varianten anschließen. Kein APK-Release oder tatsächlicher Atmos-Nachweis ohne Laufzeitprüfung.
 
 ## Fortsetzungsphase 1 – Arbeitsumgebung und Wiederholungsnachweis
 
@@ -143,16 +149,16 @@ Detaillierter Wiederaufnahmevertrag und native APIs: [NATIVE_BINDING_CONTRACT.md
 | Paket | Inhalt | Status | Nachweis |
 |---|---|---|---|
 | P0 | Originalbasis und Entfernung alter Navigation | Statischer Teil und Kompatibilitätsbuild geprüft, Laufzeit offen | Commit `4bef090`, siehe [BASELINE.md](BASELINE.md) |
-| P1 | NavigationGraph, InputRouter, FocusController, Adapter, History | Kern und gemeinsame native Ports/Dispatch sowie erste Route-Owner statisch eingebunden; Laufzeit offen | `BindingIntegrationTest`, `NavigationCoreTest`, `InputRouterTest` |
-| P2 | Native Fokus-/Auswahl-/Zustandsdarstellung | Darstellungsvertrag + native Gruppenports, Genre-View-Pilot geprüft; weitere Originalrenderer (inkl. Compose-Darstellung) offen | `FocusPresentationTest`, `FocusPresentationGroupTest` |
-| P3 | Anker, Positionierung, Animation, Clip und Lazy-Adapter | Planer, Steuerung, native Index-/Scrollports und Genre-Pilot statisch geprüft; exakte Route-Layoutintegration und Laufzeit offen | `PositionFixtureTest`, `BindingIntegrationTest` |
-| P4 | Top/Bottom, Hauptseiten, Mediathek, Genre-/Suchseiten | Graphen geprüft, Mediathek-Refresh und Suche/Top-Pilotowner statisch eingebunden | `TopToolbarTest`, `ToolbarRegistrationTest`, `MainContentNavigationTest`, `SearchNavigationTest`. Laufzeitprüfung und übrige App-Anbindung offen |
-| P5 | Details, Artists, Mehrzeilenlisten und Shelves | Detailgraph geprüft, App-Anbindung offen | `DetailNavigationTest` |
-| P6 | Player, Queue, Lyrics, Video, Cast, Timer | Seek-, Queue-, Video- und Lyrics-Modi auf Modellebene geprüft | `NativeEditModeTest`, `MediaInputTest`. Native Medienrouten und Ausgabefunktionen offen |
-| P7 | Mediathek-/Playlistverwaltung und Downloads | Umordnungsmodus auf Modellebene geprüft | `NativeEditModeTest`. Native Verwaltungsrouten offen |
-| P8 | Modals, Einstellungen, Regler, Formulare, IME | Modal- und Reglerlogik geprüft, native IME-Anforderung kompiliert | `InputRouterTest`, `NativeEditModeTest`, `NativeImeRequest`. App-Einbindung offen |
-| P9 | Sonderseiten und vollständige Routenabdeckung | Statisches Inventar, Laufzeitabdeckung offen | [Native Layouts und Handler](NATIVE_SURFACES.md) |
-| P10 | Integration, Abnahme, Gerätetest, Release | Offen | — |
+| P1 | NavigationGraph, InputRouter, FocusController, Adapter, History | Kern, native Ports/Dispatch und Scope-/Pending-/Origin-Verträge implementiert, echte Laufzeit offen | `BindingIntegrationTest`, `NavigationCoreTest`, `WindowRouteCoordinatorTest` |
+| P2 | Native Fokus-/Auswahl-/Zustandsdarstellung | Native Gruppen, Views und Compose-Modifikatoren teilweise angebunden; rendererabhängige Ausprägungen visuell offen | `FocusPresentationTest`, `FocusPresentationGroupTest` |
+| P3 | Anker, Positionierung, Animation, Clip und Lazy-Adapter | Planer und native Ports, Genre-/Listen-/Shelf-/Epoxy-Anker teilweise angebunden; tatsächliche Bewegung offen | `PositionFixtureTest`, dynamische synthetische Video-CI |
+| P4 | Top/Bottom, Hauptseiten, Mediathek, Genre-/Suchseiten | Native Toolbar, Genre, Editor, Verlauf, Result-Kategorien/Body, Home/Neu/Radio-Teilowner, Refresh und Origin integriert; weitere dynamische Varianten und Laufzeit offen | NAV-025–036, 041, 045, 052, 066 |
+| P5 | Details, Artists, Mehrzeilenlisten und Shelves | Legacy-Details, Compose-Album/Artist, Related-Teilowner integriert; weitere Modelle, Track-Optionen, Charts/Rooms und echte Rückkehr offen | NAV-042, 056, 057, 064 |
+| P6 | Player, Queue, Lyrics, Video, Cast, Timer | Mini-/Song-Panel, Queue, Lyrics, Video/Seek, Cast/Timer teilweise angebunden; Reorder, Spurauswahl, Lyrics-Share, weitere Cast-Varianten und echte Wiedergabe offen | NAV-029, 038, 043, 053, 059 |
+| P7 | Mediathek-/Playlistverwaltung und Downloads | Unterlisten, Kategorie-/Pin-Editor, Picker, Downloadstatus und moderne Storage-Zeilen integriert; Reorder, Erstellen/Bearbeiten/Cover/Kollaboration, Legacy Storage und Laufzeit offen | NAV-034, 037, 040, 046, 054, 060, 063 |
+| P8 | Modals, Einstellungen, Regler, Formulare, IME | Modal, Standardsettings, Atmos/Crossfade, Konto-/Restriction-Listen, GiftCard teilweise integriert; sonstige Formulare/Presets und Sicherheitsabläufe nativ, Laufzeit offen | NAV-039, 047, 055, 058, 065 |
+| P9 | Sonderseiten und vollständige Routenabdeckung | Statisches Inventar, statische Lyrics integriert; ArtistInfo/Credits/Replay/Concert/Social/bedingte Ansichten und vollständige Variantenabdeckung offen | [Native Layouts und Handler](NATIVE_SURFACES.md), NAV-061 |
+| P10 | Integration, Abnahme, Gerätetest, Release | Statische Integration und öffentliche synthetische Laufzeitnachweise; private UI-Abnahme 0/52, Release blockiert | [Abnahme-Gate](VISUAL_ACCEPTANCE.md), [private CI-Vorlage](../tools/private-tv-ci/README.md) |
 
 Statuswerte: offen, in Arbeit, teilweise vorbereitet, blockiert, implementiert (Nachweis ausstehend), abgenommen. Ein Paket ist erst abgenommen, wenn seine notwendigen Tests tatsächlich bestanden sind. Tests, die wegen Gerätemangel nicht möglich sind, bleiben ausdrücklich offen.
 

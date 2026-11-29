@@ -226,7 +226,11 @@ public final class RadioFeaturedOwner {
 
         boolean activate() {
             if (!available() || !focused) return false;
-            try { api.action.invoke(click); return true; }
+            try {
+                if (page != null) page.beforeActivation(tag.key);
+                api.action.invoke(click);
+                return true;
+            }
             catch (ReflectiveOperationException | RuntimeException error) {
                 Log.w(LOG, "Native Radio featured click failed", error);
                 return false;

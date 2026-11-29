@@ -37,6 +37,7 @@ import tv.applemusic.navigation.NavigationGraph.Node;
 import tv.applemusic.navigation.NavigationHistory;
 import tv.applemusic.navigation.RegisteredComponentAdapter;
 import tv.applemusic.navigation.WindowRouteCoordinator;
+import tv.applemusic.navigation.compose.AlbumRelatedShelves.Target;
 import tv.applemusic.navigation.detail.AlbumLazyTrackSlots;
 import tv.applemusic.navigation.detail.AlbumLazyTrackSlots.LoadedTrack;
 import tv.applemusic.navigation.detail.DetailNavigation;
@@ -55,6 +56,7 @@ public final class AlbumComposeOwner implements View.OnAttachStateChangeListener
     private static final String HEADER_KEY = "header";
     private static final String FULL_ALBUM_KEY = "show_complete_album";
     private static final int TRACK_GAP = 0x7f07012d;
+    private static final int SHELF_GAP = 0x7f070130;
     private static final int REMEMBER = 0x72544217;
     private static final Handler MAIN = new Handler(Looper.getMainLooper());
     private static final Map<View, AlbumComposeOwner> OWNERS = new IdentityHashMap<>();
@@ -78,6 +80,7 @@ public final class AlbumComposeOwner implements View.OnAttachStateChangeListener
     private final Set<Object> disabledTracks = Collections.newSetFromMap(new IdentityHashMap<>());
     private final String route;
     private final RouteState routeState;
+    private final AlbumRelatedShelves related;
     private final Runnable update = this::publish;
     private Map<Key, Integer> published = Collections.emptyMap();
     private LazyState lazy;
@@ -86,9 +89,13 @@ public final class AlbumComposeOwner implements View.OnAttachStateChangeListener
     private Map<Key, Object> trackModels = Collections.emptyMap();
     private int headerIndex = -1, fullAlbumIndex = -1, pagingEnd, totalItems;
     private boolean publishedNativeDown;
+    private boolean unownedFooter;
     private Key publishedEntry;
     private WindowRouteCoordinator.Handle handle;
     private boolean requestedEntry, closed;
+    private FocusController.Request shelfRequest;
+    private boolean pagerRevealed;
+    private String positionedShelf;
 
     /** Capture the native B7.c source before its separately composed subtitle and notes. */
     public static void header(Object model) {
@@ -129,9 +136,11 @@ public final class AlbumComposeOwner implements View.OnAttachStateChangeListener
             owner.headerIndex = -1;
             owner.fullAlbumIndex = -1;
             owner.pagingEnd = owner.totalItems = 0;
+            owner.unownedFooter = false;
             owner.trackSlots = null;
             owner.trackModels = Collections.emptyMap();
             owner.disabledTracks.clear();
+            owner.related.clear();
             owner.schedule();
         } catch (ReflectiveOperationException | RuntimeException stale) {
             Log.w(TAG, "Pinned album list state unavailable", stale);
@@ -184,8 +193,9 @@ public final class AlbumComposeOwner implements View.OnAttachStateChangeListener
             owner.nativeBuilder = builder;
             owner.headerIndex = header;
             owner.pagingEnd = owner.totalItems = first + count;
-            owner.fullAlbumIndex = field(renderer, "d") == null ? -1
-                    : owner.totalItems + (field(renderer, "c") == null ? 0 : 1);
+            Object footer = field(renderer, "c");
+            owner.unownedFooter = footerHasActions(footer);
+            owner.fullAlbumIndex = field(renderer, "d") == null ? -1 : owner.totalItems + (footer == null ? 0 : 1);
             owner.schedule();
         } catch (ReflectiveOperationException | RuntimeException stale) {
             if (owner != null) owner.clearTrackDeclaration();
@@ -220,6 +230,7 @@ public final class AlbumComposeOwner implements View.OnAttachStateChangeListener
             for (AlbumComposeOwner owner : OWNERS.values()) {
                 if (owner.nativeBuilder == builder && !owner.closed) {
                     owner.totalItems = declaredCount(builder);
+                    owner.related.complete(owner.totalItems);
                     owner.schedule();
                     return;
                 }
@@ -229,11 +240,86 @@ public final class AlbumComposeOwner implements View.OnAttachStateChangeListener
         }
     }
 
+    public static void declareRelated(Object callback, Object builder) {
+        if (!type(callback, "O.d0") || Looper.myLooper() != Looper.getMainLooper()) return;
+        AlbumComposeOwner owner = null;
+        try {
+            if ((Integer) field(callback, "a") != 2) return;
+            owner = ownerFor(field(callback, "c"));
+            if (owner == null || owner.nativeBuilder != builder) return;
+            if (owner.unownedFooter) {
+                owner.related.clear();
+                return;
+            }
+            owner.related.declare((List<?>) field(callback, "b"), declaredCount(builder));
+        } catch (ReflectiveOperationException | RuntimeException stale) {
+            if (owner != null) owner.related.clear();
+            Log.w(TAG, "Pinned album related declarations unavailable", stale);
+        }
+    }
+
+    /** Capture the exact state that K4 has supplied to its original horizontal pager. */
+    public static void relatedPager(Object renderer) {
+        if (!type(renderer, "Rb.I4") || Looper.myLooper() != Looper.getMainLooper()) return;
+        try {
+            AlbumComposeOwner owner = relatedCardOwner(field(renderer, "j"));
+            if (owner != null && owner.related.bindPager((List<?>) field(renderer, "f"),
+                    field(renderer, "b"), (Integer) field(renderer, "g"))) owner.schedule();
+        } catch (ReflectiveOperationException | RuntimeException stale) {
+            Log.w(TAG, "Pinned album pager unavailable", stale);
+        }
+    }
+
+    public static Object relatedHeading(Object modifier, Object source, Object nativeClick, Object composer) {
+        if (!type(source, "b9.f") || Looper.myLooper() != Looper.getMainLooper()) return modifier;
+        try {
+            if (!type(nativeClick, "N5.P") || field(nativeClick, "b") != source
+                    || (Integer) field(source, "a") != 3) return modifier;
+            Object action = field(source, "b");
+            if (!type(action, "Rb.i5") || (Integer) field(action, "a") != 2) return modifier;
+            AlbumComposeOwner owner = ownerFor(field(action, "b"));
+            Target target = owner == null ? null : owner.related.heading(field(source, "c"));
+            return target == null ? modifier
+                    : decorate(modifier, owner, target.key, nativeClick, target.shelf.model, composer);
+        } catch (ReflectiveOperationException | RuntimeException stale) {
+            Log.w(TAG, "Original related album title preserved", stale);
+            return modifier;
+        }
+    }
+
+    public static Object relatedCard(Object modifier, Object nativeClick, Object composer) {
+        if (!type(nativeClick, "r7.b") || Looper.myLooper() != Looper.getMainLooper()) return modifier;
+        try {
+            AlbumComposeOwner owner = relatedCardOwner(field(nativeClick, "a"));
+            Target target = owner == null ? null : owner.related.card((List<?>) field(nativeClick, "c"),
+                    (Integer) field(nativeClick, "b"));
+            return target == null ? modifier : decorate(modifier, owner, target.key, null, target.shelf.model, composer);
+        } catch (ReflectiveOperationException | RuntimeException stale) {
+            Log.w(TAG, "Original related album card preserved", stale);
+            return modifier;
+        }
+    }
+
+    private static AlbumComposeOwner relatedCardOwner(Object action) throws ReflectiveOperationException {
+        return type(action, "com.apple.android.music.collection2.fragment.m") ? ownerFor(field(action, "a")) : null;
+    }
+
+    private static boolean footerHasActions(Object footer) throws ReflectiveOperationException {
+        if (footer == null) return false;
+        if (!type(footer, "H0.h")) return true;
+        Object content = field(footer, "c");
+        if (!type(content, FRAGMENT + "$c")) return true;
+        Object model = field(content, "c");
+        if (!type(model, "A7.a$a")) return true;
+        List<?> credits = (List<?>) field(model, "f");
+        return credits != null && !credits.isEmpty();
+    }
+
     /** The optional original album-expansion row is declared independently of the tracks. */
     public static Object fullAlbum(Object modifier, Object fragment, Object action, Object composer) {
         try {
             AlbumComposeOwner owner = ownerFor(fragment);
-            if (owner != null && action != null && owner.fullAlbumIndex >= 0) {
+            if (owner != null && action != null && !owner.unownedFooter && owner.fullAlbumIndex >= 0) {
                 return decorate(modifier, owner, owner.fullAlbumKey(), action, null, composer);
             }
         } catch (ReflectiveOperationException | RuntimeException stale) {
@@ -248,6 +334,7 @@ public final class AlbumComposeOwner implements View.OnAttachStateChangeListener
         nativeBuilder = null;
         fullAlbumIndex = -1;
         disabledTracks.clear();
+        related.clear();
         schedule();
     }
 
@@ -358,27 +445,45 @@ public final class AlbumComposeOwner implements View.OnAttachStateChangeListener
         this.root = root;
         this.routeState = routeState;
         route = routeState.route;
+        related = new AlbumRelatedShelves(route);
         AndroidWindowNavigation window = AndroidWindowNavigation.forActivity(activity);
         regions = window.session().regions();
         adapter = new RegisteredComponentAdapter(window.session().focus(), new PositionController());
         indexed = new IndexedContainer(new IndexedContainer.NativeLayout() {
             @Override public void realizeIndex(int index, FocusController.Request request) {
                 if (lazy == null) throw new IndexedContainer.NativeUnavailable();
-                lazy.reveal(index);
+                Target target = related.targets().get(request.target.key);
+                if (target == null) {
+                    lazy.reveal(index);
+                } else {
+                    shelfRequest = request;
+                    pagerRevealed = false;
+                    if (!lazy.itemIsPlaced(index, target.shelf.nativeKey)) lazy.reveal(index);
+                    revealShelfCard();
+                }
             }
             @Override public PositionController.Motion scheduleRealizationTimeout(Runnable timeout) {
-                MAIN.postDelayed(timeout, 1500L);
-                return () -> MAIN.removeCallbacks(timeout);
+                Runnable deadline = () -> { shelfRequest = null; timeout.run(); };
+                MAIN.postDelayed(deadline, 1500L);
+                return () -> MAIN.removeCallbacks(deadline);
             }
             @Override public void plan(RegisteredComponentAdapter.Control control, FocusController.Request request,
                     Consumer<RegisteredComponentAdapter.Plan> ready) {
                 Integer index = published.get(request.target.key);
                 if (index == null || lazy == null || request.isCancelled()) return;
+                Target target = related.targets().get(request.target.key);
+                if (target != null) {
+                    ready.accept(positionShelf(request, target));
+                    return;
+                }
+                positionedShelf = null;
                 String nativeKey = nativeLayoutKey(request.target.key);
                 boolean row = trackGroup().equals(request.target.key.group) || fullAlbumKey().equals(request.target.key);
                 ready.accept(lazy.plan(request, index, nativeKey, row, root));
             }
-            @Override public void cancel(FocusController.Request request) {}
+            @Override public void cancel(FocusController.Request request) {
+                if (shelfRequest == request) shelfRequest = null;
+            }
             @Override public int offset() { return lazy == null ? 0 : lazy.firstIndex(); }
         });
         adapter.registerContainer(route, indexed);
@@ -394,7 +499,35 @@ public final class AlbumComposeOwner implements View.OnAttachStateChangeListener
     private Key fullAlbumKey() { return new Key(route + "/full-album", FULL_ALBUM_KEY); }
 
     private String nativeLayoutKey(Key key) {
+        Target target = related.targets().get(key);
+        if (target != null) return target.shelf.nativeKey;
         return trackGroup().equals(key.group) || fullAlbumKey().equals(key) ? key.item : HEADER_KEY;
+    }
+
+    private void revealShelfCard() {
+        if (shelfRequest == null || shelfRequest.isCancelled() || pagerRevealed || lazy == null) return;
+        Target target = related.targets().get(shelfRequest.target.key);
+        if (target == null || !target.card() || target.shelf.pager == null
+                || !lazy.itemIsPlaced(target.shelf.outerIndex, target.shelf.nativeKey)) return;
+        pagerRevealed = true;
+        try {
+            target.shelf.pager.snap(target.cardIndex);
+        } catch (ReflectiveOperationException | RuntimeException stale) {
+            indexed.unavailable(shelfRequest);
+            shelfRequest = null;
+        }
+    }
+
+    private RegisteredComponentAdapter.Plan positionShelf(FocusController.Request request, Target target) {
+        if (shelfRequest == request) shelfRequest = null;
+        boolean sameShelf = target.shelf.group.equals(positionedShelf);
+        positionedShelf = target.shelf.group;
+        if (target.card() && target.shelf.pager != null) {
+            try { target.shelf.pager.snap(target.cardIndex); }
+            catch (ReflectiveOperationException | RuntimeException stale) { /* The original pager is leaving. */ }
+        }
+        if (sameShelf) return new RegisteredComponentAdapter.Plan(null, null, true);
+        return lazy.planShelf(request, target.shelf.outerIndex, target.shelf.nativeKey, root);
     }
 
     private void schedule() {
@@ -423,7 +556,8 @@ public final class AlbumComposeOwner implements View.OnAttachStateChangeListener
             if (trackSlots != null) trackSlots.indices().forEach((key, index) -> {
                 if (!disabledTracks.contains(trackModels.get(key))) indices.put(key, index);
             });
-            if (fullAlbumIndex >= 0 && fullAlbumIndex < totalItems) indices.put(fullAlbumKey(), fullAlbumIndex);
+            if (!unownedFooter && fullAlbumIndex >= 0 && fullAlbumIndex < totalItems) indices.put(fullAlbumKey(), fullAlbumIndex);
+            related.targets().forEach((key, target) -> indices.put(key, target.shelf.outerIndex));
             if (indices.isEmpty()) {
                 clearPublication();
                 return;
@@ -457,6 +591,8 @@ public final class AlbumComposeOwner implements View.OnAttachStateChangeListener
         handle = null;
         published = Collections.emptyMap();
         publishedEntry = null;
+        positionedShelf = null;
+        shelfRequest = null;
         for (Entry entry : entries.values()) entry.close();
     }
 
@@ -479,6 +615,7 @@ public final class AlbumComposeOwner implements View.OnAttachStateChangeListener
             entry.bind();
             indexed.onItemBound(entry.key, index);
         }
+        revealShelfCard();
     }
 
     private void publishModel(Map<Key, Integer> indices, boolean nativeDown) {
@@ -506,7 +643,8 @@ public final class AlbumComposeOwner implements View.OnAttachStateChangeListener
                 indices.containsKey(key(Role.PLAY)) ? key(Role.PLAY) : null);
         Key fullAlbum = fullAlbumKey();
         Node more = indices.containsKey(fullAlbum) ? new Node(fullAlbum, "LINK", true) : null;
-        DetailNavigation.register(builder, header, tracks, more, Collections.emptyList(), null, null, null);
+        related.targets().forEach((key, target) -> { if (target.card()) nativeOK.add(key); });
+        DetailNavigation.register(builder, header, tracks, more, related.blocks(), null, null, null);
         NavigationGraph graph = builder.build();
         Key entry = graph.entry(group -> null).key;
         List<Key> top = new ArrayList<>();
@@ -606,8 +744,12 @@ public final class AlbumComposeOwner implements View.OnAttachStateChangeListener
         }
 
         boolean current() {
-            return !owner.closed && owner.entries.get(key) == this && (trackModel == null
-                    || owner.trackModels.get(key) == trackModel && !owner.disabledTracks.contains(trackModel));
+            if (owner.closed || owner.entries.get(key) != this) return false;
+            if (trackModel == null) return true;
+            Target related = owner.related.targets().get(key);
+            if (related != null) return related.shelf.model == trackModel
+                    && (!related.card() || related.shelf.pager != null);
+            return owner.trackModels.get(key) == trackModel && !owner.disabledTracks.contains(trackModel);
         }
 
         @Override public Object invoke(Object proxy, Method method, Object[] args) {
@@ -686,6 +828,15 @@ public final class AlbumComposeOwner implements View.OnAttachStateChangeListener
 
         RegisteredComponentAdapter.Plan plan(FocusController.Request request, int index, String key,
                 boolean track, View root) {
+            return plan(request, index, key, track, false, root);
+        }
+
+        RegisteredComponentAdapter.Plan planShelf(FocusController.Request request, int index, String key, View root) {
+            return plan(request, index, key, false, true, root);
+        }
+
+        private RegisteredComponentAdapter.Plan plan(FocusController.Request request, int index, String key,
+                boolean track, boolean shelf, View root) {
             boolean reduced = !ValueAnimator.areAnimatorsEnabled();
             RegisteredComponentAdapter.Plan unchanged = new RegisteredComponentAdapter.Plan(null, null, reduced);
             try {
@@ -699,8 +850,17 @@ public final class AlbumComposeOwner implements View.OnAttachStateChangeListener
                 double range = Math.max(trailing - leading, height);
                 PositionPlanner.AxisSnapshot axis = new PositionPlanner.AxisSnapshot(
                         new PositionPlanner.Span(leading, trailing), -range, range, 0);
-                double desired = track ? PositionPlanner.rowBottom(axis, target, target,
-                        root.getResources().getDimensionPixelSize(TRACK_GAP)) : PositionPlanner.ensureVisible(axis, target);
+                int gap = root.getResources().getDimensionPixelSize(shelf ? SHELF_GAP : TRACK_GAP);
+                double desired;
+                if (shelf) {
+                    // The single outer interval is the native whole group. Oversized items keep
+                    // the original focused node's bring-into-view instead of moving the whole interval.
+                    if (target.length() > axis.viewport.length() - gap) return unchanged;
+                    desired = PositionPlanner.visualGroupBottom(axis, target, target, gap);
+                } else {
+                    desired = track ? PositionPlanner.rowBottom(axis, target, target, gap)
+                            : PositionPlanner.ensureVisible(axis, target);
+                }
                 return new RegisteredComponentAdapter.Plan(null, new PositionController.Placement(
                         new RelativeMotion(request), desired), reduced);
             } catch (ReflectiveOperationException | RuntimeException stale) {

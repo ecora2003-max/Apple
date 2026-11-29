@@ -45,6 +45,8 @@ import tv.applemusic.navigation.NavigationHistory;
 import tv.applemusic.navigation.RegisteredComponentAdapter;
 import tv.applemusic.navigation.WindowRouteCoordinator;
 import tv.applemusic.navigation.host.AndroidWindowNavigation;
+import tv.applemusic.navigation.compose.PinnedTopComposeOwner;
+import tv.applemusic.navigation.player.MiniPlayerOwner;
 import tv.applemusic.navigation.host.NativeScrollAxis;
 import tv.applemusic.navigation.host.NativeViewControl;
 import tv.applemusic.navigation.position.PositionController;
@@ -916,24 +918,32 @@ public final class PinnedEpoxyPage implements AutoCloseable, View.OnAttachStateC
         return new Span(bounds.leading + shift, bounds.trailing + shift);
     }
 
-    private static Span viewport(View recycler, boolean horizontal) {
+    private Span viewport(View recycler, boolean horizontal) {
         int minimum = horizontal ? recycler.getPaddingStart() : recycler.getPaddingTop();
         int end = horizontal ? recycler.getWidth() - recycler.getPaddingEnd()
                 : recycler.getHeight() - recycler.getPaddingBottom();
         Rect visible = new Rect();
-        if (recycler.getLocalVisibleRect(visible)) {
-            if (!horizontal) {
-                minimum = Math.max(minimum, visible.top);
-                end = Math.min(end, visible.bottom);
-            } else if (recycler.getLayoutDirection() == View.LAYOUT_DIRECTION_RTL) {
-                minimum = Math.max(minimum, recycler.getWidth() - visible.right);
-                end = Math.min(end, recycler.getWidth() - visible.left);
-            } else {
-                minimum = Math.max(minimum, visible.left);
-                end = Math.min(end, visible.right);
-            }
+        if (!recycler.getLocalVisibleRect(visible)) return new Span(minimum, minimum);
+        if (!horizontal) {
+            minimum = Math.max(minimum, visible.top);
+            end = Math.min(end, visible.bottom);
+        } else if (recycler.getLayoutDirection() == View.LAYOUT_DIRECTION_RTL) {
+            minimum = Math.max(minimum, recycler.getWidth() - visible.right);
+            end = Math.min(end, recycler.getWidth() - visible.left);
+        } else {
+            minimum = Math.max(minimum, visible.left);
+            end = Math.min(end, visible.right);
         }
-        return new Span(minimum, Math.max(end, minimum));
+        Span available = new Span(minimum, Math.max(end, minimum));
+        if (horizontal || recycler.getWindowToken() == null || !recycler.getWindowToken().equals(
+                activity.getWindow().getDecorView().getWindowToken())) return available;
+        int[] location = new int[2];
+        recycler.getLocationInWindow(location);
+        int header = PinnedTopComposeOwner.bottomInWindow(activity);
+        int footer = MiniPlayerOwner.topInWindow(activity);
+        return PositionPlanner.contentViewport(available,
+                header < 0 ? available.leading : header - location[1],
+                footer < 0 ? available.trailing : footer - location[1]);
     }
 
     /** Layout positions are used only for placement of an already selected, verified target. */

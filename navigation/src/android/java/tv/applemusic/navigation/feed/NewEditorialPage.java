@@ -27,6 +27,7 @@ import tv.applemusic.navigation.FocusController;
 import tv.applemusic.navigation.NavigationGraph;
 import tv.applemusic.navigation.NavigationGraph.Direction;
 import tv.applemusic.navigation.NavigationGraph.Key;
+import tv.applemusic.navigation.NavigationHistory.Frame;
 import tv.applemusic.navigation.RegisteredComponentAdapter;
 import tv.applemusic.navigation.WindowRouteCoordinator;
 import tv.applemusic.navigation.feed.EditorialShelfOrder.Section;
@@ -44,6 +45,7 @@ final class NewEditorialPage extends NewEditorialShelfOwner.Lifecycle {
     private final WeakReference<View> view;
     private final Object state;
     private final Method revealSection;
+    private final NativeFeedOrigin origin;
     private final NavigableMap<Integer, Shelf> shelves = new TreeMap<>();
     private final Map<String, Shelf> registered = new LinkedHashMap<>();
     private Map<Object, Integer> indexes = Collections.emptyMap();
@@ -55,16 +57,22 @@ final class NewEditorialPage extends NewEditorialShelfOwner.Lifecycle {
     private FocusController focus;
     private NavigableMap<Integer, Section> bound = new TreeMap<>();
     private Pending pending;
+    private NativeFeedOrigin.Watch visibility;
 
-    NewEditorialPage(Activity activity, View view, Object state, Method revealSection) {
+    NewEditorialPage(Activity activity, View view, Object state, Method revealSection, NativeFeedOrigin origin) {
         this.activity = new WeakReference<>(activity);
         this.view = new WeakReference<>(view);
         this.state = state;
         this.revealSection = revealSection;
+        this.origin = origin;
     }
 
-    boolean matches(Object state, View view) {
-        return this.state == state && this.view.get() == view;
+    boolean matches(Object state, View view, NativeFeedOrigin origin) {
+        return this.state == state && this.view.get() == view && this.origin == origin;
+    }
+
+    void beforeActivation(Key key) {
+        if (origin != null) origin.beforeActivation(regions, handle, key);
     }
 
     int indexOf(Object section, View view) {
@@ -125,9 +133,17 @@ final class NewEditorialPage extends NewEditorialShelfOwner.Lifecycle {
         post();
     }
 
-    @Override void attached() { post(); }
+    @Override void attached() {
+        if (origin != null) visibility = origin.watch(view.get(), this::post);
+        post();
+    }
 
     @Override void detached() {
+        if (visibility != null) {
+            visibility.check();
+            visibility.close();
+            visibility = null;
+        }
         closeGraph();
         shelves.clear();
         indexes = Collections.emptyMap();
@@ -167,7 +183,8 @@ final class NewEditorialPage extends NewEditorialShelfOwner.Lifecycle {
                 }
             }
         }
-        if (nativeFocus == null) {
+        Frame restore = origin == null ? null : origin.ready(this::knows);
+        if (nativeFocus == null && restore == null) {
             if (handle == null) return;
             Key lastConfirmed = focus.confirmedFocus();
             if (!focus.hasPendingFocus() && (lastConfirmed == null || isInBoundSection(lastConfirmed))) {
@@ -219,13 +236,24 @@ final class NewEditorialPage extends NewEditorialShelfOwner.Lifecycle {
                 }
                 bound = next;
             }
-            if (nativeFocus != null) regions.focused(handle, nativeFocus);
+            if (restore != null && regions.requestEntry(handle, restore)) origin.restored(restore);
+            if (nativeFocus != null) {
+                if (origin != null) origin.nativeFocus(nativeFocus);
+                regions.focused(handle, nativeFocus);
+            }
             regions.reconcile();
             if (pending != null) pending.advance();
         } catch (RuntimeException error) {
             Log.w(LOG, "Native New editorial page unavailable", error);
             closeGraph();
         }
+    }
+
+    private boolean knows(Key key) {
+        for (Shelf shelf : shelves.values()) {
+            if (key.equals(shelf.model.heading) || shelf.model.cards.contains(key)) return true;
+        }
+        return false;
     }
 
     private boolean isInBoundSection(Key key) {

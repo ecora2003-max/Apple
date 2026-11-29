@@ -27,6 +27,7 @@ import java.util.function.Consumer;
 import tv.applemusic.navigation.BoundNavigationSession;
 import tv.applemusic.navigation.FocusController;
 import tv.applemusic.navigation.NavigationGraph.Key;
+import tv.applemusic.navigation.NavigationHistory.Frame;
 import tv.applemusic.navigation.RegisteredComponentAdapter;
 import tv.applemusic.navigation.WindowRouteCoordinator;
 import tv.applemusic.navigation.feed.RadioFeaturedOwner.Entry;
@@ -48,6 +49,7 @@ public final class RadioFeedActions implements InvocationHandler, RegisteredComp
     private final WeakReference<View> view;
     private final Object state;
     private final Object observer;
+    private final NativeFeedOrigin origin;
     private final Map<Key, Entry> entries = new LinkedHashMap<>();
     private WeakReference<Object> renderer;
     private Layout model, bound;
@@ -57,11 +59,13 @@ public final class RadioFeedActions implements InvocationHandler, RegisteredComp
     private FocusController focus;
     private boolean live, posted;
     private Pending pending;
+    private NativeFeedOrigin.Watch visibility;
 
-    private RadioFeedActions(Activity activity, View view, Object state, Object renderer) {
+    private RadioFeedActions(Activity activity, View view, Object state, Object renderer, NativeFeedOrigin origin) {
         this.activity = new WeakReference<>(activity);
         this.view = new WeakReference<>(view);
         this.state = state;
+        this.origin = origin;
         this.renderer = new WeakReference<>(renderer);
         observer = Proxy.newProxyInstance(api.observer.getClassLoader(), new Class<?>[]{api.observer}, this);
     }
@@ -77,6 +81,7 @@ public final class RadioFeedActions implements InvocationHandler, RegisteredComp
             Activity activity = (Activity) context;
             if ((activity.getResources().getConfiguration().uiMode & Configuration.UI_MODE_TYPE_MASK)
                     != Configuration.UI_MODE_TYPE_TELEVISION) return;
+            NativeFeedOrigin origin = NativeFeedOrigin.find(field(renderer, "a"), activity);
             View view = (View) surface;
             api.start.invoke(composer, REMEMBER_GROUP);
             try {
@@ -84,8 +89,8 @@ public final class RadioFeedActions implements InvocationHandler, RegisteredComp
                 InvocationHandler remembered = api.observer.isInstance(observed) && Proxy.isProxyClass(observed.getClass())
                         ? Proxy.getInvocationHandler(observed) : null;
                 RadioFeedActions page = remembered instanceof RadioFeedActions ? (RadioFeedActions) remembered : null;
-                if (page == null || page.state != state || page.view.get() != view) {
-                    page = new RadioFeedActions(activity, view, state, renderer);
+                if (page == null || page.state != state || page.view.get() != view || page.origin != origin) {
+                    page = new RadioFeedActions(activity, view, state, renderer, origin);
                     api.remember.invoke(composer, page.observer);
                 } else if (page.renderer.get() != renderer) {
                     PAGES.remove(page.renderer.get(), page);
@@ -189,10 +194,19 @@ public final class RadioFeedActions implements InvocationHandler, RegisteredComp
             case "hashCode": return System.identityHashCode(proxy);
             case "equals": return proxy == args[0];
             case "toString": return "NativeRadioFeedActions";
-            case "d": live = true; post(); return null;
+            case "d":
+                live = true;
+                if (origin != null) visibility = origin.watch(view.get(), this::post);
+                post();
+                return null;
             case "e":
             case "f":
                 live = false;
+                if (visibility != null) {
+                    visibility.check();
+                    visibility.close();
+                    visibility = null;
+                }
                 release();
                 PAGES.remove(renderer.get(), this);
                 RENDERERS.values().removeIf(column -> column.layout.page == this);
@@ -232,6 +246,10 @@ public final class RadioFeedActions implements InvocationHandler, RegisteredComp
 
     boolean available(Entry entry) { return live && model != null && current(entry, model); }
 
+    void beforeActivation(Key key) {
+        if (origin != null) origin.beforeActivation(regions, handle, key);
+    }
+
     private void reconcile() {
         Activity window = activity.get();
         View surface = view.get();
@@ -249,7 +267,8 @@ public final class RadioFeedActions implements InvocationHandler, RegisteredComp
                 nativeFocus = entry.tag.key;
             }
         }
-        if (nativeFocus == null && (handle == null || !focus.hasPendingFocus()
+        Frame restore = origin == null ? null : origin.ready(model.keys::contains);
+        if (nativeFocus == null && restore == null && (handle == null || !focus.hasPendingFocus()
                 && (focus.confirmedFocus() == null || bound.keys.contains(focus.confirmedFocus())))) {
             release();
             return;
@@ -275,7 +294,11 @@ public final class RadioFeedActions implements InvocationHandler, RegisteredComp
             }
             if (changed || handle == null || !regions.isRegistered(handle)) register();
             bound = model;
-            if (nativeFocus != null) regions.focused(handle, nativeFocus);
+            if (restore != null && regions.requestEntry(handle, restore)) origin.restored(restore);
+            if (nativeFocus != null) {
+                if (origin != null) origin.nativeFocus(nativeFocus);
+                regions.focused(handle, nativeFocus);
+            }
             regions.reconcile();
             if (pending != null) pending.attached();
         } catch (RuntimeException error) {

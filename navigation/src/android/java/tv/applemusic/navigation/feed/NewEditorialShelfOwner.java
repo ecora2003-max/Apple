@@ -75,14 +75,15 @@ public final class NewEditorialShelfOwner {
             if (!(window instanceof Activity) || !(nativeView instanceof View)) return;
             Activity activity = (Activity) window;
             if (!television(activity)) return;
+            NativeFeedOrigin origin = NativeFeedOrigin.find(model, activity);
             boolean accountAvailable = model.getClass().getField("a").getBoolean(model);
             boolean notificationHidden = renderer.getClass().getField("b").getBoolean(renderer);
             int prefix = (accountAvailable ? 0 : 1) + (!notificationHidden || accountAvailable ? 1 : 0);
             api.start.invoke(composer, REMEMBER_PAGE);
             try {
                 NewEditorialPage page = remembered(composer, NewEditorialPage.class);
-                if (page == null || !page.matches(state, (View) nativeView)) {
-                    page = new NewEditorialPage(activity, (View) nativeView, state, api.outerReveal);
+                if (page == null || !page.matches(state, (View) nativeView, origin)) {
+                    page = new NewEditorialPage(activity, (View) nativeView, state, api.outerReveal, origin);
                     api.remember.invoke(composer, page.observer);
                 }
                 page.update((List<?>) rows, prefix, accountAvailable && notificationHidden);
@@ -97,6 +98,24 @@ public final class NewEditorialShelfOwner {
 
     static void forgetPage(NewEditorialPage page) {
         PAGES.values().removeIf(candidate -> candidate == page);
+    }
+
+    /** Original combined-click delegate, immediately before it invokes the native media action. */
+    public static void beforeCardAction(Object action) {
+        if (!mainThread() || action == null) return;
+        try {
+            Source source = find(field(action, "a"));
+            if (source == null) return;
+            ListBinding list = source.binding.get();
+            int index = action.getClass().getField("b").getInt(action);
+            if (list == null || list.page == null || index < 0 || index >= source.ids.size()) return;
+            Row row = list.mounted.get(source.ids.get(index));
+            if (row != null && row.focused && row.usable() && row.action == action) {
+                list.page.beforeActivation(row.key);
+            }
+        } catch (ReflectiveOperationException | RuntimeException error) {
+            Log.w(LOG, "Native New media return point unavailable", error);
+        }
     }
 
     /** Extends only the New heading click bound by the original room-link callback. */
@@ -346,6 +365,7 @@ public final class NewEditorialShelfOwner {
         boolean activate() {
             if (!focused || !usable()) return false;
             try {
+                page.beforeActivation(key);
                 api.action.invoke(click);
                 return true;
             } catch (ReflectiveOperationException | RuntimeException error) {

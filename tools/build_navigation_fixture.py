@@ -57,6 +57,9 @@ from verify_account_settings_list_owner import verify_account_settings_list_owne
 from verify_downloaded_music_owner import verify_downloaded_music_owner
 from verify_video_seek_owner import verify_video_seek_owner
 from verify_static_lyrics_reading_owner import verify_static_lyrics_reading_owner
+from verify_compose_album_shelves import verify as verify_album_shelves, MODEL as ALBUM_SHELF_MODEL, CONTROLS as ALBUM_SHELF_CONTROLS
+from verify_gift_card_dialog_owner import verify_gift_card_dialog_owner
+from verify_new_feed_return import verify_new_feed_return
 
 ROOT = Path(__file__).resolve().parent.parent
 BRIDGE = "Ltv/applemusic/navigation/host/AndroidWindowNavigation;"
@@ -407,10 +410,19 @@ def patch_fixture(fixture, output, apkeditor, build_tools, android_jar, java, wo
     verify_static_lyrics_reading_owner(build_tools, seek_two, lyrics_two)
     execute_patcher("PatchDownloadedMusicOwner", account_three, storage_three)
     verify_downloaded_music_owner(build_tools, account_three, storage_three)
-    verify_atmos_preserved(build_tools, original_search, storage_three)
-    verify_modal_window_contract(build_tools, schedule_one, lyrics_two, material_four)
-    replacements = {"classes.dex": schedule_one.read_bytes(), "classes2.dex": lyrics_two.read_bytes(),
-                    "classes3.dex": storage_three.read_bytes()}
+    shelves_two, shelves_three = work / "album-shelves-two.dex", work / "album-shelves-three.dex"
+    execute_patcher("PatchComposeAlbumShelves", lyrics_two, storage_three, shelves_two, shelves_three)
+    verify_album_shelves(build_tools, lyrics_two, shelves_two, ALBUM_SHELF_MODEL)
+    verify_album_shelves(build_tools, storage_three, shelves_three, ALBUM_SHELF_CONTROLS)
+    feed_two, gift_three = work / "feed-return.dex", work / "gift-card.dex"
+    execute_patcher("PatchNewFeedReturn", shelves_two, feed_two)
+    verify_new_feed_return(build_tools, shelves_two, feed_two)
+    execute_patcher("PatchGiftCardDialogOwner", shelves_three, gift_three)
+    verify_gift_card_dialog_owner(build_tools, shelves_three, gift_three)
+    verify_atmos_preserved(build_tools, original_search, gift_three)
+    verify_modal_window_contract(build_tools, schedule_one, feed_two, material_four)
+    replacements = {"classes.dex": schedule_one.read_bytes(), "classes2.dex": feed_two.read_bytes(),
+                    "classes3.dex": gift_three.read_bytes()}
     references = set()
     for payload in replacements.values():
         references.update(bridge_references(payload))
