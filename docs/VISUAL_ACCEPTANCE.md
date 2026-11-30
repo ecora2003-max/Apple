@@ -34,4 +34,4 @@ Jede `visual_results`-Messung enthält `video_sha256`, `criteria` (konkrete Test
 
 ## Status
 
-TV-/ARMv7-Probe bereits tatsächlich erfolgreich; visuelle synthetische Regression und privater Apple-Music-Videolauf gesondert nachweisen. Bis autorisierte private KVM-Umgebung bereit ist, keine Apple-Music-Laufzeitaussage. Die originale Philips-Fernbedienung, Audio/HDMI/Atmos und tatsächliche Updatekompatibilität erfordern physische Zielgeräteprüfung.
+TV-/ARMv7-Probe und reale W17-Installation/Leanback-Start erfolgreich. Zwei echte Kontextvideos mit Animationen auf 1× und ephemerer Frameanalyse unter NAV-102: 93 bzw. 109 dekodierte Frames, jeweils 0 Richtungstasten wegen nicht bestätigter Fokusidentität; spätere Messung meldete außerdem ein Java-/Prozess-Crashsignal. Keine visuellen Abnahmepässe. Der eng begrenzte Rückkanal für dauerhafte private Rohaufnahmen ist noch nicht verfügbar; kein öffentlicher Rohtransfer. [Laufzeitnachweise und nächste Guards](decision-notes/drive-oidc-runtime.md). Die originale Philips-Fernbedienung, Audio/HDMI/Atmos und tatsächliche Updatekompatibilität erfordern physische Zielgeräteprüfung.

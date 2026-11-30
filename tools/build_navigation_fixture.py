@@ -88,6 +88,10 @@ from verify_playlist_description_owner import verify_playlist_description_owner
 from verify_compose_artist_responsive_banner import HOOKS as RESPONSIVE_BANNER_HOOKS, verify as verify_responsive_banner
 from verify_playlist_cover_indicators import verify_playlist_cover_indicators
 from verify_lyrics_share_dialog_boundary import verify_lyrics_share_dialog_boundary
+from verify_playlist_photo_source import verify_playlist_photo_permissions, verify_playlist_photo_source
+from verify_lyrics_share_line_contract import verify_lyrics_share_line_contract
+from verify_artist_concert_room import DEX2 as CONCERT_DEX2, DEX3 as CONCERT_DEX3, verify as verify_concert
+from verify_compose_owner import dump as dump_concert_contract
 from verify_audio_quality_confirmation_owner import verify_audio_quality_confirmation_window, verify_audio_quality_confirmation_button
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -530,10 +534,18 @@ def patch_fixture(fixture, output, apkeditor, build_tools, android_jar, java, wo
     verify_lyrics_share_dialog_boundary(build_tools, cover_two, lyrics_two)
     verify_library_category_reorder(build_tools, sheet_one, lyrics_two, material_four)
     verify_library_pin_reorder(build_tools, lyrics_two)
-    verify_atmos_preserved(build_tools, original_search, sheet_three)
+    photo_three = work / "playlist-photo-source.dex"
+    verify_playlist_photo_permissions(build_tools, lyrics_two)
+    execute_patcher("PatchPlaylistPhotoSource", sheet_three, photo_three)
+    verify_playlist_photo_source(build_tools, sheet_three, photo_three)
+    verify_atmos_preserved(build_tools, original_search, photo_three)
+    verify_lyrics_share_line_contract(build_tools, sheet_one, lyrics_two)
+    for path, targets in ((lyrics_two, CONCERT_DEX2), (photo_three, CONCERT_DEX3)):
+        _, methods = dump_concert_contract(build_tools, path, targets)
+        verify_concert(methods, targets)
     verify_modal_window_contract(build_tools, sheet_one, lyrics_two, material_four)
     replacements = {"classes.dex": sheet_one.read_bytes(), "classes2.dex": lyrics_two.read_bytes(),
-                    "classes3.dex": sheet_three.read_bytes()}
+                    "classes3.dex": photo_three.read_bytes()}
     references = set()
     for payload in replacements.values():
         references.update(bridge_references(payload))
