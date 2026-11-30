@@ -9,8 +9,12 @@ on:
       - 'tools/test-navigation.sh'
       - 'tools/test-top-leading-action.sh'
       - 'tools/build_navigation_fixture.py'
+      - 'tools/build_tv_basis.py'
+      - 'tools/test_apk_zip_metadata.py'
       - 'tools/build_wave16_incremental.py'
       - 'tools/test_build_wave16_incremental.py'
+      - 'tools/build_wave17_incremental.py'
+      - 'tools/test_build_wave17_incremental.py'
       - 'tools/verify_*.py'
   pull_request:
     paths:
@@ -20,8 +24,12 @@ on:
       - 'tools/test-navigation.sh'
       - 'tools/test-top-leading-action.sh'
       - 'tools/build_navigation_fixture.py'
+      - 'tools/build_tv_basis.py'
+      - 'tools/test_apk_zip_metadata.py'
       - 'tools/build_wave16_incremental.py'
       - 'tools/test_build_wave16_incremental.py'
+      - 'tools/build_wave17_incremental.py'
+      - 'tools/test_build_wave17_incremental.py'
       - 'tools/verify_*.py'
   workflow_dispatch:
 
@@ -47,8 +55,12 @@ jobs:
           java-version: '17'
       - name: Navigation model regression tests
         run: bash tools/test-navigation.sh
+      - name: Check deterministic synthetic ZIP metadata
+        run: python3 -B tools/test_apk_zip_metadata.py
       - name: Check incremental private build preflight with synthetic inputs
-        run: python3 -B tools/test_build_wave16_incremental.py
+        run: |
+          python3 -B tools/test_build_wave16_incremental.py
+          python3 -B tools/test_build_wave17_incremental.py
       - name: Set up SDK for own companion only
         uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd # v4.0.4
         with:

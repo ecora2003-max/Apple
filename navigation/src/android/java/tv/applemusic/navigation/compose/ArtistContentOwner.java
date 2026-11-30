@@ -56,7 +56,7 @@ public final class ArtistContentOwner implements View.OnAttachStateChangeListene
     private static int next;
     private static Api api;
 
-    private enum Role { INFO, PLAY, FAVORITE }
+    private enum Role { BANNER, INFO, PLAY, FAVORITE }
 
     private final View root;
     private final IndexedContainer indexed;
@@ -123,20 +123,47 @@ public final class ArtistContentOwner implements View.OnAttachStateChangeListene
             default: return;
         }
         try {
-            // A clickable banner uses a separate stock layout and callback.
-            if (field(model, "n") != null && field(model, "o") != null) return;
-            Object first = field(model, "h"), second = field(model, "i"), third = field(model, "j");
-            if (!type(first, "bb.J") || !type(second, "c9.a") || !type(third, "Rb.H")
-                    || (Integer) field(first, "a") != 3 || (Integer) field(second, "a") != 2
-                    || (Integer) field(third, "a") != 2) return;
-            Object callbacks = field(first, "b"), entity = field(first, "c");
-            if (entity == null || callbacks != field(second, "b") || callbacks != field(third, "b")
-                    || entity != field(second, "c") || entity != field(third, "c")) return;
-            ArtistContentOwner owner = forCallbacks(callbacks);
-            if (owner != null && owner.builder != null) tag(click, owner, owner.key(role));
+            ArtistContentOwner owner = alternateHeaderOwner(model);
+            if (owner == null || owner.builder == null) return;
+            Object bannerClick = field(model, "o");
+            if (field(model, "n") != null && bannerClick != null && !isBanner(action(bannerClick), owner)) return;
+            tag(click, owner, owner.key(role));
         } catch (ReflectiveOperationException | RuntimeException stale) {
             Log.w(TAG, "Pinned alternate Artist header unavailable", stale);
         }
+    }
+
+    /** Capture the original banner only on the alternate header's actual rendering branch. */
+    public static void alternateHeaderBanner(Object model, Object click) {
+        if (!type(model, "la.C0") || click == null || Looper.myLooper() != Looper.getMainLooper()) return;
+        try {
+            if (field(model, "n") == null || field(model, "o") != click) return;
+            ArtistContentOwner owner = alternateHeaderOwner(model);
+            if (owner != null && owner.builder != null) tag(click, owner, owner.key(Role.BANNER));
+        } catch (ReflectiveOperationException | RuntimeException stale) {
+            Log.w(TAG, "Pinned alternate Artist banner unavailable", stale);
+        }
+    }
+
+    public static Object decorateAlternateBanner(Object modifier, Object click, Object composer) {
+        if (click == null || Looper.myLooper() != Looper.getMainLooper()) return modifier;
+        Action tagged = action(click);
+        return tagged != null && isBanner(tagged, tagged.owner) ? decorate(modifier, click, composer, true) : modifier;
+    }
+
+    private static boolean isBanner(Action action, ArtistContentOwner owner) {
+        return action != null && action.owner == owner && action.key.equals(owner.key(Role.BANNER));
+    }
+
+    private static ArtistContentOwner alternateHeaderOwner(Object model) throws ReflectiveOperationException {
+        Object first = field(model, "h"), second = field(model, "i"), third = field(model, "j");
+        if (!type(first, "bb.J") || !type(second, "c9.a") || !type(third, "Rb.H")
+                || (Integer) field(first, "a") != 3 || (Integer) field(second, "a") != 2
+                || (Integer) field(third, "a") != 2) return null;
+        Object callbacks = field(first, "b"), entity = field(first, "c");
+        if (entity == null || callbacks != field(second, "b") || callbacks != field(third, "b")
+                || entity != field(second, "c") || entity != field(third, "c")) return null;
+        return forCallbacks(callbacks);
     }
 
     private static ArtistContentOwner modelOwner(Object model) {
@@ -544,7 +571,9 @@ public final class ArtistContentOwner implements View.OnAttachStateChangeListene
         root.addOnAttachStateChangeListener(this);
     }
 
-    private Key key(Role role) { return new Key(route + "/actions", role.name()); }
+    private Key key(Role role) {
+        return new Key(route + (role == Role.BANNER ? "/banner" : "/actions"), role.name());
+    }
     private Key titleKey() { return new Key(route + "/top-songs-title", "open"); }
     private Key songKey(String nativeKey) { return new Key(route + "/top-songs", nativeKey); }
 
@@ -603,10 +632,13 @@ public final class ArtistContentOwner implements View.OnAttachStateChangeListene
         }
         Map<Key, Integer> indices = new LinkedHashMap<>();
         List<Node> actions = new ArrayList<>();
+        Node banner = null;
         for (Role role : headerRoles) {
             Key key = key(role);
             indices.put(key, headerIndex);
-            actions.add(new Node(key, role.name(), true));
+            Node target = new Node(key, role.name(), true);
+            if (role == Role.BANNER) banner = target;
+            else actions.add(target);
         }
         Node title = null;
         if (nativeTitleAction != null && titleIndex >= 0 && !songs.isEmpty()) {
@@ -641,7 +673,7 @@ public final class ArtistContentOwner implements View.OnAttachStateChangeListene
                 || nativePrelude != publishedNativePrelude) {
             Map<Key, RegisteredComponentAdapter.Slot> slots = new LinkedHashMap<>();
             indices.forEach((key, index) -> slots.put(key, new RegisteredComponentAdapter.Slot(route, index)));
-            ArtistNavigation.Layout layout = ArtistNavigation.register(route, SCOPE, actions, title, tracks,
+            ArtistNavigation.Layout layout = ArtistNavigation.register(route, SCOPE, banner, actions, title, tracks,
                     blocks, cards, indices, functionalCount, rtl, nativePrelude);
             published = indices;
             publishedPagerRows = pagerRows;
@@ -658,7 +690,7 @@ public final class ArtistContentOwner implements View.OnAttachStateChangeListene
             bindCurrent();
         }
         Entry eligibleEntry = live.get(routeEntry);
-        if (!requestedEntry && (!nativePrelude || !actions.isEmpty()) && eligibleEntry != null
+        if (!requestedEntry && (!nativePrelude || banner != null || !actions.isEmpty()) && eligibleEntry != null
                 && eligibleEntry.control != null && eligibleEntry.isPlaced()) {
             requestedEntry = regions.requestEntry(handle);
         }

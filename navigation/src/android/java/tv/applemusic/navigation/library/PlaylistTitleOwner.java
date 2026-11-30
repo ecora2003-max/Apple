@@ -4,7 +4,9 @@ import static tv.applemusic.navigation.library.PinnedLibraryApi.call;
 import static tv.applemusic.navigation.library.PinnedLibraryApi.field;
 
 import android.app.Activity;
+import android.app.Dialog;
 import android.content.res.Configuration;
+import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
 import android.util.Log;
@@ -22,6 +24,7 @@ import java.util.IdentityHashMap;
 import java.util.Map;
 import java.util.function.Consumer;
 
+import tv.applemusic.navigation.BoundNavigationSession;
 import tv.applemusic.navigation.FocusController;
 import tv.applemusic.navigation.NavigationGraph;
 import tv.applemusic.navigation.RegisteredComponentAdapter;
@@ -35,6 +38,7 @@ import tv.applemusic.navigation.position.PositionController;
 public final class PlaylistTitleOwner implements ViewTreeObserver.OnPreDrawListener {
     private static final String TAG = "TVPlaylistTitle";
     private static final String FRAGMENT_PACKAGE = "com.apple.android.music.collection.mediaapi.fragment.";
+    private static final String DIALOG_HOST = "com.apple.android.music.collection.fragment.DialogHostFragment";
     private static final int REMEMBER = 0x5b1468a3;
     private static final long FOCUS_GRAY = 0xff57575700000000L;
     private static final long IME_TIMEOUT_MS = 1500L;
@@ -62,17 +66,19 @@ public final class PlaylistTitleOwner implements ViewTreeObserver.OnPreDrawListe
     private final View root;
     private final PinnedLibraryApi api;
     private final Object browsingRequester, editRequester, editState, focusedState, focusEvent, editorFocusEvent, observer;
+    private final PlaylistEditorDialog dialog;
+    private final Object dialogReadyState;
     private final PlaylistFieldFocus focus = new PlaylistFieldFocus();
-    private final Runnable timeout = () -> endEditing(true);
+    private final Runnable timeout = this::onImeTimeout;
     private final WindowRouteCoordinator regions;
     private final RegisteredComponentAdapter adapter;
     private NativeComposeControl binding;
     private WindowRouteCoordinator.Handle handle;
     private ViewTreeObserver tree;
-    private boolean imeSeen, editRequest, editorRendered, enterPending, closed;
+    private boolean imeSeen, editRequest, editorFocusRequested, editorRendered, enterPending, closed;
 
     private PlaylistTitleOwner(Object fragment, Object callback, FieldKind kind, Activity activity, View root,
-            PinnedLibraryApi api) throws ReflectiveOperationException {
+            Dialog nativeDialog, PinnedLibraryApi api) throws ReflectiveOperationException {
         this.fragment = fragment;
         this.callback = callback;
         this.kind = kind;
@@ -89,14 +95,18 @@ public final class PlaylistTitleOwner implements ViewTreeObserver.OnPreDrawListe
             return api.unit;
         });
         editorFocusEvent = api.proxy(api.function, (proxy, method, args) -> {
-            focus.editorFocused = args[0] == api.active || args[0] == api.captured;
+            editorFocusChanged(args[0] == api.active || args[0] == api.captured);
             return api.unit;
         });
         observer = Proxy.newProxyInstance(api.observer.getClassLoader(), new Class<?>[]{api.observer},
                 new Lifecycle(this));
         AndroidWindowNavigation host = AndroidWindowNavigation.forActivity(activity);
-        regions = host.session().regions();
-        adapter = new RegisteredComponentAdapter(host.session().focus(), new PositionController());
+        dialog = nativeDialog == null ? null : new PlaylistEditorDialog(host, nativeDialog, root,
+                this::canEndPendingEditor, () -> endEditing(true));
+        dialogReadyState = dialog == null ? null : api.makeState.invoke(null, false);
+        BoundNavigationSession session = dialog == null ? host.session() : dialog.session;
+        regions = session.regions();
+        adapter = new RegisteredComponentAdapter(session.focus(), new PositionController());
         adapter.registerContainer(kind.group, new RegisteredComponentAdapter.Container() {
             @Override public void materialize(int index, FocusController.Request request, Consumer<Boolean> ready) {
                 ready.accept(false);
@@ -146,10 +156,12 @@ public final class PlaylistTitleOwner implements ViewTreeObserver.OnPreDrawListe
         Object host = call(fragment, "getActivity");
         Object root = call(fragment, "getView");
         Object parent = call(fragment, "getParentFragment");
-        // The in-activity navigation route supplies the patched activity dispatch.
         if (!named(host, "com.apple.android.music.common.MainActivity") || !television((Activity) host)
-                || !(root instanceof View) || named(parent,
-                        "com.apple.android.music.collection.fragment.DialogHostFragment")) return modifier;
+                || !(root instanceof View)) return modifier;
+        Dialog nativeDialog = null;
+        if (named(parent, DIALOG_HOST)) {
+            if (kind != FieldKind.TITLE || (nativeDialog = nativeDialog(fragment, parent)) == null) return modifier;
+        }
         PlaylistTitleOwner existing = FIELDS.get(update);
         PinnedLibraryApi api = existing == null ? new PinnedLibraryApi(composer.getClass().getClassLoader()) : existing.api;
         api.start.invoke(composer, REMEMBER);
@@ -163,8 +175,8 @@ public final class PlaylistTitleOwner implements ViewTreeObserver.OnPreDrawListe
                 return modifier;
             }
             if (owner == null || owner.closed || owner.root != root || owner.callback != update
-                    || owner.fragment != fragment || owner.kind != kind) {
-                owner = new PlaylistTitleOwner(fragment, update, kind, (Activity) host, (View) root, api);
+                    || owner.fragment != fragment || owner.kind != kind || !owner.matchesDialog(nativeDialog)) {
+                owner = new PlaylistTitleOwner(fragment, update, kind, (Activity) host, (View) root, nativeDialog, api);
                 api.remember.invoke(composer, owner.observer);
                 FIELDS.put(update, owner);
             }
@@ -178,6 +190,20 @@ public final class PlaylistTitleOwner implements ViewTreeObserver.OnPreDrawListe
         }
     }
 
+    private boolean matchesDialog(Dialog candidate) {
+        return dialog == null ? candidate == null : dialog.matches(candidate);
+    }
+
+    private static Dialog nativeDialog(Object fragment, Object parent) throws ReflectiveOperationException {
+        Object tag = call(fragment, "getTag");
+        Object arguments = call(parent, "getArguments");
+        if (tag == null || !tag.equals(field(parent, "a")) || !(arguments instanceof Bundle)) return null;
+        String childKey = (String) parent.getClass().getField("d").get(null);
+        Object child = Bundle.class.getMethod("getSerializable", String.class).invoke(arguments, childKey);
+        Object dialog = child == fragment.getClass() ? call(parent, "getDialog") : null;
+        return dialog instanceof Dialog ? (Dialog) dialog : null;
+    }
+
     /** Preserve the edit permission supplied by the original renderer. */
     public static boolean editingEnabled(Object update, boolean enabled) {
         if (!enabled) return false;
@@ -185,6 +211,8 @@ public final class PlaylistTitleOwner implements ViewTreeObserver.OnPreDrawListe
             PlaylistTitleOwner owner = FIELDS.get(update);
             if (owner == null && named(update, "w7.o")) owner = FIELDS.get(field(update, "a"));
             if (owner == null || owner.closed || !television(owner.activity) || owner.root.isInTouchMode()) return enabled;
+            if (owner.dialogReadyState != null
+                    && !Boolean.TRUE.equals(owner.api.value.invoke(owner.dialogReadyState))) return enabled;
             boolean editing = Boolean.TRUE.equals(owner.api.value.invoke(owner.editState));
             owner.editorRendered = editing;
             return editing;
@@ -197,13 +225,17 @@ public final class PlaylistTitleOwner implements ViewTreeObserver.OnPreDrawListe
     /** Native Back exits pending editing first; an already visible IME stays system-owned. */
     public static boolean pendingBack(Object fragment) {
         for (PlaylistTitleOwner owner : FIELDS.values()) {
-            if (owner.fragment == fragment && owner.focus.editing && owner.focus.hasFocus()
-                    && owner.root.hasWindowFocus() && owner.hasEditingWindow() && !owner.imeVisible()) {
+            // A dialog Back is handled before its stock cancellation can reach the child.
+            if (owner.fragment == fragment && owner.dialog == null && owner.canEndPendingEditor()) {
                 owner.endEditing(true);
                 return true;
             }
         }
         return false;
+    }
+
+    private boolean canEndPendingEditor() {
+        return focus.editing && focus.hasFocus() && root.hasWindowFocus() && hasEditingWindow() && !imeVisible();
     }
 
     private Object modifier(Object modifier) throws ReflectiveOperationException {
@@ -224,6 +256,18 @@ public final class PlaylistTitleOwner implements ViewTreeObserver.OnPreDrawListe
                 removeRegion();
                 return true;
             }
+            if (dialog != null) {
+                boolean active = dialog.update();
+                setState(dialogReadyState, dialog.installed());
+                if (dialog.retired()) {
+                    endEditing(false);
+                    removeRegion();
+                }
+                if (!active) {
+                    if (dialog.installed()) observeVisibleIme();
+                    return true;
+                }
+            }
             if (root.isInTouchMode()) {
                 endEditing(false);
                 removeRegion();
@@ -243,14 +287,10 @@ public final class PlaylistTitleOwner implements ViewTreeObserver.OnPreDrawListe
                 else if (editRequest && editorRendered) {
                     editRequest = false;
                     // The first frame after the snapshot change renders the real editor enabled.
-                    if (!requestFocus(editRequester)) endEditing(false);
+                    editorFocusRequested = requestFocus(editRequester);
+                    if (!editorFocusRequested) endEditing(false);
                 }
-                if (focus.editorFocused && imeVisible()) {
-                    imeSeen = true;
-                    MAIN.removeCallbacks(timeout);
-                } else if (imeSeen) {
-                    endEditing(true);
-                }
+                if (!observeVisibleIme() && imeSeen) endEditing(true);
             }
         } catch (ReflectiveOperationException | RuntimeException failure) {
             dispose();
@@ -282,9 +322,11 @@ public final class PlaylistTitleOwner implements ViewTreeObserver.OnPreDrawListe
 
     private boolean beginEditing() {
         if (closed || !focus.readyToEdit() || !root.hasWindowFocus() || !regions.setNativeInput(handle, true)) return false;
+        if (dialog != null) dialog.invalidateBackAction();
         focus.editing = true;
         imeSeen = false;
         editRequest = true;
+        editorFocusRequested = false;
         editorRendered = false;
         setState(editState, true);
         setState(focusedState, false);
@@ -307,16 +349,35 @@ public final class PlaylistTitleOwner implements ViewTreeObserver.OnPreDrawListe
         return insets != null && insets.isVisible(WindowInsets.Type.ime());
     }
 
+    private boolean observeVisibleIme() {
+        boolean awaitingDialogIme = dialog != null && dialog.installed()
+                && !root.hasWindowFocus() && editorFocusRequested;
+        if (!focus.editing || !(focus.editorFocused || awaitingDialogIme) || !imeVisible()) return false;
+        if (dialog != null && !imeSeen) dialog.invalidateBackAction();
+        imeSeen = true;
+        MAIN.removeCallbacks(timeout);
+        return true;
+    }
+
+    private void onImeTimeout() {
+        // IME insets can arrive while the same real dialog temporarily loses window focus.
+        if (dialog != null && dialog.installed() && observeVisibleIme()) return;
+        endEditing(true);
+    }
+
     private boolean hasEditingWindow() {
-        return root.isAttachedToWindow() && root.isShown() && regions.ownsNativeInput(handle);
+        return root.isAttachedToWindow() && root.isShown() && (dialog == null || dialog.active())
+                && regions.ownsNativeInput(handle);
     }
 
     private void endEditing(boolean returnFocus) {
         boolean canReturn = returnFocus && root.hasWindowFocus() && !root.isInTouchMode() && hasEditingWindow();
         // Request browsing focus while the editor still owns real focus, before disabling its text input.
         if (!focus.finish(canReturn, () -> requestFocus(browsingRequester))) return;
+        if (dialog != null) dialog.invalidateBackAction();
         imeSeen = false;
         editRequest = false;
+        editorFocusRequested = false;
         editorRendered = false;
         MAIN.removeCallbacks(timeout);
         setState(editState, false);
@@ -325,12 +386,22 @@ public final class PlaylistTitleOwner implements ViewTreeObserver.OnPreDrawListe
 
     private void focusChanged(boolean focused) {
         focus.browsingFocused = focused;
+        invalidateUnfocusedDialogBack();
         if (binding != null) binding.onFocusChanged(focused);
         setState(focusedState, focused && !focus.editing && !root.isInTouchMode());
         if (handle != null) {
             if (focused) regions.focused(handle, kind.key);
             else regions.reconcile();
         }
+    }
+
+    private void editorFocusChanged(boolean focused) {
+        focus.editorFocused = focused;
+        invalidateUnfocusedDialogBack();
+    }
+
+    private void invalidateUnfocusedDialogBack() {
+        if (dialog != null && !focus.hasFocus()) dialog.invalidateBackAction();
     }
 
     private void setState(Object state, boolean next) {
@@ -355,6 +426,7 @@ public final class PlaylistTitleOwner implements ViewTreeObserver.OnPreDrawListe
         FIELDS.remove(callback, this);
         if (tree != null && tree.isAlive()) tree.removeOnPreDrawListener(this);
         removeRegion();
+        if (dialog != null) dialog.close();
     }
 
     private static final class Lifecycle implements InvocationHandler {

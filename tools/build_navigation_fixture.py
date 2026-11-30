@@ -82,6 +82,7 @@ from verify_video_track_sheet import verify_video_track_sheet
 from verify_video_subtitle_settings import verify_video_subtitle_settings
 from verify_audio_quality_flow_order import verify_audio_quality_flow_order
 from verify_compose_artist_alternate_header import verify as verify_artist_alt, HOOKS as ARTIST_ALT_HOOKS
+from verify_compose_artist_alternate_banner import verify as verify_artist_banner, HOOKS as ARTIST_BANNER_HOOKS
 from verify_cast_chooser_owner import verify_cast_chooser_owner
 from verify_playlist_description_owner import verify_playlist_description_owner
 from verify_audio_quality_confirmation_owner import verify_audio_quality_confirmation_window, verify_audio_quality_confirmation_button
@@ -508,8 +509,11 @@ def patch_fixture(fixture, output, apkeditor, build_tools, android_jar, java, wo
     alt_two, chooser_two, description_two = work / "artist-alt.dex", work / "cast-chooser.dex", work / "playlist-description.dex"
     execute_patcher("PatchComposeArtistAlternateHeader", subtitle_two, alt_two)
     verify_artist_alt(build_tools, subtitle_two, alt_two, ARTIST_ALT_HOOKS)
-    execute_patcher("PatchCastChooserOwner", alt_two, chooser_two)
-    verify_cast_chooser_owner(build_tools, alt_two, chooser_two)
+    banner_two = work / "artist-banner.dex"
+    execute_patcher("PatchComposeArtistAlternateBanner", alt_two, banner_two)
+    verify_artist_banner(build_tools, alt_two, banner_two, ARTIST_BANNER_HOOKS)
+    execute_patcher("PatchCastChooserOwner", banner_two, chooser_two)
+    verify_cast_chooser_owner(build_tools, banner_two, chooser_two)
     execute_patcher("PatchPlaylistDescriptionOwner", chooser_two, description_two)
     verify_playlist_description_owner(build_tools, chooser_two, description_two)
     verify_library_category_reorder(build_tools, sheet_one, description_two, material_four)
