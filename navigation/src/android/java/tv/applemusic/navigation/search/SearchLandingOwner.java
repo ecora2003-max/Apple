@@ -376,13 +376,42 @@ public final class SearchLandingOwner implements AutoCloseable,
     }
 
     private static final class NativeRow {
+        final Object nativeModel;
         final long stableId;
+        final List<View> views;
         final List<String> ids;
 
-        NativeRow(long stableId, List<String> ids) {
+        NativeRow(Object nativeModel, long stableId, List<View> views, List<String> ids) {
+            this.nativeModel = nativeModel;
             this.stableId = stableId;
-            this.ids = Collections.unmodifiableList(new ArrayList<>(ids));
+            this.views = views;
+            this.ids = ids;
         }
+    }
+
+    private NativeRow readRow(Object item) throws ReflectiveOperationException {
+        long rowId = modelId.getLong(item);
+        List<?> nativeTiles = (List<?>) tileViews.get(item);
+        List<?> nativeIds = (List<?>) mediaIds.get(item);
+        List<View> views = new ArrayList<>(nativeTiles.size());
+        List<String> ids = new ArrayList<>(nativeTiles.size());
+        int cursor = 0;
+        for (Object nativeTile : nativeTiles) {
+            if (!(nativeTile instanceof View)) throw new IllegalArgumentException("Non-View tile");
+            View tile = (View) nativeTile;
+            String id = null;
+            if (tile.hasOnClickListeners()) {
+                if (cursor >= nativeIds.size() || !(nativeIds.get(cursor) instanceof String)
+                        || !(tile instanceof FrameLayout) || tile.findViewById(ARTWORK) == null) {
+                    throw new IllegalArgumentException("Unmatched interactive tile");
+                }
+                id = (String) nativeIds.get(cursor++);
+            }
+            views.add(tile);
+            ids.add(id);
+        }
+        if (cursor != nativeIds.size()) throw new IllegalArgumentException("Unmatched media IDs");
+        return new NativeRow(item, rowId, views, ids);
     }
 
     private void refreshModel() throws ReflectiveOperationException {
@@ -392,29 +421,12 @@ public final class SearchLandingOwner implements AutoCloseable,
         for (int index = 0; index < nativeModels.size(); index++) {
             Object item = nativeModels.get(index);
             if (!rowType.isInstance(item)) continue;
-            long rowId = modelId.getLong(item);
-            List<?> nativeTiles = (List<?>) tileViews.get(item);
-            List<?> nativeIds = (List<?>) mediaIds.get(item);
-            List<String> ids = new ArrayList<>();
-            int cursor = 0;
-            for (Object nativeTile : nativeTiles) {
-                if (!(nativeTile instanceof View)) throw new IllegalArgumentException("Non-View tile");
-                View tile = (View) nativeTile;
-                String id = null;
-                if (tile.hasOnClickListeners()) {
-                    if (cursor >= nativeIds.size() || !(nativeIds.get(cursor) instanceof String)
-                            || !(tile instanceof FrameLayout)
-                            || tile.findViewById(ARTWORK) == null) {
-                        throw new IllegalArgumentException("Unmatched interactive tile");
-                    }
-                    id = (String) nativeIds.get(cursor++);
-                }
-                evidence.record(tile, rowId, ids.size(), id);
-                ids.add(id);
+            NativeRow row = readRow(item);
+            for (int column = 0; column < row.ids.size(); column++) {
+                evidence.record(row.views.get(column), row.stableId, column, row.ids.get(column));
             }
-            if (cursor != nativeIds.size()) throw new IllegalArgumentException("Unmatched media IDs");
-            rows.add(new GenreLandingModel.Row(index, ids));
-            byIndex.put(index, new NativeRow(rowId, ids));
+            rows.add(new GenreLandingModel.Row(index, row.ids));
+            byIndex.put(index, row);
         }
         GenreLandingModel next = new GenreLandingModel(rows);
         Map<View, GenreLandingModel.Tile> actual = mountedTiles(byIndex, next);
@@ -483,13 +495,15 @@ public final class SearchLandingOwner implements AutoCloseable,
                 throw new IllegalArgumentException("Unverified native genre holder");
             }
             LinearLayout children = (LinearLayout) rowView;
-            if (children.getChildCount() != row.ids.size()) {
+            NativeRow bound = boundModel == row.nativeModel ? row : readRow(boundModel);
+            if (children.getChildCount() != row.ids.size() || bound.ids.size() != row.ids.size()) {
                 throw new IllegalArgumentException("Native row tile count mismatch");
             }
             for (int column = 0; column < row.ids.size(); column++) {
                 View tileView = children.getChildAt(column);
                 String id = row.ids.get(column);
-                if (!evidence.matches(tileView, row.stableId, column, id)
+                if (!evidence.matchesMounted(tileView, row.stableId, column, id,
+                            bound.views.get(column), bound.ids.get(column))
                         || tileView.hasOnClickListeners() != (id != null)) {
                     throw new IllegalArgumentException("Native holder retained contradictory tile identity");
                 }
@@ -823,7 +837,7 @@ public final class SearchLandingOwner implements AutoCloseable,
                         @Override public void clear() {}
                     };
             control.bindPresentation(presentation, index < 0 ? FocusStyle.Role.TEXT_FIELD
-                    : FocusStyle.Role.MEDIA, index < 0 ? null : artwork,
+                    : FocusStyle.Role.MEDIA, index < 0 ? null : view,
                     () -> new AndroidViewFocusBinding.Flags(view.isSelected(), false, false, false), drawing);
             reportBound();
         }

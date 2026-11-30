@@ -317,3 +317,7 @@ Status laut Spezifikation: reachable-and-tested, reachable-pending, conditional,
 
 Der GitHub-Arbeitsbranch `codex/apple-music-tv-navigation` enthält die einzeln geprüften Stände für Kern (`2f5ca05`), ARMv7-Basis (`4bef090`), Top-/Seitengraphen (`847e3f4`), Eingabemodi (`27fce25`) und den Mediathek-Refresh (`aad8167`). Die Bindungspunkte der Originalkomponenten und die genaue verbleibende IME-Aufrufkette stehen in [NATIVE_SURFACES.md](NATIVE_SURFACES.md). Test- und Buildbefehle stehen in diesem Dokument und in [BASELINE.md](BASELINE.md).
 - Bei neuen fachlichen Entscheidungen Spezifikation und diesen Nachweis konsistent aktualisieren.
+
+## U21-Kernkorrekturen (nach U19-Philips-Feedback)
+
+NAV-122–128 adressieren die registrierte Fokus-Lebensdauer, aktive native Input-Ownership, Render- und Kartenholder-Bindung für Hauptansichten/Mediathek/Suche/Album/Artist. Quellen- und Modellspezifikation decken 107 % Skalierung, 0,8 Dimmung definierter Medienlayer und graue Aktionsfüllung ab, nicht jedoch jede sichtbare App-Variante. Keine Veränderung der Scroll-Anker. Detail-Peer-Dimmung bei ungetrennten Indikatorlayern weiterhin ausstehend. Tatsächlicher U19-Vergleichslauf 46344825781 in Arbeit; keine neue laufzeitbasierte Abnahme und keine Freigabe.

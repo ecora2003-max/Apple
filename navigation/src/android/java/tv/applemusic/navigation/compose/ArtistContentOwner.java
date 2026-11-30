@@ -42,6 +42,7 @@ import tv.applemusic.navigation.host.PinnedComposeRequester;
 import tv.applemusic.navigation.position.IndexedContainer;
 import tv.applemusic.navigation.position.PositionController;
 import tv.applemusic.navigation.position.PositionPlanner;
+import tv.applemusic.navigation.visual.FocusStyle;
 
 /** Binds the actual responsive Artist header and its native stacked Top Songs list. */
 public final class ArtistContentOwner implements View.OnAttachStateChangeListener {
@@ -76,6 +77,7 @@ public final class ArtistContentOwner implements View.OnAttachStateChangeListene
     private boolean collecting;
     private final WindowRouteCoordinator regions;
     private final RegisteredComponentAdapter adapter;
+    private final ComposeFocusDrawing.WindowPresentation presentation;
     private final String route;
     private final Runnable reconcile = this::reconcileSafely;
     private Map<Key, Integer> published = Collections.emptyMap();
@@ -485,7 +487,8 @@ public final class ArtistContentOwner implements View.OnAttachStateChangeListene
                 }
                 Object requested = api.requestModifier.invoke(null, modifier, entry.requester);
                 Object focused = api.focusModifier.invoke(null, requested, entry.focusCallback);
-                return api.placedModifier.invoke(null, focused, entry.positionCallback);
+                Object positioned = api.placedModifier.invoke(null, focused, entry.positionCallback);
+                return entry.drawing == null ? positioned : entry.drawing.modifier(positioned);
             } finally {
                 api.end.invoke(composer);
             }
@@ -524,6 +527,7 @@ public final class ArtistContentOwner implements View.OnAttachStateChangeListene
 
     private ArtistContentOwner(Activity activity, View root) {
         this.root = root;
+        presentation = new ComposeFocusDrawing.WindowPresentation(root, this::reconcileLater);
         route = "artist-header/" + ++next;
         shelves = new ArtistPagerShelves(route);
         AndroidWindowNavigation window = AndroidWindowNavigation.forActivity(activity);
@@ -573,6 +577,15 @@ public final class ArtistContentOwner implements View.OnAttachStateChangeListene
         });
         adapter.registerContainer(route, indexed);
         root.addOnAttachStateChangeListener(this);
+        if (root.isAttachedToWindow()) presentation.observe();
+    }
+
+    private FocusStyle.Role visualRole(Key key) {
+        if (key.equals(key(Role.PLAY))) return FocusStyle.Role.PRIMARY_FILLED;
+        if (songKey(key.item).equals(key)) return FocusStyle.Role.MEDIA;
+        Target target = shelves.target(key);
+        if (target != null) return target.page() >= 0 ? FocusStyle.Role.MEDIA : FocusStyle.Role.LINK;
+        return key.equals(titleKey()) || key.equals(key(Role.BANNER)) ? FocusStyle.Role.LINK : FocusStyle.Role.ACTION;
     }
 
     private Key key(Role role) {
@@ -617,6 +630,8 @@ public final class ArtistContentOwner implements View.OnAttachStateChangeListene
             published = Collections.emptyMap();
             for (Entry item : live.values()) item.dispose();
             Log.w(TAG, "Artist controls became unavailable", stale);
+        } finally {
+            if (!closed) presentation.refresh(regions.ownsInput(handle));
         }
     }
 
@@ -724,7 +739,10 @@ public final class ArtistContentOwner implements View.OnAttachStateChangeListene
         revealShelfCard();
     }
 
-    @Override public void onViewAttachedToWindow(View view) { reconcileLater(); }
+    @Override public void onViewAttachedToWindow(View view) {
+        presentation.observe();
+        reconcileLater();
+    }
 
     @Override public void onViewDetachedFromWindow(View view) {
         closed = true;
@@ -735,6 +753,7 @@ public final class ArtistContentOwner implements View.OnAttachStateChangeListene
         OWNERS.remove(root, this);
         ACTIONS.removeIf(action -> action.owner == this);
         MODELS.removeIf(model -> model.owner == this);
+        presentation.close();
         root.removeOnAttachStateChangeListener(this);
     }
 
@@ -888,6 +907,8 @@ public final class ArtistContentOwner implements View.OnAttachStateChangeListene
         final Key key;
         final Object shelfModel;
         final Object requester, focusCallback, positionCallback;
+        final FocusStyle.Role visualRole;
+        final ComposeFocusDrawing drawing;
         WeakReference<Object> coordinates = new WeakReference<>(null);
         Object action;
         NativeComposeControl control;
@@ -899,6 +920,9 @@ public final class ArtistContentOwner implements View.OnAttachStateChangeListene
             this.shelfModel = shelfModel;
             this.action = action;
             this.enabled = enabled;
+            visualRole = owner.visualRole(key);
+            drawing = api.drawing == null ? null : api.drawing.create(visualRole,
+                    () -> current() && isPlaced(), () -> focused);
             requester = api.requester.getConstructor().newInstance();
             focusCallback = Proxy.newProxyInstance(api.event.getClassLoader(), new Class<?>[]{api.event},
                     (proxy, method, args) -> {
@@ -938,6 +962,7 @@ public final class ArtistContentOwner implements View.OnAttachStateChangeListene
             control = new NativeComposeControl(owner.adapter, key, owner.route, SCOPE,
                     () -> current() && isPlaced(), this::activate,
                     new PinnedComposeRequester(requester));
+            if (drawing != null) control.bindPresentation(owner.presentation.group, visualRole, drawing);
             if (focused) control.onFocusChanged(true);
         }
         void dispose() {
@@ -971,6 +996,7 @@ public final class ArtistContentOwner implements View.OnAttachStateChangeListene
         final Class<?> requester, observer, event;
         final Method start, read, write, end, requestModifier, focusModifier, placedModifier, coordinatesAttached, click;
         final Object active, captured, unit;
+        final ComposeFocusDrawing.Api drawing;
         Api(ClassLoader loader) throws ReflectiveOperationException {
             Class<?> modifier = Class.forName("O0.i", false, loader);
             Class<?> composer = Class.forName("z0.m", false, loader);
@@ -990,6 +1016,7 @@ public final class ArtistContentOwner implements View.OnAttachStateChangeListene
             active = focus.getField("Active").get(null);
             captured = focus.getField("Captured").get(null);
             unit = Class.forName("kotlin.Unit", false, loader).getField("a").get(null);
+            drawing = ComposeFocusDrawing.Api.optional(loader, unit);
         }
     }
 }

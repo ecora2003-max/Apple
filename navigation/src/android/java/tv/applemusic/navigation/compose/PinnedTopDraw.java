@@ -31,12 +31,12 @@ final class PinnedTopDraw {
     PinnedTopDraw(Api api, boolean row) throws ReflectiveOperationException {
         this.api = api;
         this.row = row;
-        state = api.createState.invoke(null, current);
+        state = api.makeState(current);
         drawBlock = api.callback(this::draw);
     }
 
     Object modifier(Object modifier) throws ReflectiveOperationException {
-        return api.drawBehind.invoke(null, modifier, drawBlock);
+        return api.drawBehind(modifier, drawBlock);
     }
 
     void target(RectF bounds, boolean focused, boolean visible) {
@@ -76,17 +76,16 @@ final class PinnedTopDraw {
 
     private void update(TopTabBubble.Frame frame) {
         current = frame;
-        try { api.setState.invoke(state, frame); }
+        try { api.writeState(state, frame); }
         catch (ReflectiveOperationException | RuntimeException error) { failed(error); }
     }
 
     private void draw(Object scope) {
         if (drawFailed) return;
         try {
-            TopTabBubble.Frame frame = (TopTabBubble.Frame) api.getState.invoke(state);
+            TopTabBubble.Frame frame = (TopTabBubble.Frame) api.readState(state);
             if (frame.opacity <= 0) return;
-            Object context = api.drawContext.invoke(scope);
-            Canvas canvas = (Canvas) api.androidCanvas.invoke(null, api.drawCanvas.invoke(context));
+            Canvas canvas = api.canvas(scope);
             paint.setColor(0xffa7a7aa);
             paint.setAlpha((int) Math.round(255 * frame.opacity));
             if (row) {
@@ -94,7 +93,7 @@ final class PinnedTopDraw {
                 canvas.drawRoundRect((float) frame.x, top, (float) (frame.x + frame.width), bottom,
                         radius, radius, paint);
             } else {
-                long size = (Long) api.drawSize.invoke(scope);
+                long size = api.size(scope);
                 float width = Float.intBitsToFloat((int) (size >>> 32));
                 float height = Float.intBitsToFloat((int) size);
                 float radius = Math.min(width, height) / 2;
@@ -145,6 +144,31 @@ final class PinnedTopDraw {
             top = rect.getField("b");
             right = rect.getField("c");
             bottom = rect.getField("d");
+        }
+
+        Object drawBehind(Object modifier, Object callback) throws ReflectiveOperationException {
+            return drawBehind.invoke(null, modifier, callback);
+        }
+
+        Object makeState(Object initial) throws ReflectiveOperationException {
+            return createState.invoke(null, initial);
+        }
+
+        Object readState(Object state) throws ReflectiveOperationException {
+            return getState.invoke(state);
+        }
+
+        void writeState(Object state, Object value) throws ReflectiveOperationException {
+            setState.invoke(state, value);
+        }
+
+        Canvas canvas(Object scope) throws ReflectiveOperationException {
+            Object context = drawContext.invoke(scope);
+            return (Canvas) androidCanvas.invoke(null, drawCanvas.invoke(context));
+        }
+
+        long size(Object scope) throws ReflectiveOperationException {
+            return (Long) drawSize.invoke(scope);
         }
 
         Object callback(Consumer<Object> value) {

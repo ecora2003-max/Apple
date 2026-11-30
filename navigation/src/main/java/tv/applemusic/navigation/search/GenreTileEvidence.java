@@ -46,5 +46,14 @@ public final class GenreTileEvidence<V> {
         return known != null && known.matches(rowId, column, mediaId);
     }
 
+    /** A mounted holder can still own its earlier exact model after an equal-model update. */
+    public boolean matchesMounted(V view, long rowId, int column, String mediaId,
+            V boundView, String boundId) {
+        if (view == boundView && Objects.equals(mediaId, boundId)) {
+            record(view, rowId, column, mediaId);
+        }
+        return matches(view, rowId, column, mediaId);
+    }
+
     public void clear() { original.clear(); }
 }

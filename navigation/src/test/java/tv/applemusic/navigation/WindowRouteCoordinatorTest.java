@@ -110,6 +110,7 @@ public final class WindowRouteCoordinatorTest {
         selectedTabIsNotFocusAndSearchOverride();
         freshPressAcquiresRegisteredFocusWithoutPositioning();
         freshPressUsesLiveFocusAndRespectsNativeHandoff();
+        focusAmbiguityInOneRegionPreventsAnotherFromAcquiring();
         staleHandlesAndNativeHandoff();
         suspendedWindowCannotRunPendingNativeAction();
         explicitDetailEntryAndModalRestore();
@@ -344,6 +345,30 @@ public final class WindowRouteCoordinatorTest {
         w.session.resume();
         w.session.prepareNavigationPress();
         check(main.key("two").equals(w.session.focus().confirmedFocus()), "live focus returns after window resume");
+        w.session.close();
+    }
+
+    private static void focusAmbiguityInOneRegionPreventsAnotherFromAcquiring() {
+        Window w = new Window();
+        Region top = new Region(w, "top", "tabs", "library", "search");
+        Region main = new Region(w, "library", "items", "one", "two");
+        w.regions.registerTop(top.graph(Layout.HORIZONTAL, "library"), top.adapter, top.key("library"));
+        w.regions.registerContent(main.graph(Layout.VERTICAL, "one"), main.adapter, main.key("one"), exits(main, null));
+        w.focus(main.controls.get(main.key("one")));
+        Control library = top.controls.get(top.key("library"));
+        Control search = top.controls.get(top.key("search"));
+        library.alsoFocused = search.alsoFocused = true;
+        w.session.prepareNavigationPress();
+        check(!w.session.hasActiveScope(), "two native foci in top cannot make main the only owner");
+        check(!w.session.router().handle(InputRouter.Key.DOWN, InputRouter.Phase.DOWN, 10),
+                "ambiguous native focus leaves the entire press native");
+        library.alsoFocused = search.alsoFocused = false;
+        check(!w.session.router().handle(InputRouter.Key.DOWN, InputRouter.Phase.UP, 20),
+                "the original release stays native");
+        w.session.prepareNavigationPress();
+        check(w.session.router().handle(InputRouter.Key.DOWN, InputRouter.Phase.DOWN, 30),
+                "unique native focus owns the next press");
+        check(main.key("two").equals(w.session.focus().confirmedFocus()), "known graph order resumes");
         w.session.close();
     }
 

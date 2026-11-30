@@ -47,8 +47,10 @@ public final class SearchEditorOwner implements View.OnAttachStateChangeListener
     private static final int SEARCH_BAR = 0x7f0a0972;
     private static final int SEARCH_BACKGROUND = 0x7f0a0993;
     private static final int BACK = 0x7f0a017c;
+    private static final int RECENT_MENU = 0x7f0a076c;
     private static final int EDITOR = 0x7f0a098a;
     private static final int PANE = 0x7f0a03fe;
+    private static final ColorStateList FOCUS_TINT = ColorStateList.valueOf(Color.rgb(96, 96, 96));
     private static final String RECENT_TAG = "SEARCH_RECENTLY_SEARCHED_FRAGMENT_TAG";
     private static final String EDITOR_TYPE = "androidx.appcompat.widget.SearchView$SearchAutoComplete";
     private static final String SEARCH_TYPE = "androidx.appcompat.widget.SearchView";
@@ -460,9 +462,18 @@ public final class SearchEditorOwner implements View.OnAttachStateChangeListener
             NativeViewControl control = new NativeViewControl(adapter, entry.getKey(), RecentSearchModel.ROUTE,
                     RecentSearchModel.SCOPE, item.control, item.action);
             View drawing = item.background == null ? item.control : item.background;
-            AndroidViewFocusBinding.Drawing style = item.role == FocusStyle.Role.MEDIA
-                    ? new RowBrightness(item.row)
-                    : new AndroidViewFocusTint(drawing, ColorStateList.valueOf(Color.rgb(96, 96, 96)));
+            AndroidViewFocusBinding.Drawing style;
+            if (item.role == FocusStyle.Role.MEDIA) {
+                style = new RowBrightness(item.row);
+            } else if (item.control == back || item.control.getId() == RECENT_MENU) {
+                // The native Back and history context icon have no idle background fill.
+                style = new AndroidViewFocusTint(drawing, FOCUS_TINT, true);
+            } else if (RecentSearchModel.CLEAR.equals(entry.getKey())) {
+                // Keep the original selectableItemBackground ripple and warning text.
+                style = new AndroidViewFocusTint(drawing, FOCUS_TINT, false);
+            } else {
+                style = new AndroidViewFocusTint(drawing, FOCUS_TINT);
+            }
             control.bindPresentation(presentation, item.role, item.role == FocusStyle.Role.MEDIA ? item.row : null,
                     () -> new AndroidViewFocusBinding.Flags(item.control.isSelected(), false, false, false),
                     style);

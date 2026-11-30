@@ -10,7 +10,6 @@ import android.graphics.ColorFilter;
 import android.graphics.ColorMatrix;
 import android.graphics.ColorMatrixColorFilter;
 import android.graphics.Rect;
-import android.graphics.drawable.Drawable;
 import android.os.Handler;
 import android.os.Looper;
 import android.util.Log;
@@ -19,6 +18,7 @@ import android.view.ViewGroup;
 import android.view.ViewTreeObserver;
 import android.view.accessibility.AccessibilityManager;
 import android.widget.ImageView;
+import android.widget.TextView;
 
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
@@ -66,6 +66,8 @@ public final class PinnedEpoxyPage implements AutoCloseable, View.OnAttachStateC
     private static final long REALIZE_TIMEOUT = 1500L;
     private static final int CARD_ARTWORK = 0x7f0a067b;
     private static final int TRACK_ARTWORK = 0x7f0a0685;
+    private static final int[] CARD_LABELS = {0x7f0a0adb, 0x7f0a0a6f, 0x7f0a0a6e, 0x7f0a02e8, 0x7f0a02ea};
+    private static final int[] TRACK_LABELS = {0x7f0a0ad7, 0x7f0a0a6d};
     private static final Map<Object, String> ROUTES = new WeakHashMap<>();
     private static final Map<Object, NavigationHistory.Frame> ROUTE_FRAMES = new WeakHashMap<>();
     private static int nextRoute;
@@ -454,7 +456,8 @@ public final class PinnedEpoxyPage implements AutoCloseable, View.OnAttachStateC
         for (Key key : new ArrayList<>(bindings.keySet())) {
             Binding old = bindings.get(key);
             Mount mount = actual.get(key);
-            if (mount == null || old.mount.view != mount.view || !old.control.realized()) {
+            if (mount == null || old.mount.view != mount.view || old.mount.holder != mount.holder
+                    || old.mount.row != mount.row || !old.control.realized()) {
                 bindings.remove(key).close();
             }
         }
@@ -670,10 +673,14 @@ public final class PinnedEpoxyPage implements AutoCloseable, View.OnAttachStateC
             originalFocusable = view.getFocusable();
             view.setFocusable(View.FOCUSABLE);
             control = new NativeViewControl(adapter, target.key, route, "content", view, this::activate);
-            control.bindPresentation(presentation, target.role, view,
+            boolean isCard = target.column >= 0;
+            // The click may be nested in the card (for example the Power Swoosh). Scale the
+            // verified card holder so its native artwork, labels and card surface move together.
+            View scaleContent = isCard ? mount.holder : view;
+            control.bindPresentation(presentation, target.role, scaleContent,
                     () -> new AndroidViewFocusBinding.Flags(view.isSelected(), view.isActivated(), false, false),
                     new ContentDrawing(target.fixed == null ? view : target.fixed.drawing,
-                            target.role, target.column >= 0));
+                            scaleContent, target.role, isCard));
         }
 
         private boolean activate() {
@@ -708,46 +715,69 @@ public final class PinnedEpoxyPage implements AutoCloseable, View.OnAttachStateC
         }
     }
 
-    /** Native drawable/tint stays attached to the existing action or artwork; no extra focus View. */
+    /** Focus belongs to the native action; only the verified media artwork and labels are dimmed. */
     private static final class ContentDrawing implements AndroidViewFocusBinding.Drawing {
+        private static final ColorStateList GRAY = ColorStateList.valueOf(Color.rgb(96, 96, 96));
         private final AndroidViewFocusTint tint;
         private final ImageView artwork;
+        private final List<TextView> labels = new ArrayList<>();
         private ColorFilter applied;
-        private Drawable drawable;
+        private double brightness = 1;
 
-        ContentDrawing(View view, FocusStyle.Role role, boolean card) {
-            tint = new AndroidViewFocusTint(view, ColorStateList.valueOf(Color.rgb(96, 96, 96)));
+        ContentDrawing(View view, View content, FocusStyle.Role role, boolean card) {
+            tint = new AndroidViewFocusTint(view, GRAY, role == FocusStyle.Role.OPTION);
             View nativeArtwork = role == FocusStyle.Role.MEDIA
-                    ? view.findViewById(card ? CARD_ARTWORK : TRACK_ARTWORK) : null;
+                    ? content.findViewById(card ? CARD_ARTWORK : TRACK_ARTWORK) : null;
             artwork = nativeArtwork instanceof ImageView ? (ImageView) nativeArtwork : null;
+            if (role == FocusStyle.Role.MEDIA) {
+                for (int id : card ? CARD_LABELS : TRACK_LABELS) {
+                    View label = content.findViewById(id);
+                    if (label instanceof TextView) labels.add((TextView) label);
+                }
+            }
         }
 
         @Override public void present(FocusStyle.Presentation value) {
             tint.present(value);
-            if (artwork == null || value.contentBrightness >= 1) {
-                clearArtwork();
+            if (value.contentBrightness >= 1) {
+                clearBrightness();
                 return;
             }
-            if (applied != null && artwork.getColorFilter() == applied && artwork.getDrawable() == drawable) return;
-            clearArtwork();
-            if (artwork.getColorFilter() != null || artwork.getDrawable() == null) return;
-            ColorMatrix matrix = new ColorMatrix();
-            float brightness = (float) value.contentBrightness;
-            matrix.setScale(brightness, brightness, brightness, 1);
-            drawable = artwork.getDrawable();
-            applied = new ColorMatrixColorFilter(matrix);
-            artwork.setColorFilter(applied);
+            if (applied == null || brightness != value.contentBrightness) {
+                clearBrightness();
+                brightness = value.contentBrightness;
+                float factor = (float) brightness;
+                ColorMatrix matrix = new ColorMatrix();
+                matrix.setScale(factor, factor, factor, 1);
+                applied = new ColorMatrixColorFilter(matrix);
+            }
+            if (artwork != null && artwork.getDrawable() != null && artwork.getColorFilter() == null) {
+                artwork.setColorFilter(applied);
+            }
+            for (TextView label : labels) {
+                if (label.getPaint().getColorFilter() == null) {
+                    label.getPaint().setColorFilter(applied);
+                    label.invalidate();
+                }
+            }
         }
 
         @Override public void clear() {
             tint.clear();
-            clearArtwork();
+            clearBrightness();
         }
 
-        private void clearArtwork() {
-            if (applied != null && artwork.getColorFilter() == applied) artwork.clearColorFilter();
+        private void clearBrightness() {
+            if (applied == null) return;
+            if (artwork != null && artwork.getColorFilter() == applied) artwork.clearColorFilter();
+            for (TextView label : labels) {
+                if (label.getPaint().getColorFilter() == applied) {
+                    label.getPaint().setColorFilter(null);
+                    label.invalidate();
+                }
+            }
             applied = null;
-            drawable = null;
+            brightness = 1;
         }
     }
 

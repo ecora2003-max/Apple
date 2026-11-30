@@ -458,6 +458,8 @@ public final class WindowRouteCoordinator {
         Key found = null;
         for (Handle handle : liveRegions()) {
             Key nativeKey = handle.adapter.nativeFocusedKey();
+            // A null key can also mean competing focus reports inside this region.
+            if (nativeKey == null && !handle.adapter.matchesNativeFocus(null)) return null;
             if (handle.graph.available(nativeKey) == null) continue;
             if (found != null) return null; // transient double focus: never guess
             found = nativeKey;
@@ -642,6 +644,7 @@ public final class WindowRouteCoordinator {
             Key found = null;
             for (RegisteredComponentAdapter owner : new HashSet<>(routes.values())) {
                 Key key = owner.nativeFocusedKey();
+                if (key == null && !owner.matchesNativeFocus(null)) return null;
                 if (key == null || routes.get(key) != owner) continue;
                 if (found != null) return null;
                 found = key;

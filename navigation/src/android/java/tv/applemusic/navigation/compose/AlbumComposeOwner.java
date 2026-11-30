@@ -47,6 +47,7 @@ import tv.applemusic.navigation.host.PinnedComposeRequester;
 import tv.applemusic.navigation.position.IndexedContainer;
 import tv.applemusic.navigation.position.PositionController;
 import tv.applemusic.navigation.position.PositionPlanner;
+import tv.applemusic.navigation.visual.FocusStyle;
 
 /** Original Compose album header and Paging tracks scoped to the actual album View. */
 public final class AlbumComposeOwner implements View.OnAttachStateChangeListener {
@@ -75,6 +76,7 @@ public final class AlbumComposeOwner implements View.OnAttachStateChangeListener
     private final View root;
     private final WindowRouteCoordinator regions;
     private final RegisteredComponentAdapter adapter;
+    private final ComposeFocusDrawing.WindowPresentation presentation;
     private final IndexedContainer indexed;
     private final Map<Key, Entry> entries = new LinkedHashMap<>();
     private final EnumSet<Role> headerRoles = EnumSet.noneOf(Role.class);
@@ -451,7 +453,8 @@ public final class AlbumComposeOwner implements View.OnAttachStateChangeListener
                 }
                 Object requested = api.requestModifier.invoke(null, modifier, entry.requester);
                 Object focused = api.focusModifier.invoke(null, requested, entry.focusCallback);
-                return api.placeModifier.invoke(null, focused, entry.positionCallback);
+                Object positioned = api.placeModifier.invoke(null, focused, entry.positionCallback);
+                return entry.drawing == null ? positioned : entry.drawing.modifier(positioned);
             } finally {
                 api.end.invoke(composer);
             }
@@ -463,6 +466,7 @@ public final class AlbumComposeOwner implements View.OnAttachStateChangeListener
 
     private AlbumComposeOwner(Activity activity, View root, RouteState routeState) {
         this.root = root;
+        presentation = new ComposeFocusDrawing.WindowPresentation(root, this::schedule);
         this.routeState = routeState;
         route = routeState.route;
         related = new AlbumRelatedShelves(route);
@@ -509,6 +513,18 @@ public final class AlbumComposeOwner implements View.OnAttachStateChangeListener
         });
         adapter.registerContainer(route, indexed);
         root.addOnAttachStateChangeListener(this);
+        if (root.isAttachedToWindow()) presentation.observe();
+    }
+
+    private FocusStyle.Role visualRole(Key key) {
+        if (key.equals(key(Role.PLAY))) return FocusStyle.Role.PRIMARY_FILLED;
+        if (trackGroup().equals(key.group)) return FocusStyle.Role.MEDIA;
+        Target target = related.targets().get(key);
+        if (target != null) return target.card() ? FocusStyle.Role.MEDIA : FocusStyle.Role.LINK;
+        if (key.equals(key(Role.ARTIST)) || key.equals(key(Role.NOTES)) || fullAlbumKey().equals(key)) {
+            return FocusStyle.Role.LINK;
+        }
+        return FocusStyle.Role.ACTION;
     }
 
     private Key key(Role role) {
@@ -609,6 +625,8 @@ public final class AlbumComposeOwner implements View.OnAttachStateChangeListener
         } catch (RuntimeException stale) {
             clearPublication();
             Log.w(TAG, "Could not publish pinned album controls", stale);
+        } finally {
+            presentation.refresh(regions.ownsInput(handle));
         }
     }
 
@@ -699,7 +717,10 @@ public final class AlbumComposeOwner implements View.OnAttachStateChangeListener
         else handle = regions.registerContent(graph, adapter, entry, exits);
     }
 
-    @Override public void onViewAttachedToWindow(View view) { schedule(); }
+    @Override public void onViewAttachedToWindow(View view) {
+        presentation.observe();
+        schedule();
+    }
 
     @Override public void onViewDetachedFromWindow(View view) {
         remember(adapter.nativeFocusedKey());
@@ -710,6 +731,7 @@ public final class AlbumComposeOwner implements View.OnAttachStateChangeListener
         entries.clear();
         TAGS.removeIf(tag -> tag.owner == this);
         OWNERS.remove(root, this);
+        presentation.close();
         root.removeOnAttachStateChangeListener(this);
     }
 
@@ -735,6 +757,8 @@ public final class AlbumComposeOwner implements View.OnAttachStateChangeListener
         final Key key;
         final Object trackModel;
         final Object requester, focusCallback, positionCallback;
+        final FocusStyle.Role visualRole;
+        final ComposeFocusDrawing drawing;
         Object action;
         NativeComposeControl control;
         boolean focused;
@@ -745,6 +769,9 @@ public final class AlbumComposeOwner implements View.OnAttachStateChangeListener
             this.key = key;
             this.action = action;
             this.trackModel = trackModel;
+            visualRole = owner.visualRole(key);
+            drawing = api.drawing == null ? null : api.drawing.create(visualRole,
+                    () -> current() && placed(), () -> focused);
             requester = api.requester.getConstructor().newInstance();
             focusCallback = event(value -> {
                 focused = value == api.active || value == api.captured;
@@ -768,6 +795,7 @@ public final class AlbumComposeOwner implements View.OnAttachStateChangeListener
             control = new NativeComposeControl(owner.adapter, key, owner.route, SCOPE,
                     () -> current() && placed(), this::activate,
                     new PinnedComposeRequester(requester));
+            if (drawing != null) control.bindPresentation(owner.presentation.group, visualRole, drawing);
             if (focused) control.onFocusChanged(true);
         }
 
@@ -942,6 +970,7 @@ public final class AlbumComposeOwner implements View.OnAttachStateChangeListener
         final Class<?> action, requester, observer, event;
         final Method start, read, write, end, requestModifier, focusModifier, placeModifier, coordinatesAttached, click;
         final Object unit, active, captured;
+        final ComposeFocusDrawing.Api drawing;
 
         Api(ClassLoader loader) throws ReflectiveOperationException {
             Class<?> modifier = Class.forName("O0.i", false, loader);
@@ -963,6 +992,7 @@ public final class AlbumComposeOwner implements View.OnAttachStateChangeListener
             active = state.getField("Active").get(null);
             captured = state.getField("Captured").get(null);
             unit = Class.forName("kotlin.Unit", false, loader).getField("a").get(null);
+            drawing = ComposeFocusDrawing.Api.optional(loader, unit);
         }
     }
 }

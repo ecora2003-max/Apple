@@ -24,6 +24,11 @@ public final class GenreTileEvidenceTest {
         } catch (IllegalArgumentException rejected) {
             check(proof.matches(oldView, 100, 1, "artist-a"));
         }
+        Object skippedSnapshotView = new Object();
+        check(!proof.matchesMounted(skippedSnapshotView, 100, 1, "artist-a", replacement, "artist-a"));
+        check(!proof.matchesMounted(skippedSnapshotView, 100, 1, "artist-a", skippedSnapshotView, "artist-b"));
+        check(proof.matchesMounted(skippedSnapshotView, 100, 1, "artist-a", skippedSnapshotView, "artist-a"));
+        check(proof.matches(skippedSnapshotView, 100, 1, "artist-a"));
         proof.clear();
         check(!proof.matches(oldView, 100, 1, "artist-a"));
         System.out.println("Genre tile identity fixtures passed (native retention, mismatch, placeholders, cleanup).");
