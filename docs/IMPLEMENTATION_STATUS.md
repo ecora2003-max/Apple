@@ -13,6 +13,8 @@
 - Grenzen: Original-Audiosprache-Callback schließt nur Dialog, kein belegter Audio-Trackwechsel. Home nicht gebundene Modelle bleiben unsupported und werden pro Typ gemeldet. Weitere Artist-/Editor-/Feed-/Player-/Account- und bedingte Originalvarianten offen. **0/52 tatsächliche App-/Philips-Abnahmen**; 52 Hosttestsuiten zählen nicht als Abnahmekriterien.
 - Ressourcen [NAV-083](../DECISIONS.md): private Drive-Unterordner, byteidentischer Upload/Rückabruf synthetischer Clip und Manifest, 36 FFmpeg-Frames und Zeitstempel, exklusiver Build-Lock; keine echte App-Videoaufzeichnung. Private Runner-/Geräte-Laufzeitblocker unverändert.
 
+- Vollständiger, unabhängiger [W15-Reproduktionsvergleich](decision-notes/w15-reproduction.md): alle 6.436 ZIP-Einträge einschließlich fünf DEX und 25 ARMv7-Libraries bytegleiche Payloads; genau sechs Bytes der DOS-Zeitstempelfelder des generierten Companion-Dex verschieden. Nicht identische Gesamtdatei, keine App-Laufzeit.
+
 ## Vierzehnte Integrationswelle (P4–P8)
 
 - [NAV-078–082](../DECISIONS.md): Leading-Aktion der gemeinsamen Compose-Toolbar an tatsächlichen Callback-Wrapper übertragen, Künstler-Pager und reguläres mehrspaltiges Raster, native Video-Track-Aktionsleiste, Kategorie-Verschieben über Originalentwurf und tatsächliche Slots, Diagnose-Viewport und LinkedApps-Auswahl im Editzustand. Keine neue Konto- oder Wiedergabetransaktion.
