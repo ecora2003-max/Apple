@@ -1,6 +1,6 @@
 # Implementierungsstand
 
-**Stand 30.11.2026 – kombinierte neunzehnte Integrationswelle statisch geprüft, tatsächliche W17/W18/W19-Installation/Start und Kontextvideos ausgeführt, vollständige Laufzeitabnahme offen.** Die TV-/ARMv7-Laufzeitsonde auf GitHub ist erfolgreich. Die neu integrierten Teilowner sind nicht mit vollständiger Routenabdeckung oder Freigabe gleichzusetzen.
+**Stand 30.11.2026 – kombinierte zwanzigste Integrationswelle statisch geprüft, tatsächliche W17/W18/W19-Installation/Start und Kontextvideos ausgeführt, vollständige Laufzeitabnahme offen.** Die TV-/ARMv7-Laufzeitsonde auf GitHub ist erfolgreich. Die neu integrierten Teilowner sind nicht mit vollständiger Routenabdeckung oder Freigabe gleichzusetzen.
 
 ## W17-Laufzeitfortsetzung (NAV-102)
 
@@ -11,9 +11,19 @@
 
 - P5 Live-Provider-/Karten-Emit-Originalbedingungen und P7 native Crop-/Save-/Profilpfade geprüft. Keine ungenutzten Scheinziele oder ungeprüften Crop-Key-Handler in die Produktion übernommen. P6 Press-/Provenienz-Modell bleibt Test-only. NAV-111–113.
 - NAV-114: separate U19-Emulator-Upgradefixture von W19 mit ausschließlich Manifest-Code 1622 statt 1614 und unverändertem Versionsnamen. Signed SHA `2dc8fef669c7f8b7db5aa6e5c0a709028fd33ce56c6d75b9c0a0c670d3780beb`, 94.958.056 Bytes; exakter TV.7-Signer und alle W19-Nutzdaten/ZIP-Kompression außer Manifest/Signatur, Android-XML- und Alignment-Prüfung. Bytegleicher unsigned Neuaufbau und authentifizierter privater Rückabruf bestanden. Keine Upgrade- oder Release-Abnahme.
-- W19-Realtest [46338921251](https://github.com/ecora2003-max/Apple-TV-Tests/actions/runs/46338921251) bestanden für tatsächliche Installation/Start/KVM/JNI/Hash, kein Crash/ANR; 218 Frames, native Beobachtung Source19/Guard18, 0 Eingaben. 19 Java- und 8 Python-Vorabgruppen grün. U19 bleibt separat nur Eigentümer, konkreter Upgrade-Workflow in Arbeit. Keine fachliche Navigation nachgewiesen.
+- W19-Realtest [46338921251](https://github.com/ecora2003-max/Apple-TV-Tests/actions/runs/46338921251) bestanden für tatsächliche Installation/Start/KVM/JNI/Hash, kein Crash/ANR; 218 Frames, native Beobachtung Source19/Guard18, 0 Eingaben. 19 Java- und 8 Python-Vorabgruppen grün. U19 bleibt separate Upgradefixture; beide Upgrade-Dateien einzeln für technischen Reader freigegeben. Keine fachliche Navigation nachgewiesen.
 
 - NAV-115: nativer paginierter Künstlerraum mit geladenen Stationszeilen, bedingtem Retry, stabiler Originalmodell-ID und fragmentseitigem Epoxy-Lifecycle. 27 vollständige Methoden in W18 und beiden W19-APKs geprüft, zwei Negativkontrollen. Kein neuer Owner oder realer Rückkehrnachweis.
+
+- NAV-116: Song-Credits-Gruppenslots und separate Kurz-/Langaktionen (auch Künstler ohne Link), passive Merkmalsvarianten trotz originalem Klickmodifier. Statischer Vergleich beider W19-APKs und fünf synthetische Kontrollen (inklusive P7-Crop), gemeinsame lesende DEX-Verifikation. Kein produktiver Credits-Owner oder Geräteabnahme.
+
+- R01 tatsächliches [TV.7→U19-Upgrade 46340253419](https://github.com/ecora2003-max/Apple-TV-Tests/actions/runs/46340253419) erfolgreich (beide APK-Hashes, User/UID/Erstinstallationszeit/CE-Inode gleich, Aktualisierungszeit fortgeschritten, beide Starts stabil ohne Crash/ANR). Kein Nachweis eines Appwertes oder finaler Philips-Release. Passives U19-Inventar verifiziert aktiven SET_PROGRESS-Regler, nicht bloß Fortschrittsanzeige; 0 D-Pad-Eingaben.
+
+## Zwanzigste Integrationswelle (P8, P9 und P10)
+
+- NAV-095: Revoke-Receiver-Identität und aktive sichtbare Fragmentwurzel/Compose-Host zusätzlich geprüft, Originalcallback niemals vom Owner aufgerufen. Exakter Originalvergleich W19 DEX2/3/4 einschließlich normalisierter bestehender Hooks, Kotlin-Receiver und nav_graph.xml grün. 60 lokale JVM-Testklassen, zielgerichtete SDK35-Kompilierung und unabhängige Prüfung bestanden. Konto-/Rückkehrlaufzeit offen.
+- NAV-117: neuer W20 Companion-only-Builder schützt präzise W19-Eingabe durch hashverifizierten privaten Snapshot. Vollständige Nicht-Companion-Payloads, alle Kompressionsmethoden, Reihenfolge, Zeitstempel und Alignment werden verglichen. Drei synthetische Gruppen, tatsächlicher vollständiger No-op ZIP-Rewrite bytegleich (W19-SHA, 94.418.091 Bytes). Tatsächlicher W20-Build bestanden (203 Bridges, vier unveränderte Original-DEX und 25 ARMv7-Libs). Unsigned SHA `20e9a0fa19b78bef912f0160d217be02e55a1ba8fb1355bfdd184821bd7a2a33`; signed SHA `0545aa3a383ace7736a93c18eaf1a403d48007a2748d7d5369ce4c52d6bd31d5`, 94.433.569 Bytes, TV.7-Zertifikat, v3, 7.0.0/1614, Leanback/ARMv7/16-KiB/CRC und identische signierte Nutzdaten. Separate private Datei in Vorbereitung; keine Gerätefreigabe.
+- NAV-118: eindeutiger aktiver U19-Regler verhindert weitere ungezielte D-Pad-Eingaben. [Evidenzgrenzen und nächste Voraussetzung](decision-notes/w19-anonymous-focus-gate.md).
 
 ## Neunzehnte Integrationswelle (P5–P7)
 

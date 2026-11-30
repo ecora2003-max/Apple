@@ -19,6 +19,10 @@ on:
       - 'tools/test_build_wave18_incremental.py'
       - 'tools/build_wave19_incremental.py'
       - 'tools/test_build_wave19_incremental.py'
+      - 'tools/build_wave20_incremental.py'
+      - 'tools/test_build_wave20_incremental.py'
+      - 'tools/native_renderer_contract.py'
+      - 'tools/test_song_credits_contract.py'
       - 'tools/test_lyrics_share_line_contract.py'
       - 'tools/test_artist_concert_room_contract.py'
       - 'tools/test_picture_crop_contract.py'
@@ -44,6 +48,10 @@ on:
       - 'tools/test_build_wave18_incremental.py'
       - 'tools/build_wave19_incremental.py'
       - 'tools/test_build_wave19_incremental.py'
+      - 'tools/build_wave20_incremental.py'
+      - 'tools/test_build_wave20_incremental.py'
+      - 'tools/native_renderer_contract.py'
+      - 'tools/test_song_credits_contract.py'
       - 'tools/test_lyrics_share_line_contract.py'
       - 'tools/test_artist_concert_room_contract.py'
       - 'tools/test_picture_crop_contract.py'
@@ -83,11 +91,13 @@ jobs:
           python3 -B tools/test_build_wave17_incremental.py
           python3 -B tools/test_build_wave18_incremental.py
           python3 -B tools/test_build_wave19_incremental.py
+          python3 -B tools/test_build_wave20_incremental.py
       - name: Check original-hook contract verifier on synthetic controls
         run: |
           python3 -B tools/test_lyrics_share_line_contract.py
           python3 -B tools/test_artist_concert_room_contract.py
           python3 -B tools/test_picture_crop_contract.py
+          python3 -B tools/test_song_credits_contract.py
           python3 -B tools/test_tv7_upgrade_contract.py
           python3 -B tools/test_build_tv7_upgrade_fixture.py
       - name: Set up SDK for own companion only

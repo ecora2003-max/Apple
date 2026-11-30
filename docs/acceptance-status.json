@@ -607,7 +607,7 @@
       "requirement": "Installation/Update mit vorgesehenem Signaturzertifikat",
       "acceptance": "Upgrade kompatibel, keine unnötige Deinstallation; Signatur und Version verifiziert",
       "packages": "P10",
-      "evidence_level": "real-install-and-signature-partial-upgrade-pending",
+      "evidence_level": "real-in-place-emulator-upgrade-verified-release-and-device-pending",
       "evidence_note": "decision-notes/drive-oidc-runtime.md",
       "actual_app_runtime": "pending",
       "visual_runtime": "not-primary",
@@ -639,6 +639,15 @@
           "device": "Google TV API 34 / x86 KVM with confirmed ARMv7 JNI",
           "evidence": "https://github.com/ecora2003-max/Apple-TV-Tests/actions/runs/46338921251",
           "observed": "Fresh W19 installation with installed APK hash, Leanback and no crash/ANR. No predecessor upgrade."
+        },
+        {
+          "kind": "real-app",
+          "status": "partial",
+          "verifies": [],
+          "apk_sha256": "2dc8fef669c7f8b7db5aa6e5c0a709028fd33ce56c6d75b9c0a0c670d3780beb",
+          "device": "Google TV API 34 / x86 KVM with confirmed ARMv7 JNI",
+          "evidence": "https://github.com/ecora2003-max/Apple-TV-Tests/actions/runs/46340253419",
+          "observed": "Actual fresh TV.7/1621 installation then single in-place install -r of U19/1622; both signed hashes, same Android user, UID, firstInstallTime, CE data directory inode and timezone, later lastUpdateTime. Both Leanback launches stable without crash or ANR. No app-value persistence measurement or final release/Philips verification."
         }
       ]
     },

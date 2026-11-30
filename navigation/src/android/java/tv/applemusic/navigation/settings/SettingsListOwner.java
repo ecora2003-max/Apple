@@ -314,7 +314,8 @@ public final class SettingsListOwner implements InvocationHandler {
                 && field(callback, "b") == fragment) return "edit";
         if ("F7.p".equals(type) && Integer.valueOf(6).equals(field(callback, "a"))
                 && field(callback, "b") == fragment) return "cancel";
-        if ("com.apple.android.music.settings2.fragment.D".equals(type)) return "revoke";
+        if ("com.apple.android.music.settings2.fragment.D".equals(type)
+                && LinkedAppsRevokeTarget.boundTo(fragment, callback)) return "revoke";
         return null;
     }
 
@@ -516,6 +517,17 @@ public final class SettingsListOwner implements InvocationHandler {
         Object fragment = page.get();
         if (fragment == null || entry == null || !entry.focused || !entry.usable() || !view.hasWindowFocus()) return false;
         try {
+            if ("revoke".equals(key.item)) {
+                Object root = LinkedAppsRevokeTarget.activeRoot(fragment, entry.model);
+                if (!(root instanceof View) || !view.isAttachedToWindow() || !view.isShown()) return false;
+                View child = view;
+                while (child != root) {
+                    android.view.ViewParent parent = child.getParent();
+                    if (!(parent instanceof View)) return false;
+                    child = (View) parent;
+                }
+                return true;
+            }
             return Boolean.TRUE.equals(fragment.getClass().getMethod("isResumed").invoke(fragment))
                     && !Boolean.TRUE.equals(fragment.getClass().getMethod("isHidden").invoke(fragment));
         } catch (ReflectiveOperationException mismatch) { return false; }
