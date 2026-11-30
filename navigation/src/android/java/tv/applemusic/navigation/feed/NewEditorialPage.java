@@ -32,6 +32,7 @@ import tv.applemusic.navigation.RegisteredComponentAdapter;
 import tv.applemusic.navigation.WindowRouteCoordinator;
 import tv.applemusic.navigation.diagnostics.NewEntryTrace;
 import tv.applemusic.navigation.diagnostics.NewEntryTrace.Kind;
+import tv.applemusic.navigation.diagnostics.NewEntryTrace.Stage;
 import tv.applemusic.navigation.diagnostics.TopNavigationTrace;
 import tv.applemusic.navigation.feed.EditorialShelfOrder.Section;
 import tv.applemusic.navigation.feed.NewEditorialShelfOwner.Heading;
@@ -135,10 +136,12 @@ final class NewEditorialPage extends NewEditorialShelfOwner.Lifecycle {
         }
         shelf.model = new Section(heading == null ? null : heading.key, list.source.ids);
         shelf.binding = new WeakReference<>(list);
+        NewEntryTrace.stage(Stage.SHELF_OBSERVED);
         post();
     }
 
     @Override void attached() {
+        NewEntryTrace.stage(Stage.PAGE_MOUNT);
         if (origin != null) visibility = origin.watch(view.get(), this::post,
                 entryTrace == null ? null : entryTrace::clear);
         post();
@@ -251,6 +254,7 @@ final class NewEditorialPage extends NewEditorialShelfOwner.Lifecycle {
                 WindowRouteCoordinator.Exits exits = boundaries(next);
                 if (handle == null || !regions.isRegistered(handle)) {
                     handle = regions.registerContent(graph, adapter, entry, exits);
+                    if (handle != null) NewEntryTrace.stage(Stage.REGION_REGISTERED);
                     initialEntryOnly = passive;
                 } else {
                     regions.updateContent(handle, graph, entry, exits);
@@ -277,9 +281,15 @@ final class NewEditorialPage extends NewEditorialShelfOwner.Lifecycle {
         Shelf shelf = first.getValue();
         ListBinding list = shelf.current();
         if (list == null) return false;
-        if (shelf.model.heading != null) return shelf.heading(list) != null;
-        Row row = list.mounted.get(shelf.model.entry());
-        return row != null && row.usable();
+        boolean bound;
+        if (shelf.model.heading != null) {
+            bound = shelf.heading(list) != null;
+        } else {
+            Row row = list.mounted.get(shelf.model.entry());
+            bound = row != null && row.usable();
+        }
+        if (bound) NewEntryTrace.stage(Stage.FIRST_BOUND);
+        return bound;
     }
 
     private void inspectEntryTrace() {

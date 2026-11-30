@@ -17,6 +17,8 @@ import java.util.Iterator;
 import java.util.List;
 import java.util.function.Consumer;
 
+import tv.applemusic.navigation.diagnostics.NewEntryTrace;
+import tv.applemusic.navigation.diagnostics.NewEntryTrace.Stage;
 import tv.applemusic.navigation.BoundNavigationSession;
 import tv.applemusic.navigation.FocusController;
 import tv.applemusic.navigation.NavigationGraph;
@@ -49,12 +51,15 @@ public final class FeedRetryOwner {
                 || RADIO.equals(owner) && "com.apple.android.music.radio3.g$c".equals(state);
         String route;
         if (NEW.equals(owner) && "com.apple.android.music.newtab.f$a".equals(state)) {
+            NewEntryTrace.stage(Stage.MODEL_RETRY);
             route = "new:retry";
         } else if (RADIO.equals(owner) && "com.apple.android.music.radio3.g$a".equals(state)) {
             route = "radio:retry";
         } else if (successful) {
+            if (NEW.equals(owner)) NewEntryTrace.stage(Stage.MODEL_CONTENT);
             route = null;
         } else {
+            if (NEW.equals(owner)) NewEntryTrace.stage(Stage.MODEL_OTHER);
             return;
         }
         try {

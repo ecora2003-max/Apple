@@ -28,6 +28,8 @@ import tv.applemusic.navigation.FocusController;
 import tv.applemusic.navigation.NavigationGraph;
 import tv.applemusic.navigation.RegisteredComponentAdapter;
 import tv.applemusic.navigation.WindowRouteCoordinator;
+import tv.applemusic.navigation.diagnostics.NewEntryTrace;
+import tv.applemusic.navigation.diagnostics.NewEntryTrace.Stage;
 import tv.applemusic.navigation.host.AndroidWindowNavigation;
 import tv.applemusic.navigation.host.NativeComposeControl;
 import tv.applemusic.navigation.host.PinnedComposeRequester;
@@ -65,6 +67,7 @@ public final class NewEditorialShelfOwner {
     /** Uses the exact outer LazyColumn renderer and its already resolved state. */
     public static void page(Object renderer, Object state, Object composer) {
         if (!mainThread() || renderer == null || state == null) return;
+        NewEntryTrace.stage(Stage.PAGE_RENDER);
         try {
             Object model = field(renderer, "a");
             Object rows = field(model, "b");

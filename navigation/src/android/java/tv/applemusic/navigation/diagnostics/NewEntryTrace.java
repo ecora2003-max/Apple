@@ -9,6 +9,21 @@ import tv.applemusic.navigation.WindowRouteCoordinator.ContentEntryState;
 public final class NewEntryTrace {
     private static final String TAG = "TVNewEntryTrace";
 
+    /** Monotonic observations within one cold process. These never establish current entry readiness. */
+    public enum Stage { MODEL_OTHER, MODEL_RETRY, MODEL_CONTENT, PAGE_RENDER, PAGE_MOUNT,
+                        SHELF_OBSERVED, FIRST_BOUND, REGION_REGISTERED }
+
+    private static int reportedStages;
+
+    /** All observed renderer and lifecycle callbacks run on the main thread. */
+    public static void stage(Stage stage) {
+        if (!TopNavigationTrace.enabled()) return;
+        int bit = 1 << stage.ordinal();
+        if ((reportedStages & bit) != 0) return;
+        reportedStages |= bit;
+        Log.i("TVNewMountTrace", "event=NEW_MOUNT stage=" + stage);
+    }
+
     public enum Kind { NONE, HEADING, CARD }
 
     private Control binding;
