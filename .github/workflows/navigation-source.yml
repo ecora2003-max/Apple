@@ -11,6 +11,7 @@ on:
       - 'tools/test-view-focus-identity.sh'
       - 'tools/test-library-refresh-action.sh'
       - 'tools/test-top-leading-action.sh'
+      - 'tools/test-toolbar-default-menu.sh'
       - 'tools/test-lyrics-native-lines.sh'
       - 'tools/test_top_side_surface.py'
       - 'tools/test_native_navigation_drawer.py'
@@ -39,9 +40,12 @@ on:
       - 'tools/build_u24_incremental.py'
       - 'tools/test_build_u24_incremental.py'
       - 'tools/verify_u24_signed.py'
+      - 'tools/test_verify_u24_signed.py'
       - 'tools/PatchLyricsControlsAutohide.java'
       - 'tools/PatchComposeMediaDrawOrder.java'
       - 'tools/PatchLibraryFocusScroll.java'
+      - 'tools/PatchRadioStationMedia.java'
+      - 'tools/test_verify_radio_station_media.py'
       - 'tools/test_verify_lyrics_controls_autohide.py'
       - 'tools/test_verify_compose_media_draw_order.py'
       - 'tools/test-compose-media-stack.sh'
@@ -64,6 +68,7 @@ on:
       - 'tools/test-view-focus-identity.sh'
       - 'tools/test-library-refresh-action.sh'
       - 'tools/test-top-leading-action.sh'
+      - 'tools/test-toolbar-default-menu.sh'
       - 'tools/test-lyrics-native-lines.sh'
       - 'tools/test_top_side_surface.py'
       - 'tools/test_native_navigation_drawer.py'
@@ -92,9 +97,12 @@ on:
       - 'tools/build_u24_incremental.py'
       - 'tools/test_build_u24_incremental.py'
       - 'tools/verify_u24_signed.py'
+      - 'tools/test_verify_u24_signed.py'
       - 'tools/PatchLyricsControlsAutohide.java'
       - 'tools/PatchComposeMediaDrawOrder.java'
       - 'tools/PatchLibraryFocusScroll.java'
+      - 'tools/PatchRadioStationMedia.java'
+      - 'tools/test_verify_radio_station_media.py'
       - 'tools/test_verify_lyrics_controls_autohide.py'
       - 'tools/test_verify_compose_media_draw_order.py'
       - 'tools/test-compose-media-stack.sh'
@@ -157,11 +165,13 @@ jobs:
           python3 -B tools/test_build_u23_incremental.py
           python3 -B tools/test_verify_u23_signed.py
           python3 -B tools/test_build_u24_incremental.py
+          python3 -B tools/test_verify_u24_signed.py
       - name: Check original-hook contract verifier on synthetic controls
         run: |
           python3 -B tools/test_lyrics_share_line_contract.py
           python3 -B tools/test_verify_lyrics_controls_autohide.py
           python3 -B tools/test_verify_compose_media_draw_order.py
+          python3 -B tools/test_verify_radio_station_media.py
           python3 -B tools/test_artist_concert_room_contract.py
           python3 -B tools/test_picture_crop_contract.py
           python3 -B tools/test_song_credits_contract.py
@@ -180,3 +190,5 @@ jobs:
         run: bash tools/test-library-refresh-action.sh "$ANDROID_HOME/platforms/android-35/android.jar"
       - name: Check native owner registry on a synchronous host fixture
         run: bash tools/test-top-leading-action.sh "$ANDROID_HOME/platforms/android-35/android.jar"
+      - name: Verify first focus in the native standard toolbar popup
+        run: bash tools/test-toolbar-default-menu.sh "$ANDROID_HOME/platforms/android-35/android.jar"

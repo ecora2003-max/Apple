@@ -77,9 +77,31 @@ public final class ToolbarMenuEntry {
             }
         }
 
-        Object firstAction(Object callback, Activity activity) throws ReflectiveOperationException {
+        /** Used only for the proven page toolbar's no-list Aa.C.o branch. */
+        static Source captureDefault(Object opener, Object state) {
+            if (state == null) return null;
+            try {
+                return captures(opener, "Aa.i", state) ? new Source(state, null, null, false) : null;
+            } catch (ReflectiveOperationException | RuntimeException ignored) { return null; }
+        }
+
+        private static boolean captures(Object callback, String nativeType, Object value)
+                throws ReflectiveOperationException {
+            return callback != null && nativeType.equals(callback.getClass().getName())
+                    && (int) field(callback, "a") == 0 && field(callback, "b") == value;
+        }
+
+        Object firstAction(Object callback, Activity activity, Object popup) throws ReflectiveOperationException {
             String name = callback.getClass().getName();
-            if ((int) field(callback, "a") != 0 || state.get() == null) return null;
+            Object openState = state.get();
+            if ((int) field(callback, "a") != 0 || openState == null) return null;
+            if (!shared && !hadList) {
+                // Aa.U skips its model loop, then emits Aa.O(context, 0). Aa.C.b supplies
+                // Aa.k(state, 0) as the dismiss callback of this exact native PopupLayout.
+                return "Aa.O".equals(name) && activity != null && activity(field(callback, "b")) == activity
+                        && popup != null && "S1.K".equals(popup.getClass().getName())
+                        && captures(field(popup, "k"), "Aa.k", openState) ? callback : null;
+            }
             List<?> list = rows.get();
             if (list == null && hadList) return null;
             Object model;
@@ -115,7 +137,7 @@ public final class ToolbarMenuEntry {
             Activity activity = activity(anchor.getContext());
             if (!television(activity)) return modifier;
             Source source = PinnedTopComposeOwner.openMenu(activity, anchor);
-            if (source == null || source.firstAction(callback, activity) == null) return modifier;
+            if (source == null || source.firstAction(callback, activity, popup) == null) return modifier;
             api.start.invoke(composer, GROUP);
             started = true;
             Object stored = api.remembered.invoke(composer);
@@ -241,7 +263,7 @@ public final class ToolbarMenuEntry {
             if (!remembered || finished || !view.isAttachedToWindow() || !view.hasWindowFocus()) return;
             try {
                 Source live = PinnedTopComposeOwner.openMenu(activity, anchor);
-                Object firstAction = live != null && live.state.get() == state ? live.firstAction(callback, activity) : null;
+                Object firstAction = live != null && live.state.get() == state ? live.firstAction(callback, activity, popup) : null;
                 if (!television(activity) || firstAction == null
                         || view.isInTouchMode() || !view.isShown() || !anchor.isAttachedToWindow()
                         || popup(view) != popup || popup.getRootView() != popup

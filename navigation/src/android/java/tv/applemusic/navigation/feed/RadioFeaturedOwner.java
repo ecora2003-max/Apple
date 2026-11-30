@@ -75,6 +75,9 @@ public final class RadioFeaturedOwner {
     /** Decorates the actual modifier immediately before the original click wrapper. */
     public static Object decorate(Object modifier, Object originalAction, Object nativeClick, Object composer) {
         if (!mainThread() || originalAction == null) return modifier;
+        if ("O9.j".equals(originalAction.getClass().getName())) {
+            return NewEditorialShelfOwner.link(modifier, originalAction, nativeClick, composer);
+        }
         Tag tag = find(originalAction);
         if (tag == null) return modifier;
         try {
@@ -124,12 +127,17 @@ public final class RadioFeaturedOwner {
             Object focusObserved = api.focusModifier.invoke(null, focusRequested, entry.focus);
             View surface = entry.view.get();
             if (Boolean.TRUE.equals(api.getState.invoke(entry.tint)) && surface != null && !surface.isInTouchMode()) {
-                return api.background.invoke(null, focusObserved, 0x90a7a7aa00000000L, api.rounded);
+                return focusedButton(focusObserved, composer.getClass().getClassLoader());
             }
             return focusObserved;
         } finally {
             api.end.invoke(composer);
         }
+    }
+
+    static Object focusedButton(Object modifier, ClassLoader loader) throws ReflectiveOperationException {
+        if (api == null) api = new Api(loader);
+        return api.background.invoke(null, modifier, 0x90a7a7aa00000000L, api.rounded);
     }
 
     private static boolean mainThread() { return Looper.myLooper() == Looper.getMainLooper(); }

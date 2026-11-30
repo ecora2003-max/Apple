@@ -42,7 +42,7 @@ class U24PackagingTest(unittest.TestCase):
                 build.verify_version_tree(old, changed)
 
     def test_replacement_is_exact_and_ordered(self):
-        fixed = {"classes3.dex": b"atmos", "classes4.dex": b"four",
+        fixed = {"classes4.dex": b"four",
                  "lib/armeabi-v7a/x.so": b"native", "res/layout/x.xml": b"resource"}
         changes = {name: name.encode() for name in build.CHANGED_ENTRIES}
         old = dict(fixed, **{name: b"old" for name in changes})
@@ -51,7 +51,7 @@ class U24PackagingTest(unittest.TestCase):
             with zipfile.ZipFile(BytesIO(zip_bytes(new))) as candidate:
                 build.verify_replacement(source, candidate, changes)
                 with self.assertRaisesRegex(ValueError, "replacement set"):
-                    build.verify_replacement(source, candidate, {**changes, "classes3.dex": b"atmos"})
+                    build.verify_replacement(source, candidate, {**changes, "classes4.dex": b"four"})
             for name in fixed:
                 with zipfile.ZipFile(BytesIO(zip_bytes({**new, name: b"drift"}))) as candidate, \
                         self.assertRaisesRegex(ValueError, "payload change"):
@@ -95,6 +95,7 @@ class U24PackagingTest(unittest.TestCase):
             mock("apply_stages", side_effect=patch_native)
             compile_mock = mock("compile_navigation", return_value=companion)
             mock("verify_library_reorder_arity")
+            atmos = mock("verify_atmos_preserved")
             old_tree = build.SHARED_UID + "\n    A: android:versionCode(0x0101021b)=(type 0x10)0x659\n"
 
             def build_tool(bt, program, *args):
@@ -113,7 +114,9 @@ class U24PackagingTest(unittest.TestCase):
                 for name, data in native.items():
                     self.assertEqual(z.read(name), data)
                 self.assertEqual(z.read(build.COMPANION_DEX), companion)
-                self.assertEqual(z.read("classes3.dex"), payloads["classes3.dex"])
+                self.assertEqual(z.read("classes4.dex"), payloads["classes4.dex"])
+            self.assertEqual(atmos.call_count, 1)
+            self.assertEqual(atmos.call_args.args[-2].name, "classes3.dex")
             self.assertEqual(len(compile_mock.call_args.args[-1]), 4)
             with self.assertRaisesRegex(ValueError, "new private output"):
                 build.advance(prior, out, editor, d, d, "java")

@@ -225,7 +225,7 @@ public final class LibraryContentOwner {
             // The outer item can compose before its child. Reading the snapshot retains the
             // Boolean state, but does not keep its ArtworkDrawing alive between those calls.
             owner.pinLayers.put(item.key, drawing);
-            return mediaModifiers.raise(modifier, drawing.raised, api);
+            return mediaModifiers.raise(modifier, drawing.raised, owner.model.dragKeys);
         } catch (ReflectiveOperationException | RuntimeException failure) {
             Log.w(LOG, "Native pinned item stacking unavailable", failure);
             return modifier;
@@ -309,7 +309,7 @@ public final class LibraryContentOwner {
         entry.action = section == Section.RECENT ? null : action;
         if (entry.attached && owner.live.get(entry.key) != entry) owner.add(entry);
         Object outer = stockClick != null && mediaModifiers != null
-                ? mediaModifiers.raise(modifier, entry.artworkDrawing.raised, api) : modifier;
+                ? mediaModifiers.raise(modifier, entry.artworkDrawing.raised, owner.model.dragKeys) : modifier;
         Object result = api.position(outer, entry.onPosition);
         if (section == Section.CATEGORIES) {
             Appearance style = (Appearance) api.value.invoke(entry.presentation);
@@ -373,6 +373,7 @@ public final class LibraryContentOwner {
     }
 
     private static final class Snapshot {
+        final List<Object> dragKeys = new ArrayList<>();
         final Map<Section, Map<Object, Item>> byItem = new EnumMap<>(Section.class);
         final LibraryLayout layout;
         final int pins, recent;
@@ -394,6 +395,15 @@ public final class LibraryContentOwner {
                 Object renderer = field(field(methods, "d"), "c");
                 Section section = section(renderer);
                 if (section == null) continue;
+                if (section == Section.PINS || section == Section.CATEGORIES) {
+                    // Both native reorderable intervals expose the Section's Dk.d0 through renderer.b.
+                    try {
+                        Object drag = field(renderer, "b");
+                        dragKeys.add(named(drag, "Dk.d0") ? field(drag, "k") : null);
+                    } catch (ReflectiveOperationException stale) {
+                        dragKeys.add(null); // Navigation remains available; native stacking owns this interval.
+                    }
+                }
                 if (byItem.containsKey(section)) throw new IllegalStateException("Repeated native Library interval");
                 Map<Object, Item> identity = new IdentityHashMap<>();
                 byItem.put(section, identity);

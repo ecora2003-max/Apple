@@ -19,3 +19,11 @@ Der U22-Requester `T0.A.a` liefert ein boolesches Ergebnis. Bei leerem Knotenvek
 ## Verifikation
 
 `PatchToolbarMenuEntry.java` akzeptiert den exakten U22-Eingang mit SHA-256 `de8811fb0ebb596783fd21bc1b3e4db5208b3d8219d3b2934a93180770681bb1`. Der unabhängig disassemblierte Ausgang hat SHA-256 `5288778c9768737460bf4088189fb562098bce975665ccd480e4f0243a45d917`. `verify_toolbar_menu_entry.py` vergleicht alle Außenmethoden und sämtliche ursprünglichen Anweisungen, Sprungziele und Register der geänderten Methode. Eine zweite Anwendung auf den Ausgang wird abgewiesen. Hosttests prüfen Reihenfolge, Identitäten, Fensterwechsel, ausbleibende Platzierung, native Ablehnung und höchstens eine erfolgreiche Anforderung. Die sichtbare erste Markierung und die Bedienung nach erneutem Öffnen benötigen einen TV-Lauf.
+
+## Standard-Toolbar auf den Hauptseiten (U24)
+
+Für die vom Top-Owner identifizierten Hauptseiten öffnet `Aa.C$f` im Standardzweig `Aa.C.o` mit Defaultmaske 7. Die dynamische Liste bleibt null. `Aa.C.o` übergibt dasselbe Zustandsobjekt an den Öffner `Aa.i(state,0)` und den Menürenderer `Aa.C.p`. `Aa.U` überspringt die dynamischen Zeilen, rendert anschließend `Aa.O(context,0)` für die Originalaktion Einstellungen und erst danach die bedingten weiteren Aktionen.
+
+Die dedizierte `ToolbarMenuEntry.Source.captureDefault` verlangt den passenden nativen Öffner. Zusätzlich zum zugeordneten Fenster, Anker, offenen Zustand und Callback-Kontext prüft sie den tatsächlichen Dismiss-Callback dieses Popup-Fensters. `Aa.C.b` übergibt `Aa.k(state,0)` durch `w0.t.a` und `S1.k.a` an `S1.K.k`. Nur derselbe Zustand und der erste originale Zeilencallback identifizieren die Aktion. Sein Objekt bleibt auch für einen begrenzten Wiederholungsversuch maßgeblich. Dadurch kann ein zweites Popup im selben Compose-Fenster den Erstfokus nicht übernehmen. Der generische Null-Modell-Pfad bleibt geschlossen.
+
+`tools/test-toolbar-default-menu.sh` führt den produktiven Source-Code mit Android- und Callback-Doubles aus. Er deckt die Identität von Öffner, Popup-Dismiss und ursprünglicher Zeile, falsche Activity, eine ersetzte Zeile beim Retry und deaktivierte Aktionen ab. Eine visuelle Abnahme dieser Öffnungsfolge auf dem TV steht aus.

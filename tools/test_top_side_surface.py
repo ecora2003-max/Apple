@@ -8,10 +8,25 @@ OWNER = (Path(__file__).resolve().parents[1] / 'navigation/src/android/java/tv/a
          'compose/PinnedPageToolbar.java')
 
 SOURCES = {
+    'fixture/Fragment.java': '''package fixture;
+        public class Fragment {
+            public android.app.Activity activity; public android.view.View root;
+            public android.app.Activity getActivity() { return activity; }
+            public android.view.View getView() { return root; }
+        }''',
+    'q8/L4.java': '''package q8; public class L4 { public android.view.View Y; }''',
+    'com/apple/android/music/listennow/ListenNowFragment.java': '''package com.apple.android.music.listennow;
+        public class ListenNowFragment extends fixture.Fragment { public q8.L4 x; }''',
+    'com/apple/android/music/newtab/NewTabFragment.java': '''package com.apple.android.music.newtab;
+        public class NewTabFragment extends fixture.Fragment {}''',
+    'com/apple/android/music/radio3/RadioFragment.java': '''package com.apple.android.music.radio3;
+        public class RadioFragment extends fixture.Fragment {}''',
+    'com/apple/android/music/library3/LibraryComposeContentFragment.java': '''package com.apple.android.music.library3;
+        public class LibraryComposeContentFragment extends fixture.Fragment {}''',
     'q8/Q4.java': '''package q8;
         public class Q4 { public android.view.View g0; }''',
     'com/apple/android/music/common/fragment/MusicContentFragment.java': '''package com.apple.android.music.common.fragment;
-        public class MusicContentFragment { public q8.Q4 a; }''',
+        public class MusicContentFragment extends fixture.Fragment { public q8.Q4 a; }''',
     'android/view/View.java': '''package android.view;
         public class View {
             public int id; public View parent; public Object fragment, token; public boolean shown = true;
@@ -52,11 +67,37 @@ SOURCES = {
                 root.fragment = new Object(); check(!PinnedPageToolbar.isSearchSurface(activity, local));
                 root.fragment = fragment; fragment.root = other; check(!PinnedPageToolbar.isSearchSurface(activity, local));
                 Aa.u back = new Aa.u(); back.c = local;
+                for (fixture.Fragment page : new fixture.Fragment[]{
+                        new com.apple.android.music.newtab.NewTabFragment(), new com.apple.android.music.radio3.RadioFragment(),
+                        new com.apple.android.music.library3.LibraryComposeContentFragment()}) {
+                    page.activity = activity; page.root = toolbar; toolbar.fragment = page;
+                    check(PinnedPageToolbar.isDefaultMenuSurface(activity, local));
+                    check(!PinnedPageToolbar.isDefaultMenuSurface(new Activity(), local));
+                    page.root = other;
+                    check(!PinnedPageToolbar.isDefaultMenuSurface(activity, local));
+                }
+                toolbar.fragment = null;
+                com.apple.android.music.listennow.ListenNowFragment home = new com.apple.android.music.listennow.ListenNowFragment();
+                home.activity = activity; home.root = root; root.fragment = home; root.id = 0x7f0a070e;
+                home.x = new q8.L4(); home.x.Y = toolbar;
+                check(PinnedPageToolbar.isDefaultMenuSurface(activity, local));
+                home.x.Y = other; check(!PinnedPageToolbar.isDefaultMenuSurface(activity, local));
+                home.x.Y = toolbar; root.id = 0; check(!PinnedPageToolbar.isDefaultMenuSurface(activity, local));
                 com.apple.android.music.common.fragment.MusicContentFragment music =
                     new com.apple.android.music.common.fragment.MusicContentFragment();
                 music.a = new q8.Q4();
                 music.a.g0 = toolbar;
                 check(PinnedPageToolbar.topRowHost(music, local) == toolbar);
+                View shell = new View(), center = new ComposeView();
+                shell.token = center.token = toolbar.token; root.parent = shell; center.parent = shell;
+                shell.fragment = music; music.activity = activity; music.root = shell; music.a.g0 = center;
+                check(PinnedPageToolbar.expectedTopHost(activity, local) == center);
+                center.parent = null; check(PinnedPageToolbar.expectedTopHost(activity, local) == null);
+                center.parent = shell; center.shown = false;
+                check(PinnedPageToolbar.expectedTopHost(activity, local) == null);
+                center.shown = true; check(PinnedPageToolbar.expectedTopHost(new Activity(), local) == null);
+                music.root = other; check(PinnedPageToolbar.expectedTopHost(activity, local) == null);
+                music.root = shell; music.a.g0 = toolbar;
                 check(PinnedPageToolbar.topRowHost(music, other) == null);
                 check(PinnedPageToolbar.topRowHost(fragment, local) == null);
                 music.a.g0 = other;

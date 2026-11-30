@@ -8,7 +8,8 @@ import struct
 import tempfile
 import zipfile
 
-from build_navigation_fixture import bridge_references, compile_navigation, verify_library_reorder_arity
+from build_navigation_fixture import (bridge_references, compile_navigation, verify_atmos_preserved,
+                                      verify_library_reorder_arity)
 from build_tv7_upgrade_fixture import publish_verified
 from build_tv_basis import (APKEDITOR_SHA256, COMPANION_DEX, MAIN_ACTIVITY_DEX, PROJECT_ZIP_TIMESTAMP, is_signature_metadata,
                             native_library, payload_hashes, replace_payload)
@@ -28,7 +29,7 @@ U23_DEX = {
 }
 PREVIOUS_CODE = 1625
 VERSION_CODE = 1626
-CHANGED_NATIVE = {"classes.dex", MAIN_ACTIVITY_DEX}
+CHANGED_NATIVE = {"classes.dex", MAIN_ACTIVITY_DEX, "classes3.dex"}
 CHANGED_ENTRIES = {MANIFEST, COMPANION_DEX, *CHANGED_NATIVE}
 
 
@@ -72,9 +73,11 @@ def native_stages():
     from verify_lyrics_controls_autohide import verify as lyrics
     from verify_compose_media_draw_order import verify as media
     from verify_library_focus_scroll import verify as libfocus
+    from verify_radio_station_media import verify as radio
     return {
         "classes.dex": (("PatchComposeMediaDrawOrder", media), ("PatchLibraryFocusScroll", libfocus)),
         MAIN_ACTIVITY_DEX: (("PatchLyricsControlsAutohide", lyrics),),
+        "classes3.dex": (("PatchRadioStationMedia", radio),),
     }
 
 
@@ -109,7 +112,10 @@ def advance(prior, output, editor, bt, jar, java):
         stages = native_stages()
         require(stages.keys() == CHANGED_NATIVE, "Missing or unexpected U24 native pipeline")
         for name, sequence in stages.items():
-            patched = apply_stages(work / name, work, bt, editor, java, sequence)
+            original = work / name
+            patched = apply_stages(original, work, bt, editor, java, sequence)
+            if name == "classes3.dex":
+                verify_atmos_preserved(bt, original, patched)
             replacements[name] = patched.read_bytes()
             refs.update(bridge_references(replacements[name]))
         companion = compile_navigation(java, bt, jar, work, refs)

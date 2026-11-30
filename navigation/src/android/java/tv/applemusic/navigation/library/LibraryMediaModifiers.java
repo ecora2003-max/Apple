@@ -7,14 +7,15 @@ import java.lang.reflect.Method;
 
 /** Optional presentation for the 1614 native media item and its private CombinedClickable source. */
 final class LibraryMediaModifiers {
-    private final Object zIndexOne;
+    private final LibraryCardElevation elevation;
     private final Class<?> source, clickElement, focus, unfocus;
     private final Constructor<?> nativeSource, clickable;
     private final Method tryEmit, emit;
 
     LibraryMediaModifiers(PinnedLibraryApi api) throws ReflectiveOperationException {
         // R8 specialized this native ZIndexElement constructor to the constant 1f.
-        zIndexOne = api.type("O0.n").getConstructor().newInstance();
+        Object one = api.type("O0.n").getConstructor().newInstance();
+        elevation = new LibraryCardElevation(api.then, api.value, one);
         source = api.type("Q.k");
         nativeSource = api.type("Q.l").getConstructor();
         Class<?> interaction = api.type("Q.j");
@@ -29,8 +30,12 @@ final class LibraryMediaModifiers {
         clickable.setAccessible(true);
     }
 
-    Object raise(Object modifier, Object raisedState, PinnedLibraryApi api) throws ReflectiveOperationException {
-        return Boolean.TRUE.equals(api.value.invoke(raisedState)) ? api.then.invoke(modifier, zIndexOne) : modifier;
+    Object raise(Object modifier, Object raisedState, java.util.List<Object> dragKeys) {
+        try {
+            return elevation.apply(modifier, raisedState, dragKeys);
+        } catch (ReflectiveOperationException | RuntimeException stale) {
+            return modifier;
+        }
     }
 
     Object source(PinnedLibraryApi api) throws ReflectiveOperationException {

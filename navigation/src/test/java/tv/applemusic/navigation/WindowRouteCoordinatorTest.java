@@ -12,6 +12,8 @@ import tv.applemusic.navigation.NavigationGraph.Layout;
 import tv.applemusic.navigation.NavigationGraph.Node;
 import tv.applemusic.navigation.mode.ViewportReadingMode;
 import tv.applemusic.navigation.feed.RadioActionOrder;
+import tv.applemusic.navigation.feed.EditorialShelfOrder;
+import tv.applemusic.navigation.feed.FeedReturnPoint;
 import tv.applemusic.navigation.position.PositionController;
 import tv.applemusic.navigation.input.InputRouter;
 import tv.applemusic.navigation.library.LibraryLayout;
@@ -134,6 +136,7 @@ public final class WindowRouteCoordinatorTest {
         nativeBoundaryOnlyWithoutRegisteredMoveOrHold();
         partialContentRequiresExactRememberedTopEntry();
         radioStartsAtItsFirstNativeInterval();
+        radioStationShelfReturnsAfterNativeCombinedOk();
         readingViewportKeepsOuterRegionsAndPressesIsolated();
         absentRegionBoundaryRequiresConfirmedNativeTarget();
         System.out.println("WindowRouteCoordinatorTest: cross-region model scenarios passed");
@@ -163,6 +166,43 @@ public final class WindowRouteCoordinatorTest {
                 check(actions.controls.get(actions.key("first")).clicks == 0, "Down cannot activate Radio");
             }
         }
+    }
+
+    private static void radioStationShelfReturnsAfterNativeCombinedOk() {
+        Window window = new Window();
+        Region top = new Region(window, "top", "tabs", "radio");
+        Region stations = new Region(window, "radio:station-shelves", "station-cards", "station-a", "station-b");
+        Key first = stations.key("station-a"), second = stations.key("station-b");
+        WindowRouteCoordinator.Handle toolbar = window.regions.registerTop(top.graph(Layout.HORIZONTAL, "radio"),
+                top.adapter, top.key("radio"));
+        top.nativeFocus("radio", toolbar);
+        Object fragment = new Object();
+        FeedReturnPoint point = new FeedReturnPoint(fragment, window);
+        EditorialShelfOrder.Section shelf =
+                new EditorialShelfOrder.Section(null, Arrays.asList(first, second));
+        java.util.NavigableMap<Integer, EditorialShelfOrder.Section> sections = new java.util.TreeMap<>();
+        sections.put(1, shelf);
+        NavigationGraph graph = EditorialShelfOrder.graph(stations.route, stations.scope, sections);
+        WindowRouteCoordinator.Exits exits = new WindowRouteCoordinator.Exits(Arrays.asList(first, second),
+                Collections.singleton(first.group), Collections.emptySet(), Collections.emptySet(), null, Arrays.asList(first, second),
+                Collections.emptyMap(), key -> {
+                    point.capture(fragment, window, key, window.regions.capture());
+                    return true;
+                }, true);
+        window.regions.registerContent(graph, stations.adapter, first, exits);
+        move(window, Direction.DOWN, false, first);
+        move(window, Direction.RIGHT, false, second);
+        InputRouter router = window.session.router();
+        check(!router.handle(InputRouter.Key.OK, InputRouter.Phase.DOWN, 50), "original station receives OK");
+        check(!router.handle(InputRouter.Key.OK, InputRouter.Phase.REPEAT, 650), "original station receives held OK");
+        check(!router.handle(InputRouter.Key.OK, InputRouter.Phase.UP, 750), "original station receives release");
+        check(stations.controls.get(second).clicks == 0, "companion does not duplicate the station callback");
+        point.obscured(fragment, window);
+        NavigationHistory.Frame saved = point.ready(fragment, window, graph.regionKeys()::contains);
+        check(saved != null && second.equals(saved.focus.key), "native return preserves the exact station identity");
+        move(window, Direction.UP, true, top.key("radio"));
+        window.regions.restore(saved);
+        check(second.equals(window.session.focus().confirmedFocus()), "Back returns to the original station");
     }
 
     /** Characterizes W20 for a proposed asynchronous error overlay. Run only on explicit request. */

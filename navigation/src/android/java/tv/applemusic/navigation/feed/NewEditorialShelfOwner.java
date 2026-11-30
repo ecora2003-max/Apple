@@ -45,6 +45,7 @@ public final class NewEditorialShelfOwner {
     private static final int REMEMBER_LIST = 0x32a27d65;
     private static final int REMEMBER_ROW = 0x266a61d7;
     private static final int REMEMBER_PAGE = 0x4d7fdcb0;
+    private static final int REMEMBER_LINK = 0x32611ac8;
     private static final int REMEMBER_HEADING = 0x6ba83196;
     private static final List<Source> SOURCES = new ArrayList<>();
     private static final Map<Activity, NewEditorialPage> PAGES = new WeakHashMap<>();
@@ -90,6 +91,7 @@ public final class NewEditorialShelfOwner {
                     api.remember.invoke(composer, page.observer);
                 }
                 page.update((List<?>) rows, prefix, accountAvailable && notificationHidden);
+                page.linkAction(field(renderer, "d"));
                 if (api.position != null) page.gapDp = api.position.gapDp(composer, api.consume);
                 PAGES.put(activity, page);
             } finally {
@@ -98,6 +100,14 @@ public final class NewEditorialShelfOwner {
         } catch (ReflectiveOperationException | RuntimeException error) {
             Log.w(LOG, "Native New editorial outer list unavailable", error);
         }
+    }
+
+    static NewEditorialPage radioPage(Activity activity, View view, Object state, NativeFeedOrigin origin,
+            Object composer) throws ReflectiveOperationException {
+        if (api == null) api = new Api(composer.getClass().getClassLoader());
+        NewEditorialPage page = new NewEditorialPage(activity, view, state, api.outerReveal, origin, RadioStationMedia.ROUTE);
+        if (api.position != null) page.gapDp = api.position.gapDp(composer, api.consume);
+        return page;
     }
 
     static void forgetPage(NewEditorialPage page) {
@@ -122,19 +132,57 @@ public final class NewEditorialShelfOwner {
         }
     }
 
-    /** Extends only the New heading click bound by the original room-link callback. */
-    public static Object heading(Object modifier, Object route, Object click, Object composer) {
-        if (!mainThread() || route == null || click == null || !"O9.k".equals(route.getClass().getName())) {
+    /** Ub.F supplies the original O9.j action and the exact clickable wrapper used by the live button. */
+    static Object link(Object modifier, Object action, Object click, Object composer) {
+        if (api == null || click == null || composer == null) return modifier;
+        try {
+            Object window = api.consume.invoke(composer, api.localActivity);
+            Object surface = api.consume.invoke(composer, api.localView);
+            if (!(window instanceof Activity) || !(surface instanceof View) || !television((Activity) window)) return modifier;
+            View view = (View) surface;
+            NewEditorialPage page = PAGES.get((Activity) window);
+            Object items = field(action, "c");
+            if (page == null || !(items instanceof List)) return modifier;
+            int slot = action.getClass().getField("d").getInt(action);
+            int index = action.getClass().getField("b").getInt(action);
+            EditorialLinkColumn column = page.column(view, slot, (List<?>) items, index, field(action, "a"));
+            if (column == null) return modifier;
+            api.start.invoke(composer, REMEMBER_LINK);
+            try {
+                Link link = remembered(composer, Link.class);
+                if (link == null || link.page != page || link.column != column || link.index != index
+                        || link.items != items || link.view.get() != view) {
+                    link = new Link(column, index, (List<?>) items, page, view, click);
+                    api.remember.invoke(composer, link.observer);
+                } else link.click = click;
+                Object requested = api.requesterModifier.invoke(null, modifier, link.requester);
+                Object observed = api.focusModifier.invoke(null, requested, link.focus);
+                observed = link.bounds.observe(observed);
+                return Boolean.TRUE.equals(api.getState.invoke(link.tint)) && !view.isInTouchMode()
+                        ? RadioFeaturedOwner.focusedButton(observed, composer.getClass().getClassLoader()) : observed;
+            } finally {
+                api.end.invoke(composer);
+            }
+        } catch (ReflectiveOperationException | RuntimeException failure) {
+            Log.w(LOG, "Original New editorial link unavailable", failure);
             return modifier;
         }
-        Source source = findHeading(route);
-        if (source == null || api == null) return modifier;
+    }
+
+    /** Extends only the New heading click bound by the original room-link callback. */
+    public static Object heading(Object modifier, Object route, Object click, Object composer) {
+        if (!mainThread() || route == null || click == null || api == null) return modifier;
+        String owner = route.getClass().getName();
+        if (!"O9.k".equals(owner) && !"oa.q".equals(owner)) return modifier;
         try {
             Object nativeActivity = api.consume.invoke(composer, api.localActivity);
             Object nativeView = api.consume.invoke(composer, api.localView);
             if (!(nativeActivity instanceof Activity) || !(nativeView instanceof View)) return modifier;
-            NewEditorialPage page = PAGES.get((Activity) nativeActivity);
             View view = (View) nativeView;
+            Source source = "oa.q".equals(owner) ? RadioStationMedia.heading((Activity) nativeActivity, view, route)
+                    : findHeading(route);
+            if (source == null) return modifier;
+            NewEditorialPage page = source.radio == null ? PAGES.get((Activity) nativeActivity) : source.radio.page;
             if (page == null || page.indexOf(source.section.get(), view) < 0) return modifier;
             api.start.invoke(composer, REMEMBER_HEADING);
             try {
@@ -171,8 +219,10 @@ public final class NewEditorialShelfOwner {
     public static void pager(Object renderer, Object composer) {
         if (!mainThread() || renderer == null) return;
         try {
-            Source source = find(field(renderer, "j"));
-            if (source == null || renderer.getClass().getField("g").getInt(renderer) != 1) return;
+            Object callback = field(renderer, "j");
+            boolean station = callback != null && "oa.v".equals(callback.getClass().getName());
+            Source source = station ? null : find(callback);
+            if ((!station && source == null) || renderer.getClass().getField("g").getInt(renderer) != 1) return;
             Object rows = field(renderer, "f");
             Object state = field(renderer, "b");
             if (!(rows instanceof List) || state == null) return;
@@ -182,12 +232,18 @@ public final class NewEditorialShelfOwner {
             if (!(activity instanceof Activity) || !(nativeView instanceof View)) return;
             Activity window = (Activity) activity;
             if (!television(window)) return;
+            if (station) {
+                if (renderer.getClass().getField("l").getBoolean(renderer)) return;
+                source = RadioStationMedia.pager(window, (View) nativeView, callback, rows);
+                if (source == null) return;
+            }
             source.activity = new WeakReference<>(window);
             source.updateModel((List<?>) rows);
             if (source.ids.isEmpty() || !source.inWindow((View) nativeView)) return;
-            NewEditorialPage page = PAGES.get(window);
+            NewEditorialPage page = station ? source.radio.page : PAGES.get(window);
             int sectionIndex = page == null || source.linkedHeading && source.heading.get() == null
                     ? -1 : page.indexOf(source.section.get(), (View) nativeView);
+            if (station && sectionIndex < 0) return;
             rememberList(source, state, composer, (View) nativeView, sectionIndex < 0 ? null : page, sectionIndex);
         } catch (ReflectiveOperationException | RuntimeException error) {
             Log.w(LOG, "Native New editorial pager unavailable", error);
@@ -225,25 +281,30 @@ public final class NewEditorialShelfOwner {
             if (binding == null || index < 0 || index >= source.ids.size() || !(original instanceof List)
                     || ((List<?>) original).size() != source.ids.size()
                     || ((List<?>) original).get(index) != field(action, "e")) return modifier;
-            api.start.invoke(composer, REMEMBER_ROW);
-            try {
-                NavigationGraph.Key key = source.ids.get(index);
-                Row row = remembered(composer, Row.class);
-                if (row == null || row.list != binding || !row.key.equals(key) || row.index != index) {
-                    row = new Row(binding, key, index, action);
-                    api.remember.invoke(composer, row.observer);
-                } else {
-                    row.action = action;
-                }
-                Object requested = api.requesterModifier.invoke(null, modifier, row.requester);
-                Object observed = api.focusModifier.invoke(null, requested, row.focus);
-                return api.graphics.invoke(null, row.bounds.observe(observed), row.layer);
-            } finally {
-                api.end.invoke(composer);
-            }
+            return decorateRow(modifier, action, composer, source, binding, index);
         } catch (ReflectiveOperationException | RuntimeException error) {
             Log.w(LOG, "Native New editorial row unavailable", error);
             return modifier;
+        }
+    }
+
+    static Object decorateRow(Object modifier, Object action, Object composer, Source source,
+            ListBinding binding, int index) throws ReflectiveOperationException {
+        api.start.invoke(composer, REMEMBER_ROW);
+        try {
+            NavigationGraph.Key key = source.ids.get(index);
+            Row row = remembered(composer, Row.class);
+            if (row == null || row.list != binding || !row.key.equals(key) || row.index != index) {
+                row = new Row(binding, key, index, action);
+                api.remember.invoke(composer, row.observer);
+            } else {
+                row.action = action;
+            }
+            Object requested = api.requesterModifier.invoke(null, modifier, row.requester);
+            Object observed = api.focusModifier.invoke(null, requested, row.focus);
+            return api.graphics.invoke(null, row.bounds.observe(observed), row.layer);
+        } finally {
+            api.end.invoke(composer);
         }
     }
 
@@ -288,13 +349,19 @@ public final class NewEditorialShelfOwner {
         WeakReference<Activity> activity = new WeakReference<>(null);
         final WeakReference<Object> section, callback, headingAction;
         final String group;
+        final RadioStationMedia radio;
         final boolean linkedHeading;
         WeakReference<ListBinding> binding = new WeakReference<>(null);
         WeakReference<Heading> heading = new WeakReference<>(null);
         List<NavigationGraph.Key> ids = Collections.emptyList();
 
         Source(String editorialId, Object section, Object callback, Object headingAction) {
-            group = ROUTE + ":" + editorialId;
+            this(editorialId, section, callback, headingAction, null);
+        }
+
+        Source(String editorialId, Object section, Object callback, Object headingAction, RadioStationMedia radio) {
+            this.radio = radio;
+            group = (radio == null ? ROUTE : RadioStationMedia.ROUTE) + ":" + editorialId;
             this.section = new WeakReference<>(section);
             this.callback = new WeakReference<>(callback);
             this.linkedHeading = headingAction != null;
@@ -311,8 +378,8 @@ public final class NewEditorialShelfOwner {
             List<NavigationGraph.Key> keys = new ArrayList<>();
             Set<String> ids = new HashSet<>();
             for (Object row : next) {
-                Object id = row != null && "com.apple.android.music.mediaapi.models.EditorialElement"
-                        .equals(row.getClass().getName()) ? call(row, "getId") : null;
+                Object id = row != null && (radio != null || "com.apple.android.music.mediaapi.models.EditorialElement"
+                        .equals(row.getClass().getName())) ? call(row, "getId") : null;
                 if (!(id instanceof String) || ((String) id).isEmpty() || !ids.add((String) id)) {
                     // A later live snapshot can restore the route when native IDs are unambiguous.
                     this.ids = Collections.emptyList();
@@ -324,8 +391,7 @@ public final class NewEditorialShelfOwner {
         }
     }
 
-    static final class Heading extends Lifecycle {
-        final Source source;
+    abstract static class TextControl extends Lifecycle {
         final NewEditorialPage page;
         final WeakReference<View> view;
         final NavigationGraph.Key key;
@@ -335,12 +401,12 @@ public final class NewEditorialShelfOwner {
         NativeComposeControl control;
         boolean focused;
 
-        Heading(Source source, NewEditorialPage page, View view, Object click) throws ReflectiveOperationException {
-            this.source = source;
+        TextControl(NavigationGraph.Key key, NewEditorialPage page, View view, Object click)
+                throws ReflectiveOperationException {
+            this.key = key;
             this.page = page;
             this.view = new WeakReference<>(view);
             this.click = click;
-            key = new NavigationGraph.Key(source.group + ":heading", "title");
             requester = api.requester.getConstructor().newInstance();
             tint = api.createState.invoke(null, false);
             focus = api.callback((proxy, method, args) -> {
@@ -355,15 +421,11 @@ public final class NewEditorialShelfOwner {
         @Override void attached() { page.post(); }
         @Override void detached() { close(); page.post(); }
 
-        boolean usable() {
-            View surface = view.get();
-            return live && page.live && surface != null && surface.isAttachedToWindow() && surface.isShown()
-                    && source.heading.get() == this && page.indexOf(source.section.get(), surface) >= 0;
-        }
+        abstract boolean usable();
 
         void bind(RegisteredComponentAdapter adapter) {
             if (control != null || !usable()) return;
-            control = new NativeComposeControl(adapter, key, ROUTE, SCOPE, this::usable, this::activate,
+            control = new NativeComposeControl(adapter, key, page.route, SCOPE, this::usable, this::activate,
                     new PinnedComposeRequester(requester));
             control.onFocusChanged(focused);
         }
@@ -375,7 +437,7 @@ public final class NewEditorialShelfOwner {
                 api.action.invoke(click);
                 return true;
             } catch (ReflectiveOperationException | RuntimeException error) {
-                Log.w(LOG, "Original New editorial heading failed", error);
+                Log.w(LOG, "Original New editorial action failed", error);
                 return false;
             }
         }
@@ -383,6 +445,42 @@ public final class NewEditorialShelfOwner {
         void close() {
             if (control != null) control.close();
             control = null;
+        }
+    }
+
+    static final class Heading extends TextControl {
+        final Source source;
+        Heading(Source source, NewEditorialPage page, View view, Object click) throws ReflectiveOperationException {
+            super(new NavigationGraph.Key(source.group + ":heading", "title"), page, view, click);
+            this.source = source;
+        }
+
+        @Override
+        boolean usable() {
+            View surface = view.get();
+            return live && page.live && surface != null && surface.isAttachedToWindow() && surface.isShown()
+                    && source.heading.get() == this && page.indexOf(source.section.get(), surface) >= 0;
+        }
+
+    }
+
+    static final class Link extends TextControl {
+        final EditorialLinkColumn column;
+        final int index;
+        final List<?> items;
+
+        Link(EditorialLinkColumn column, int index, List<?> items, NewEditorialPage page, View view, Object click)
+                throws ReflectiveOperationException {
+            super(column.model.cards.get(index), page, view, click);
+            this.column = column;
+            this.index = index;
+            this.items = items;
+        }
+
+        @Override void attached() { page.mount(this); }
+        @Override void detached() { close(); page.unmount(this); }
+        @Override boolean usable() {
+            return live && page.owns(this) && column.current(items);
         }
     }
 
@@ -628,13 +726,16 @@ public final class NewEditorialShelfOwner {
         }
 
         boolean usable() {
-            return live && list.live && index < list.source.ids.size()
+            return live && list.live && (list.source.radio == null
+                    || list.source.radio.currentRow(list.source, action, index, key.item) && bounds.attached())
+                    && index < list.source.ids.size()
                     && key.equals(list.source.ids.get(index));
         }
 
         void bind(RegisteredComponentAdapter adapter) {
             if (control != null || !usable()) return;
-            control = new NativeComposeControl(adapter, key, ROUTE, SCOPE, this::usable, this::activate,
+            String route = list.page == null ? ROUTE : list.page.route;
+            control = new NativeComposeControl(adapter, key, route, SCOPE, this::usable, this::activate,
                     new PinnedComposeRequester(requester));
             control.onFocusChanged(focused);
             list.container.onItemBound(key, index);
@@ -669,6 +770,14 @@ public final class NewEditorialShelfOwner {
                 return api.unit;
             });
         }
+
+        boolean attached() {
+            Object value = coordinates.get();
+            if (value == null || api.position == null) return false;
+            try { return Boolean.TRUE.equals(api.position.attached.invoke(value)); }
+            catch (ReflectiveOperationException detached) { return false; }
+        }
+
 
         Object observe(Object modifier) throws ReflectiveOperationException {
             return api.position == null ? modifier : api.position.onPlaced.invoke(null, modifier, placed);

@@ -60,6 +60,7 @@ public final class RadioFeedActions implements InvocationHandler, RegisteredComp
     private boolean live, posted, initialEntryOnly;
     private Pending pending;
     private NativeFeedOrigin.Watch visibility;
+    private RadioStationMedia stations;
 
     private RadioFeedActions(Activity activity, View view, Object state, Object renderer, NativeFeedOrigin origin) {
         this.activity = new WeakReference<>(activity);
@@ -91,6 +92,12 @@ public final class RadioFeedActions implements InvocationHandler, RegisteredComp
                 RadioFeedActions page = remembered instanceof RadioFeedActions ? (RadioFeedActions) remembered : null;
                 if (page == null || page.state != state || page.view.get() != view || page.origin != origin) {
                     page = new RadioFeedActions(activity, view, state, renderer, origin);
+                    if (origin != null) {
+                        try { page.stations = new RadioStationMedia(activity, view, state, origin, composer); }
+                        catch (ReflectiveOperationException | RuntimeException unavailable) {
+                            Log.w(LOG, "Native Radio station pager unavailable", unavailable);
+                        }
+                    }
                     api.remember.invoke(composer, page.observer);
                 } else if (page.renderer.get() != renderer) {
                     PAGES.remove(page.renderer.get(), page);
@@ -170,6 +177,7 @@ public final class RadioFeedActions implements InvocationHandler, RegisteredComp
             for (Column column : next.columns.values()) next.keys.addAll(column.keys);
             next.page.model = next;
             next.page.post();
+            if (next.page.stations != null) next.page.stations.update(scope, next.size, next.plainPrefix);
         } catch (ReflectiveOperationException | RuntimeException error) {
             Log.w(LOG, "Native Radio model commit unavailable", error);
         }
@@ -196,12 +204,14 @@ public final class RadioFeedActions implements InvocationHandler, RegisteredComp
             case "toString": return "NativeRadioFeedActions";
             case "d":
                 live = true;
+                if (stations != null) stations.attach();
                 if (origin != null) visibility = origin.watch(view.get(), this::post);
                 post();
                 return null;
             case "e":
             case "f":
                 live = false;
+                if (stations != null) stations.close();
                 if (visibility != null) {
                     visibility.check();
                     visibility.close();

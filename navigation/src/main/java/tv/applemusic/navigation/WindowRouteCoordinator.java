@@ -70,7 +70,7 @@ public final class WindowRouteCoordinator {
             this(shortUp, heldUpGroups, shortDown, heldDownGroups, activeTabDown, nativeOkKeys,
                     nativeDirections, beforeNativeOk, true);
         }
-        private Exits(Collection<Key> shortUp, Collection<String> heldUpGroups,
+        public Exits(Collection<Key> shortUp, Collection<String> heldUpGroups,
                 Collection<Key> shortDown, Collection<String> heldDownGroups, Key activeTabDown,
                 Collection<Key> nativeOkKeys, Map<Key, ? extends Collection<Direction>> nativeDirections,
                 Predicate<Key> beforeNativeOk, boolean initialTopEntry) {
