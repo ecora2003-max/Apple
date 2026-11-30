@@ -25,7 +25,9 @@ public final class LibraryPinEditLayoutTest {
         assert ltr.slots.get(key("e")).index == 11;
         assert move(ltr, "a", RIGHT).equals(key("b"));
         assert move(ltr, "b", DOWN).equals(key("d"));
-        assert ltr.graph.move(key("e"), RIGHT, false, ignored -> null) == null;
+        assert ltr.destination(key("e"), RIGHT) == null;
+        assert ltr.destination(key("missing"), DOWN) == null;
+        assert ltr.slots.get(move(ltr, "b", DOWN)).index == ltr.slots.get(key("d")).index;
         LibraryPinEditLayout rtl = layout(true, "a", "b", "c", "d", "e");
         assert move(rtl, "a", LEFT).equals(key("b"));
         assert move(rtl, "b", DOWN).equals(key("d"));
@@ -65,6 +67,6 @@ public final class LibraryPinEditLayoutTest {
     }
 
     private static Key move(LibraryPinEditLayout layout, String id, Direction direction) {
-        return layout.graph.move(key(id), direction, false, ignored -> null).node.key;
+        return layout.destination(key(id), direction);
     }
 }

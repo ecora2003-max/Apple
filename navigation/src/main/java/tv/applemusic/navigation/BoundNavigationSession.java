@@ -112,6 +112,11 @@ public final class BoundNavigationSession {
         return isActive(scope) && !isSuspended() && focus.isBound();
     }
 
+    /** Native code may act only during this exact handoff in the current window. */
+    boolean ownsNativeInput(Scope scope) {
+        return isActive(scope) && !windowSuspended && nativeScope == scope;
+    }
+
     public void nativeFocus(Scope scope, NavigationGraph.Key key) {
         if (isInputOwned(scope)) {
             focus.adoptNativeFocus(scope.graph.route, scope.graph.scope, key);

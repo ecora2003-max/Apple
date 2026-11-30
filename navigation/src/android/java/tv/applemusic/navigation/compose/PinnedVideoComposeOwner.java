@@ -16,6 +16,7 @@ import java.util.EnumMap;
 import java.util.EnumSet;
 import java.util.HashMap;
 import java.util.IdentityHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.function.Consumer;
 
@@ -49,7 +50,7 @@ public final class PinnedVideoComposeOwner implements View.OnAttachStateChangeLi
     private final Activity activity;
     private final View host;
     private Object model;
-    private Method visible, show, resetFade, cancelFade, options;
+    private Method visible, show, resetFade, cancelFade, options, optionsMenu, languageTracks, subtitleTracks;
     private final EnumMap<Action, Entry> entries = new EnumMap<>(Action.class);
     private final NativeEditMode seekMode = new NativeEditMode();
     private final Runnable sync = this::sync;
@@ -85,6 +86,9 @@ public final class PinnedVideoComposeOwner implements View.OnAttachStateChangeLi
         resetFade = type.getMethod("resetFadePlayerControlsJob");
         cancelFade = type.getMethod("cancelFadePlayerControlsJob");
         options = type.getMethod("getShowBottomSheet");
+        optionsMenu = type.getMethod("getBottomSheetMenuId");
+        languageTracks = type.getMethod("getLanguageTracks");
+        subtitleTracks = type.getMethod("getSubtitleTracks");
     }
 
     /** The exact ComposeView from the activity binding, prior to its original setContent call. */
@@ -156,6 +160,25 @@ public final class PinnedVideoComposeOwner implements View.OnAttachStateChangeLi
         return decorate(Action.PROGRESS, modifier, preview, finish, composer, enabled);
     }
 
+    static PinnedVideoComposeOwner composingVideo(Object composer) throws ReflectiveOperationException {
+        if (Looper.myLooper() != Looper.getMainLooper() || OWNERS.isEmpty()) return null;
+        if (api == null) api = new Api(composer.getClass().getClassLoader());
+        return OWNERS.get(api.consume.invoke(composer, api.localActivity));
+    }
+
+    static Api composeApi() { return api; }
+
+    int currentOptionsMenu() {
+        if (closed || optionsMenu == null || !optionsOpen()) return 0;
+        Object menu = call(optionsMenu);
+        return menu instanceof Integer ? (Integer) menu : 0;
+    }
+
+    List<?> currentOptionTracks(boolean subtitles) {
+        Object value = call(subtitles ? subtitleTracks : languageTracks);
+        return value instanceof List<?> ? (List<?>) value : null;
+    }
+
     private static Object decorate(Action role, Object modifier, Object action, Object composer, boolean enabled) {
         return decorate(role, modifier, action, null, composer, enabled);
     }
@@ -165,8 +188,7 @@ public final class PinnedVideoComposeOwner implements View.OnAttachStateChangeLi
         if (Looper.myLooper() != Looper.getMainLooper() || OWNERS.isEmpty()) return modifier;
         PinnedVideoComposeOwner owner = null;
         try {
-            if (api == null) api = new Api(composer.getClass().getClassLoader());
-            owner = OWNERS.get(api.consume.invoke(composer, api.localActivity));
+            owner = composingVideo(composer);
             if (owner == null || owner.closed || role != Action.PROGRESS && !api.actionType.isInstance(action)) {
                 return modifier;
             }
@@ -569,10 +591,10 @@ public final class PinnedVideoComposeOwner implements View.OnAttachStateChangeLi
         }
     }
 
-    private static final class Api {
+    static final class Api {
         final Class<?> actionType, observerType, requesterType;
         final Method start, read, write, end, consume, requestModifier, eventModifier, actionInvoke, attached;
-        final Object localActivity, active, captured;
+        final Object localActivity, localView, active, captured;
         final PinnedTopDraw.Api drawing;
 
         Api(ClassLoader loader) throws ReflectiveOperationException {
@@ -583,6 +605,8 @@ public final class PinnedVideoComposeOwner implements View.OnAttachStateChangeLi
             actionType = Class.forName("pi.a", false, loader);
             observerType = Class.forName("z0.Z0", false, loader);
             requesterType = Class.forName("T0.A", false, loader);
+            localView = Class.forName("androidx.compose.ui.platform.AndroidCompositionLocals_androidKt", false, loader)
+                    .getField("f").get(null);
             active = state.getField("Active").get(null);
             captured = state.getField("Captured").get(null);
             start = composer.getMethod("P", int.class);

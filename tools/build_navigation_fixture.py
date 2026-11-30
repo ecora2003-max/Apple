@@ -73,9 +73,13 @@ from verify_compose_artist_grid import verify as verify_artist_grid, MODEL as AR
 from verify_video_track_options import verify_video_track_options
 from verify_library_category_reorder import verify_library_category_reorder
 from verify_library_reorder_arity import verify_library_reorder_arity
+from verify_library_pin_reorder import verify_library_pin_reorder
 from verify_linked_apps_settings_owner import verify_linked_apps_settings_owner
 from verify_diagnostics_reading_owner import verify_diagnostics_reading_owner
 from verify_top_leading_action import verify_top_leading_action
+from verify_video_track_sheet import verify_video_track_sheet
+from verify_video_subtitle_settings import verify_video_subtitle_settings
+from verify_audio_quality_flow_order import verify_audio_quality_flow_order
 from verify_audio_quality_confirmation_owner import verify_audio_quality_confirmation_window, verify_audio_quality_confirmation_button
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -481,16 +485,30 @@ def patch_fixture(fixture, output, apkeditor, build_tools, android_jar, java, wo
     verify_linked_apps_settings_owner(build_tools, grid_three, linked_three)
     execute_patcher("PatchDiagnosticsReadingOwner", linked_three, diag_three)
     verify_diagnostics_reading_owner(build_tools, linked_three, diag_three)
-    verify_library_category_reorder(build_tools, quality_one, grid_two, material_four)
-    verify_atmos_preserved(build_tools, original_search, diag_three)
-    verify_modal_window_contract(build_tools, quality_one, grid_two, material_four)
-    replacements = {"classes.dex": quality_one.read_bytes(), "classes2.dex": grid_two.read_bytes(),
-                    "classes3.dex": diag_three.read_bytes()}
+    flow_one, sheet_one, sheet_two, sheet_three = (work / "quality-flow.dex", work / "video-dialog.dex",
+                                                        work / "video-sheet-row.dex", work / "video-sheet-layout.dex")
+    execute_patcher("PatchAudioQualityFlowOrder", quality_one, flow_one)
+    verify_audio_quality_flow_order(build_tools, quality_one, flow_one)
+    execute_patcher("PatchVideoTrackSheet", "dialog", flow_one, sheet_one)
+    verify_video_track_sheet(build_tools, "dialog", flow_one, sheet_one)
+    execute_patcher("PatchVideoTrackSheet", "row", grid_two, sheet_two)
+    verify_video_track_sheet(build_tools, "row", grid_two, sheet_two)
+    execute_patcher("PatchVideoTrackSheet", "layout", diag_three, sheet_three)
+    verify_video_track_sheet(build_tools, "layout", diag_three, sheet_three)
+    subtitle_two = work / "video-subtitle-settings.dex"
+    execute_patcher("PatchVideoSubtitleSettings", sheet_two, subtitle_two)
+    verify_video_subtitle_settings(build_tools, sheet_two, subtitle_two)
+    verify_library_category_reorder(build_tools, sheet_one, subtitle_two, material_four)
+    verify_library_pin_reorder(build_tools, subtitle_two)
+    verify_atmos_preserved(build_tools, original_search, sheet_three)
+    verify_modal_window_contract(build_tools, sheet_one, subtitle_two, material_four)
+    replacements = {"classes.dex": sheet_one.read_bytes(), "classes2.dex": subtitle_two.read_bytes(),
+                    "classes3.dex": sheet_three.read_bytes()}
     references = set()
     for payload in replacements.values():
         references.update(bridge_references(payload))
     companion = compile_navigation(java, build_tools, android_jar, work, references)
-    verify_library_reorder_arity(build_tools, work / "dex" / "classes.dex")
+    verify_library_reorder_arity(build_tools, work / "dex" / "classes.dex", shared=True)
     replacements["classes5.dex"] = companion
     print(f"Verified {len(references)} exact native-to-companion method descriptors.", flush=True)
     for name, payload in replacements.items():

@@ -212,17 +212,23 @@ public final class ArtistContentOwner implements View.OnAttachStateChangeListene
 
     /** The one-native-item-per-entity branch of Rb.S3, after its optional title item. */
     public static void tracks(Object scope, Object factory, Object renderer) {
-        if (renderer == null || factory == null || !"Rb.P3".equals(renderer.getClass().getName())
-                || !"Rb.L3".equals(factory.getClass().getName())) return;
+        if (!type(renderer, "Rb.P3") || !type(factory, "Rb.L3")
+                || Looper.myLooper() != Looper.getMainLooper()) return;
         try {
             Object callback = field(renderer, "e");
-            if (!"la.s".equals(callback.getClass().getName())) return;
+            boolean ordinarySection = type(callback, "la.n");
+            if (!ordinarySection && !type(callback, "la.s")) return;
             ArtistContentOwner owner = forCallbacks(field(callback, "a"));
             if (owner == null || owner.builder != scope || !owner.collecting) return;
+            int first = itemCount(scope);
+            if (ordinarySection) {
+                Target heading = owner.shelves.declareSingleColumn(renderer, factory, callback, first);
+                if (heading != null) tag(owner.shelves.gridHeadingAction(), owner, heading.key);
+                return;
+            }
             List<?> media = (List<?>) field(renderer, "c");
             if (field(factory, "c") != media) return;
             Method keyAt = factory.getClass().getMethod("invoke", Object.class);
-            int first = itemCount(scope);
             for (int offset = 0; offset < media.size(); offset++) {
                 Object entity = media.get(offset);
                 String id = (String) entity.getClass().getMethod("getId").invoke(entity);

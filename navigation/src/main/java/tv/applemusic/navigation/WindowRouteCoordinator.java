@@ -271,6 +271,11 @@ public final class WindowRouteCoordinator {
                 && handle.graph.available(session.focus().logicalFocus()) != null;
     }
 
+    /** A delayed native action cannot run under another route, panel, or modal suspension. */
+    public boolean ownsNativeInput(Handle handle) {
+        return isVisibleRegion(handle) && handoff == handle && session.ownsNativeInput(scope);
+    }
+
     public void remove(Handle handle) {
         if (!isRegistered(handle)) return;
         if (handle == panel) {

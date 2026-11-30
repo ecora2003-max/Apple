@@ -26,6 +26,7 @@ import java.util.WeakHashMap;
 import java.util.function.Consumer;
 
 import tv.applemusic.navigation.FocusController;
+import tv.applemusic.navigation.NavigationGraph.Direction;
 import tv.applemusic.navigation.NavigationGraph.Key;
 import tv.applemusic.navigation.RegisteredComponentAdapter;
 import tv.applemusic.navigation.WindowRouteCoordinator;
@@ -47,6 +48,7 @@ public final class LibraryPinEditorOwner {
     private static final int GRID_GROUP = 0x132bc464;
     private static final int ITEM_GROUP = 0x132bc465;
     private static final long GRAY = 0xff57575700000000L;
+    private static final long MOVING_GRAY = 0xff79797900000000L;
     private static final Handler MAIN = new Handler(Looper.getMainLooper());
     private static final Map<Object, Owner> OWNERS = new WeakHashMap<>();
     private static PinnedLibraryApi api;
@@ -73,7 +75,7 @@ public final class LibraryPinEditorOwner {
                 if (owner != null) owner.retireAfterComposition();
                 AndroidWindowNavigation window = AndroidWindowNavigation.forActivity((Activity) activity);
                 if (window == null) return;
-                owner = new Owner(grid, window, (Activity) activity);
+                owner = new Owner(fragment, grid, window, (Activity) activity);
                 OWNERS.put(fragment, owner);
             }
             owner.mode = mode;
@@ -100,6 +102,8 @@ public final class LibraryPinEditorOwner {
                 return;
             }
             owner.model = new Snapshot(builder, nativeScope, owner.rtl());
+            owner.reorder.bind(owner.model.renderer, owner.model.factory, owner.model.start, owner.model.rows,
+                    owner.model.layout.slots);
             owner.schedule();
         } catch (ReflectiveOperationException | RuntimeException failure) {
             failed(owner, failure);
@@ -147,8 +151,10 @@ public final class LibraryPinEditorOwner {
             entry.media = media;
             entry.action = action;
             if (entry.attached && active.live.get(key) != entry) active.add(entry);
+            boolean moving = Boolean.TRUE.equals(api.value.invoke(entry.moving));
             Object next = Boolean.TRUE.equals(api.value.invoke(entry.drawing))
-                    ? api.colorBackground.invoke(null, modifier, GRAY, shape) : modifier;
+                    ? api.colorBackground.invoke(null, modifier, moving ? MOVING_GRAY : GRAY, shape) : modifier;
+            next = active.reorder.modifier(next, entry.onKey);
             next = api.position(next, entry.onPosition);
             next = api.requesterHook.invoke(null, next, entry.requester);
             return api.focusEvent.invoke(null, next, entry.onFocus);
@@ -162,6 +168,8 @@ public final class LibraryPinEditorOwner {
         final LibraryPinEditLayout layout;
         final Map<Object, Key> byModel = new IdentityHashMap<>();
         final int start;
+        final Object renderer, factory;
+        final List<?> rows;
 
         Snapshot(Object builder, Object nativeScope, boolean rtl) throws ReflectiveOperationException {
             Object fragment = field(builder, "c");
@@ -170,6 +178,7 @@ public final class LibraryPinEditorOwner {
             int length = (Integer) field(vec, "c");
             List<String> identities = new ArrayList<>();
             List<?> models = null;
+            Object nativeRenderer = null, nativeFactory = null;
             int first = 0;
             for (int i = 0; i < length; i++) {
                 Object interval = intervals[i];
@@ -181,15 +190,19 @@ public final class LibraryPinEditorOwner {
                 models = (List<?>) field(renderer, "a");
                 first = (Integer) field(interval, "a");
                 if (models.size() != (Integer) field(interval, "b")) throw new IllegalStateException("Pin count drift");
-                Object factory = field(methods, "a");
+                nativeRenderer = renderer;
+                nativeFactory = field(methods, "a");
                 for (int local = 0; local < models.size(); local++) {
-                    Object key = api.keyAction.invoke(factory, local);
+                    Object key = api.keyAction.invoke(nativeFactory, local);
                     if (!(key instanceof String) || !((String) key).startsWith("library-pin_item-key-type:"))
                         throw new IllegalStateException("Unexpected native pin key");
                     identities.add((String) key);
                 }
             }
             start = first;
+            renderer = nativeRenderer;
+            factory = nativeFactory;
+            rows = models;
             layout = new LibraryPinEditLayout(identities, first, (Integer) field(builder, "d"), rtl);
             if (models != null) {
                 int index = 0;
@@ -203,8 +216,9 @@ public final class LibraryPinEditorOwner {
         int localIndex(Key key) { return layout.slots.get(key).index - start; }
     }
 
-    private static final class Owner implements InvocationHandler, IndexedContainer.NativeLayout {
+    private static final class Owner implements InvocationHandler, IndexedContainer.NativeLayout, LibraryReorderMode.Host {
         final Object grid, observer;
+        final LibraryReorderMode reorder;
         final Activity activity;
         final WindowRouteCoordinator regions;
         final RegisteredComponentAdapter adapter;
@@ -215,13 +229,15 @@ public final class LibraryPinEditorOwner {
         Snapshot model;
         LibraryPinEditLayout installed;
         WindowRouteCoordinator.Handle handle;
-        boolean attached, hidden, queued, entered, retiring, closed;
+        boolean attached, hidden, queued, entered, retiring, closed, delegatedOk;
 
-        Owner(Object grid, AndroidWindowNavigation window, Activity activity) {
+        Owner(Object fragment, Object grid, AndroidWindowNavigation window, Activity activity)
+                throws ReflectiveOperationException {
             this.grid = grid;
             this.activity = activity;
             observer = remember(this);
             regions = window.session().regions();
+            reorder = new LibraryReorderMode(api, LibraryReorderBinding.Kind.PINS, grid, fragment, regions, this);
             adapter = new RegisteredComponentAdapter(window.session().focus(), new PositionController());
             container = new IndexedContainer(this);
             adapter.registerContainer(GRID, container);
@@ -257,16 +273,26 @@ public final class LibraryPinEditorOwner {
                 for (Entry entry : new ArrayList<>(live.values())) entry.bind();
                 return;
             }
-            boolean changed = !next.sameLayout(installed);
+            boolean changed = !next.sameLayout(installed) || delegatedOk != reorder.available();
+            delegatedOk = reorder.available();
             adapter.setModel(next.slots);
             installed = next;
             for (Entry entry : new ArrayList<>(live.values())) entry.bind();
-            if (handle == null) handle = regions.registerContent(next.graph, adapter, next.first, next.exits);
-            else if (changed) regions.updateContent(handle, next.graph, next.first, next.exits);
+            if (handle == null) handle = regions.registerContent(next.graph, adapter, next.first, next.exits(delegatedOk));
+            else if (changed) regions.updateContent(handle, next.graph, next.first, next.exits(delegatedOk));
             Key current = adapter.nativeFocusedKey();
             if (current != null) regions.focused(handle, current);
             else regions.reconcile();
             if (!entered) entered = current != null || regions.requestEntry(handle);
+            reorder.confirm(current);
+        }
+
+        @Override public WindowRouteCoordinator.Handle region() { return handle; }
+
+        @Override public Key destination(Key from, Direction direction) { return model.layout.destination(from, direction); }
+
+        @Override public boolean visible() {
+            return attached && !closed && !retiring && !hidden && model != null && model.layout == installed;
         }
 
         boolean rtl() {
@@ -281,12 +307,14 @@ public final class LibraryPinEditorOwner {
         }
 
         void remove(Entry entry) {
+            reorder.forget(entry);
             live.remove(entry.key, entry);
             entry.closeControl();
             schedule();
         }
 
         void removeHandle() {
+            reorder.closeScope();
             WindowRouteCoordinator.Handle old = handle;
             handle = null;
             if (old != null) regions.remove(old);
@@ -332,10 +360,10 @@ public final class LibraryPinEditorOwner {
         }
     }
 
-    private static final class Entry implements InvocationHandler, NativeFocusBinding.Component {
+    private static final class Entry implements InvocationHandler, NativeFocusBinding.Component, LibraryReorderMode.Row {
         final Owner owner;
         final Key key;
-        final Object observer, requester, drawing, onFocus;
+        final Object observer, requester, drawing, moving, onFocus, onKey;
         final InvocationHandler onPosition;
         Object action, media;
         NativeComposeControl control;
@@ -347,14 +375,17 @@ public final class LibraryPinEditorOwner {
             observer = remember(this);
             requester = api.requester.getConstructor().newInstance();
             drawing = api.makeState.invoke(null, false);
+            moving = api.makeState.invoke(null, false);
+            onKey = owner.reorder.callback(this);
             onFocus = api.proxy(api.function, (proxy, method, args) -> {
                 focused = args[0] == api.active || args[0] == api.captured;
                 if (control != null) control.onFocusChanged(focused);
+                owner.reorder.focusChanged(this);
                 owner.schedule();
                 return api.unit;
             });
             onPosition = (proxy, method, args) -> {
-                if (!placed) {
+                if (!placed || owner.reorder.waitingForLayout()) {
                     placed = true;
                     owner.schedule();
                 }
@@ -392,7 +423,12 @@ public final class LibraryPinEditorOwner {
             if (previous != null) previous.close();
         }
 
-        boolean usable() {
+        @Override public Key key() { return key; }
+        @Override public boolean focused() { return focused; }
+        @Override public void activate() { removePin(); }
+        @Override public void moving(boolean value) throws ReflectiveOperationException { api.setValue.invoke(moving, value); }
+
+        @Override public boolean usable() {
             return !owner.closed && !owner.retiring && !owner.hidden && attached && placed && owner.live.get(key) == this
                     && owner.model != null && key.equals(owner.model.byModel.get(media)) && action != null;
         }

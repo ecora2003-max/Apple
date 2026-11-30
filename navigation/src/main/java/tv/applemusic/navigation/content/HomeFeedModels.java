@@ -4,6 +4,12 @@ package tv.applemusic.navigation.content;
 final class HomeFeedModels {
     static final String CONTROLLER = "com.apple.android.music.listennow.ListenNowEpoxyController";
     private static final String APP = "com.apple.android.music.";
+    static final String TITLE_MODEL = APP + "G0";
+    static final String TITLE_BINDING = "ka.b";
+    static final String HEADER_MODEL = APP + "x0";
+    static final String HEADER_STATIC_BINDING = APP + "listennow.c";
+    static final String HEADER_PROFILE_BINDING = CONTROLLER + "$t";
+    static final String HEADER_VISIBILITY = APP + "listennow.g";
     static final int HERO_ACTION = 0x7f0a01c3;
 
     enum Shelf { STANDARD, CIRCLE, POWER }

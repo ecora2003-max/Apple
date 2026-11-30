@@ -7,6 +7,7 @@ import java.util.List;
 import java.util.Map;
 
 import tv.applemusic.navigation.NavigationGraph;
+import tv.applemusic.navigation.NavigationGraph.Direction;
 import tv.applemusic.navigation.NavigationGraph.Key;
 import tv.applemusic.navigation.NavigationGraph.Node;
 import tv.applemusic.navigation.RegisteredComponentAdapter.Slot;
@@ -22,7 +23,7 @@ final class LibraryPinEditLayout {
     final Map<Key, Slot> slots;
     final NavigationGraph graph;
     final Key first;
-    final WindowRouteCoordinator.Exits exits;
+    private final List<Key> top;
     private final List<String> identities;
     private final int start, columns;
     private final boolean rtl;
@@ -35,7 +36,7 @@ final class LibraryPinEditLayout {
         this.rtl = rtl;
         Map<Key, Slot> ordered = new LinkedHashMap<>();
         List<Node> nodes = new ArrayList<>();
-        List<Key> top = new ArrayList<>();
+        top = new ArrayList<>();
         for (int index = 0; index < identities.size(); index++) {
             Key key = new Key(GROUP, identities.get(index));
             if (ordered.put(key, new Slot(GRID, start + index)) != null) {
@@ -51,8 +52,17 @@ final class LibraryPinEditLayout {
         NavigationGraph.Builder builder = new NavigationGraph.Builder(ROUTE, SCOPE);
         if (first != null) builder.group(GROUP, NavigationGraph.Layout.GRID, nodes, first).entryItem(first);
         graph = builder.build();
-        exits = new WindowRouteCoordinator.Exits(top, Collections.singletonList(GROUP),
-                Collections.emptyList(), Collections.emptyList());
+    }
+
+    WindowRouteCoordinator.Exits exits(boolean reorder) {
+        return new WindowRouteCoordinator.Exits(top, Collections.singletonList(GROUP), Collections.emptyList(),
+                Collections.emptyList(), null, reorder ? slots.keySet() : Collections.emptyList());
+    }
+
+    Key destination(Key from, Direction direction) {
+        if (!slots.containsKey(from)) return null;
+        NavigationGraph.Destination next = graph.move(from, direction, false, ignored -> null);
+        return next == null ? null : next.node.key;
     }
 
     boolean sameLayout(LibraryPinEditLayout other) {

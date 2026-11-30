@@ -16,7 +16,7 @@ import tv.applemusic.navigation.NavigationGraph.Node;
 import tv.applemusic.navigation.content.ContentSections.Block;
 import tv.applemusic.navigation.detail.ArtistNavigation;
 
-/** Verified outer Artist intervals for the native swiping pager and row-grouped grid. */
+/** Verified outer Artist intervals for the swiping pager and stacked sections. */
 final class ArtistPagerShelves {
     private final String route;
     private final Map<Integer, Shelf> declared = new LinkedHashMap<>();
@@ -73,7 +73,20 @@ final class ArtistPagerShelves {
                 || (entities.size() - 1) / columns + 1 != rowCount || field(factory, "d") != entities
                 || (Integer) field(factory, "a") != 0 || (Integer) field(factory, "c") != columns
                 || !section.equals(field(factory, "b"))) return null;
+        return declareRows(renderer, factory, callback, first, rowCount, columns, entities, section);
+    }
 
+    Target declareSingleColumn(Object renderer, Object factory, Object callback, int first)
+            throws ReflectiveOperationException {
+        List<?> entities = (List<?>) field(renderer, "c");
+        String section = (String) field(renderer, "d");
+        if (entities.isEmpty() || section == null || section.isEmpty() || field(factory, "c") != entities
+                || (Integer) field(factory, "a") != 0 || !section.equals(field(factory, "b"))) return null;
+        return declareRows(renderer, factory, callback, first, entities.size(), 1, entities, section);
+    }
+
+    private Target declareRows(Object renderer, Object factory, Object callback, int first, int rowCount,
+            int columns, List<?> entities, String section) throws ReflectiveOperationException {
         String group = route + "/grid/" + section;
         Shelf shelf = new Shelf(renderer, entities, group, first + rowCount, columns, false);
         Set<String> ids = new LinkedHashSet<>(), rowKeys = new LinkedHashSet<>();
@@ -167,7 +180,8 @@ final class ArtistPagerShelves {
             } else {
                 if (heading != null) blocks.add(Block.content(NavigationGraph.Layout.EXPLICIT,
                         Collections.singletonList(heading)));
-                blocks.add(Block.content(NavigationGraph.Layout.GRID, children));
+                blocks.add(Block.content(shelf.capacity == 1 ? NavigationGraph.Layout.VERTICAL
+                        : NavigationGraph.Layout.GRID, children));
             }
         }
         return layout;
@@ -202,7 +216,8 @@ final class ArtistPagerShelves {
     Shelf matchGrid(List<?> list, Object callback) throws ReflectiveOperationException {
         Shelf result = null;
         for (Shelf shelf : shelves) {
-            if (shelf.paged || shelf.entities != list || field(shelf.renderer, "g") != callback) continue;
+            if (shelf.paged || shelf.entities != list) continue;
+            if (field(shelf.renderer, shelf.capacity == 1 ? "e" : "g") != callback) continue;
             if (result != null) return null;
             result = shelf;
         }

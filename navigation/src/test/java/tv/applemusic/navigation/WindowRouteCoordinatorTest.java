@@ -104,6 +104,7 @@ public final class WindowRouteCoordinatorTest {
         topMainBottomRestoreExactOrigin();
         selectedTabIsNotFocusAndSearchOverride();
         staleHandlesAndNativeHandoff();
+        suspendedWindowCannotRunPendingNativeAction();
         explicitDetailEntryAndModalRestore();
         unavailableBottomCannotCaptureInput();
         independentNativeFocusCapturesContentOrigin();
@@ -116,7 +117,7 @@ public final class WindowRouteCoordinatorTest {
         nativeBoundaryOnlyWithoutRegisteredMoveOrHold();
         readingViewportKeepsOuterRegionsAndPressesIsolated();
         absentRegionBoundaryRequiresConfirmedNativeTarget();
-        System.out.println("WindowRouteCoordinatorTest: 15 cross-region model scenarios passed");
+        System.out.println("WindowRouteCoordinatorTest: 16 cross-region model scenarios passed");
     }
 
     private static WindowRouteCoordinator.Exits exits(Region main, Key fixedDown) {
@@ -241,6 +242,33 @@ public final class WindowRouteCoordinatorTest {
         w.regions.remove(orig);
         check(w.regions.setNativeInput(h, false) && w.regions.ownsInput(h), "exact handoff owner resumes");
         move(w, Direction.UP, false, replacement.key("new-tab"));
+    }
+
+    private static void suspendedWindowCannotRunPendingNativeAction() {
+        Window w = new Window();
+        Region edit = new Region(w, "library", "edit-pins", "one", "two");
+        WindowRouteCoordinator.Handle content = w.regions.registerContent(edit.graph(Layout.VERTICAL, "one"),
+                edit.adapter, edit.key("one"), exits(edit, null));
+        edit.nativeFocus("two", content);
+        check(w.regions.setNativeInput(content, true) && w.regions.ownsNativeInput(content),
+                "the exact native edit owns the active window");
+        int[] moves = {0};
+        Runnable pending = () -> { if (w.regions.ownsNativeInput(content)) moves[0]++; };
+        w.session.suspend();
+        pending.run();
+        check(moves[0] == 0, "stale native focus must not dispatch a move over the modal");
+        check(w.regions.setNativeInput(content, false), "the suspended owner can cancel its own handoff");
+        w.session.resume();
+        pending.run();
+        check(moves[0] == 0, "cancelled move cannot reacquire input after modal return");
+
+        Region panel = new Region(w, "player", "queue", "current");
+        WindowRouteCoordinator.Handle activePanel = w.regions.registerPanel(panel.graph(Layout.VERTICAL, "current"),
+                panel.adapter, panel.key("current"), null);
+        panel.nativeFocus("current", activePanel);
+        check(w.regions.setNativeInput(activePanel, true) && w.regions.ownsNativeInput(activePanel),
+                "the panel can own its exact native handoff");
+        check(!w.regions.ownsNativeInput(content), "the underlying editor cannot act through the panel");
     }
 
     private static void explicitDetailEntryAndModalRestore() {

@@ -26,6 +26,7 @@ import java.lang.reflect.Proxy;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
+import java.util.EnumSet;
 import java.util.HashSet;
 import java.util.IdentityHashMap;
 import java.util.LinkedHashMap;
@@ -39,6 +40,8 @@ import java.util.function.Consumer;
 
 import tv.applemusic.navigation.FocusController;
 import tv.applemusic.navigation.NavigationGraph;
+import tv.applemusic.navigation.NavigationGraph.Direction;
+import tv.applemusic.navigation.NavigationGraph.Edge;
 import tv.applemusic.navigation.NavigationGraph.Key;
 import tv.applemusic.navigation.NavigationGraph.Node;
 import tv.applemusic.navigation.NavigationHistory;
@@ -117,6 +120,7 @@ public final class PinnedEpoxyPage implements AutoCloseable, View.OnAttachStateC
         private final Map<Key, Target> targets = new LinkedHashMap<>();
         private final Map<String, VisualUnit> visualUnits = new LinkedHashMap<>();
         private final Set<Key> nativeOk = new HashSet<>();
+        private final Map<Key, EnumSet<Direction>> stops = new LinkedHashMap<>();
         private boolean deferEntry;
 
         Model(List<?> rows) { this.rows = rows; name = route; }
@@ -177,6 +181,12 @@ public final class PinnedEpoxyPage implements AutoCloseable, View.OnAttachStateC
         public void nativeCombinedOk(Node node) {
             if (node == null || !targets.containsKey(node.key)) throw new IllegalArgumentException("Unknown native action");
             nativeOk.add(node.key);
+        }
+        void stopAt(NavigationGraph.Builder graph, Key key, Direction direction) {
+            if (!targets.containsKey(key)) throw new IllegalArgumentException("Unknown native boundary origin");
+            if (stops.computeIfAbsent(key, unused -> EnumSet.noneOf(Direction.class)).add(direction)) {
+                graph.edge(key, direction, Edge.stop());
+            }
         }
         public void visualUnit(String group, int titleIndex, int listIndex, int gapResource) {
             visualUnits.put(group, new VisualUnit(titleIndex, listIndex, gapResource));
@@ -352,7 +362,9 @@ public final class PinnedEpoxyPage implements AutoCloseable, View.OnAttachStateC
         Map<Key, RegisteredComponentAdapter.Slot> slots = new LinkedHashMap<>();
         for (Target target : next.targets.values()) {
             if (graph.available(target.key) == null) throw new IllegalArgumentException("Unreachable native target");
-            if (graph.move(target.key, NavigationGraph.Direction.UP, false, id -> null) == null) top.add(target.key);
+            Set<Direction> stopped = next.stops.get(target.key);
+            if ((stopped == null || !stopped.contains(Direction.UP))
+                    && graph.move(target.key, Direction.UP, false, id -> null) == null) top.add(target.key);
             groups.add(target.key.group);
             String container = target.fixed != null ? route + ":fixed:" + target.key
                     : target.column < 0 ? route : shelfId(target.parent);
@@ -385,7 +397,7 @@ public final class PinnedEpoxyPage implements AutoCloseable, View.OnAttachStateC
 
     private boolean sameTopology(Model next, Key entry) {
         if (current == null || !Objects.equals(entry, publishedEntry)
-                || !current.nativeOk.equals(next.nativeOk)
+                || !current.nativeOk.equals(next.nativeOk) || !current.stops.equals(next.stops)
                 || !new ArrayList<>(current.targets.keySet()).equals(new ArrayList<>(next.targets.keySet()))) return false;
         for (Target target : next.targets.values()) {
             Target old = current.targets.get(target.key);

@@ -25,7 +25,7 @@ public final class ArtistNavigation {
     }
 
     public static Node gridCard(Key key, int originalIndex, int columns) {
-        if (originalIndex < 0 || columns < 2) throw new IllegalArgumentException("Invalid native grid slot");
+        if (originalIndex < 0 || columns < 1) throw new IllegalArgumentException("Invalid native grid slot");
         return new Node(key, "MEDIA", true, originalIndex / columns, originalIndex % columns);
     }
 

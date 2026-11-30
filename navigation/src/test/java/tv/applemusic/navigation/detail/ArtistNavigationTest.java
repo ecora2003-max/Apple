@@ -25,7 +25,8 @@ public final class ArtistNavigationTest {
         skipsMissingOriginalTitleAndActions();
         movesWithinNativePagerColumnsAndRestoresTheChosenCard();
         movesWithinNativeGridRowsAndTheirIncompleteEnd();
-        System.out.println("4 Artist header / tracks / shelf / grid model scenarios passed");
+        restoresTheSameSectionCardWhenNativeRowsBecomeSingleColumn();
+        System.out.println("5 Artist header / tracks / shelf / grid model scenarios passed");
     }
 
     private static void respectsNativeTitleAndTrackOrder() {
@@ -113,6 +114,42 @@ public final class ArtistNavigationTest {
         assert layout.graph.move(last.key, Direction.RIGHT, false, group -> null) == null;
         assert layout.graph.move(last.key, Direction.DOWN, false, group -> null) == null;
         assert layout.graph.move(first.key, Direction.UP, false, group -> null).node.key.equals(heading.key);
+    }
+
+    private static void restoresTheSameSectionCardWhenNativeRowsBecomeSingleColumn() {
+        ArtistNavigation.Layout grouped = stackedSection(2);
+        ArtistNavigation.Layout single = stackedSection(1);
+        Key heading = new Key("release-title", "open");
+        Key first = new Key("releases", "first"), second = new Key("releases", "second");
+        Key third = new Key("releases", "third");
+        assert grouped.graph.move(first, Direction.RIGHT, false, group -> null).node.key.equals(second);
+        assert single.graph.restore(grouped.graph.cursor(second), group -> null).key.equals(second);
+        assert single.graph.move(heading, Direction.DOWN, false, group -> null).node.key.equals(first);
+        assert single.graph.move(second, Direction.UP, false, group -> null).node.key.equals(first);
+        assert single.graph.move(second, Direction.DOWN, false, group -> null).node.key.equals(third);
+        assert single.graph.move(second, Direction.RIGHT, false, group -> null) == null;
+        assert single.graph.move(third, Direction.DOWN, false, group -> null) == null;
+    }
+
+    private static ArtistNavigation.Layout stackedSection(int columns) {
+        Node title = node("release-title", "open", "LINK");
+        List<Node> cards = new ArrayList<>();
+        List<Key> nativeOk = new ArrayList<>();
+        Map<Key, Integer> indices = new LinkedHashMap<>();
+        indices.put(PLAY.key, 0);
+        indices.put(title.key, 2);
+        int offset = 0;
+        for (String id : Arrays.asList("first", "second", "third")) {
+            Key key = new Key("releases", id);
+            cards.add(ArtistNavigation.gridCard(key, offset, columns));
+            indices.put(key, 3 + offset / columns);
+            nativeOk.add(key);
+            offset++;
+        }
+        Layout layout = columns == 1 ? Layout.VERTICAL : Layout.GRID;
+        return ArtistNavigation.register("artist", "main", Collections.singletonList(PLAY), null,
+                Collections.emptyList(), Arrays.asList(Block.content(Layout.EXPLICIT, Collections.singletonList(title)),
+                Block.content(layout, cards)), nativeOk, indices, 4 + (offset - 1) / columns);
     }
 
     private static Node node(String group, String id, String role) { return new Node(new Key(group, id), role, true); }

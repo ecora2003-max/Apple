@@ -9,10 +9,7 @@ import android.content.res.Configuration;
 import android.os.Handler;
 import android.os.Looper;
 import android.util.Log;
-import android.view.KeyEvent;
-import android.view.View;
 
-import java.lang.reflect.Field;
 import java.lang.reflect.InvocationHandler;
 import java.lang.reflect.Method;
 import java.lang.reflect.Proxy;
@@ -26,7 +23,6 @@ import java.util.function.Consumer;
 
 import tv.applemusic.navigation.FocusController;
 import tv.applemusic.navigation.NavigationGraph;
-import tv.applemusic.navigation.NavigationHistory;
 import tv.applemusic.navigation.NavigationGraph.Key;
 import tv.applemusic.navigation.NavigationGraph.Node;
 import tv.applemusic.navigation.RegisteredComponentAdapter;
@@ -34,7 +30,6 @@ import tv.applemusic.navigation.WindowRouteCoordinator;
 import tv.applemusic.navigation.host.AndroidWindowNavigation;
 import tv.applemusic.navigation.host.NativeComposeControl;
 import tv.applemusic.navigation.host.PinnedComposeRequester;
-import tv.applemusic.navigation.input.InputRouter;
 import tv.applemusic.navigation.position.IndexedContainer;
 import tv.applemusic.navigation.position.PositionController;
 import tv.applemusic.navigation.visual.FocusPresentationGroup;
@@ -55,7 +50,6 @@ public final class LibraryCategoryEditorOwner {
     private static final int ITEM_GROUP = 0x132bc463;
     private static final long GRAY = 0xff57575700000000L;
     private static final long MOVING_GRAY = 0xff79797900000000L;
-    private static final long MOVE_LAYOUT_TIMEOUT_MS = 1000L;
     private static final Handler MAIN = new Handler(Looper.getMainLooper());
     private static final Map<Object, Owner> OWNERS = new WeakHashMap<>();
     private static PinnedLibraryApi api;
@@ -153,7 +147,7 @@ public final class LibraryCategoryEditorOwner {
             boolean moving = Boolean.TRUE.equals(api.value.invoke(entry.moving));
             Object next = Boolean.TRUE.equals(api.value.invoke(entry.drawing))
                     ? api.colorBackground.invoke(null, modifier, moving ? MOVING_GRAY : GRAY, api.categoryShape) : modifier;
-            next = active.previewKey.invoke(null, next, entry.onKey);
+            next = active.reorder.modifier(next, entry.onKey);
             next = api.position(next, entry.onPosition);
             next = api.requesterHook.invoke(null, next, entry.requester);
             return api.focusEvent.invoke(null, next, entry.onFocus);
@@ -186,7 +180,7 @@ public final class LibraryCategoryEditorOwner {
             owner.bindReorder(renderer, field(method, "a"), start, rows, items);
             return items;
         }
-        owner.reorder = null;
+        owner.reorder.bind(null, null, 0, Collections.emptyList(), Collections.emptyMap());
         return Collections.emptyMap();
     }
 
@@ -198,10 +192,9 @@ public final class LibraryCategoryEditorOwner {
         return new Key(GROUP, ((Enum<?>) model).name());
     }
 
-    private static final class Owner implements InvocationHandler, IndexedContainer.NativeLayout {
-        final Object fragment, grid, observer;
-        final Method previewKey;
-        final Field nativeKeyEvent;
+    private static final class Owner implements InvocationHandler, IndexedContainer.NativeLayout, LibraryReorderMode.Host {
+        final Object grid, observer;
+        final LibraryReorderMode reorder;
         final WindowRouteCoordinator regions;
         final RegisteredComponentAdapter adapter;
         final IndexedContainer container;
@@ -211,23 +204,14 @@ public final class LibraryCategoryEditorOwner {
         Map<Key, RegisteredComponentAdapter.Slot> installed = Collections.emptyMap();
         WindowRouteCoordinator.Handle handle;
         boolean attached, hidden, queued, entered, retiring, closed;
-        LibraryCategoryReorder reorder, pendingMove;
-        int pendingDirection;
-        Entry heldEntry;
-        Key movingKey;
-        NavigationHistory.Frame moveOrigin;
-        boolean holdTriggered, reorderWarned;
-        long heldDownTime = -1, backDownTime = -1;
-        final Runnable hold = this::startMove;
-        final Runnable expireMove = this::cancelPendingMove;
+        NavigationGraph graph;
+        boolean delegatedOk;
 
         Owner(Object fragment, Object grid, AndroidWindowNavigation window) throws ReflectiveOperationException {
-            this.fragment = fragment;
             this.grid = grid;
-            previewKey = api.type("g1.e").getMethod("b", api.type("O0.i"), api.function);
-            nativeKeyEvent = api.type("g1.b").getField("a");
             observer = remember(this);
             regions = window.session().regions();
+            reorder = new LibraryReorderMode(api, LibraryReorderBinding.Kind.CATEGORIES, grid, fragment, regions, this);
             adapter = new RegisteredComponentAdapter(window.session().focus(), new PositionController());
             container = new IndexedContainer(this);
             adapter.registerContainer(GRID, container);
@@ -259,7 +243,8 @@ public final class LibraryCategoryEditorOwner {
                 removeHandle();
                 return;
             }
-            boolean changed = !sameSlots();
+            boolean changed = !sameSlots() || delegatedOk != reorder.available();
+            delegatedOk = reorder.available();
             adapter.setModel(model);
             installed = model;
             for (Entry entry : new ArrayList<>(live.values())) entry.bind();
@@ -267,13 +252,13 @@ public final class LibraryCategoryEditorOwner {
                 List<Node> nodes = new ArrayList<>();
                 for (Key key : model.keySet()) nodes.add(new Node(key, "checkbox", true));
                 Key first = nodes.get(0).key;
-                NavigationGraph graph = new NavigationGraph.Builder(ROUTE, SCOPE)
+                graph = new NavigationGraph.Builder(ROUTE, SCOPE)
                         .group(GROUP, NavigationGraph.Layout.VERTICAL, nodes, first)
                         .entryItem(first).build();
                 WindowRouteCoordinator.Exits exits = new WindowRouteCoordinator.Exits(
                         Collections.singletonList(first), Collections.singletonList(GROUP),
                         Collections.emptyList(), Collections.emptyList(), null,
-                        reorder == null ? Collections.emptyList() : model.keySet());
+                        delegatedOk ? model.keySet() : Collections.emptyList());
                 if (handle == null) handle = regions.registerContent(graph, adapter, first, exits);
                 else regions.updateContent(handle, graph, first, exits);
             }
@@ -281,7 +266,7 @@ public final class LibraryCategoryEditorOwner {
             if (current != null) regions.focused(handle, current);
             else regions.reconcile();
             if (!entered) entered = current != null || regions.requestEntry(handle);
-            confirmMove(current);
+            reorder.confirm(current);
         }
 
         private boolean sameSlots() {
@@ -294,150 +279,18 @@ public final class LibraryCategoryEditorOwner {
 
         void bindReorder(Object renderer, Object keyFactory, int start, List<?> rows,
                 Map<Key, RegisteredComponentAdapter.Slot> slots) {
-            LibraryCategoryReorder previous = reorder;
-            try {
-                if (previous != null && previous.matches(renderer, start, rows)) return;
-                reorder = new LibraryCategoryReorder(api, grid, fragment, renderer, keyFactory, start, rows, slots);
-            } catch (ReflectiveOperationException | RuntimeException unavailable) {
-                reorder = null;
-                if (!reorderWarned) {
-                    reorderWarned = true;
-                    Log.w(LOG, "Native category movement unavailable", unavailable);
-                }
-            }
-            if ((previous == null) != (reorder == null)) installed = Collections.emptyMap();
+            reorder.bind(renderer, keyFactory, start, rows, slots);
         }
 
-        boolean key(Entry entry, KeyEvent event) {
-            int code = event.getKeyCode();
-            boolean down = event.getAction() == KeyEvent.ACTION_DOWN;
-            boolean up = event.getAction() == KeyEvent.ACTION_UP;
-            if (!down && !up || !entry.usable() || !entry.focused) return false;
-            if (code == KeyEvent.KEYCODE_BACK && up && backDownTime == event.getDownTime()) {
-                backDownTime = -1;
-                return true;
-            }
-            boolean ok = code == KeyEvent.KEYCODE_DPAD_CENTER || code == KeyEvent.KEYCODE_ENTER
-                    || code == KeyEvent.KEYCODE_NUMPAD_ENTER;
-            if (movingKey != null) {
-                if (ok && heldDownTime == event.getDownTime()) {
-                    if (up) cancelHold();
-                    return true;
-                }
-                if (code == KeyEvent.KEYCODE_BACK || ok) {
-                    if (down && event.getRepeatCount() == 0) {
-                        if (!ok) backDownTime = event.getDownTime();
-                        finishMove();
-                    }
-                    return true;
-                }
-                if (code == KeyEvent.KEYCODE_DPAD_UP || code == KeyEvent.KEYCODE_DPAD_DOWN) {
-                    if (down && event.getRepeatCount() == 0 && movingKey.equals(entry.key)) {
-                        tryMove(code == KeyEvent.KEYCODE_DPAD_UP ? -1 : 1);
-                    }
-                    return true;
-                }
-                return code == KeyEvent.KEYCODE_DPAD_LEFT || code == KeyEvent.KEYCODE_DPAD_RIGHT;
-            }
-            if (!ok || reorder == null || handle == null || !regions.ownsInput(handle)) return false;
-            if (down && event.getRepeatCount() == 0) {
-                cancelHold();
-                heldEntry = entry;
-                heldDownTime = event.getDownTime();
-                MAIN.postDelayed(hold, InputRouter.DEFAULT_HOLD_MILLIS);
-            } else if (up && heldDownTime == event.getDownTime()) {
-                if (!event.isCanceled() && !holdTriggered
-                        && event.getEventTime() - heldDownTime >= InputRouter.DEFAULT_HOLD_MILLIS) startMove();
-                boolean toggle = !event.isCanceled() && !holdTriggered && heldEntry == entry;
-                cancelHold();
-                if (toggle) entry.toggle();
-            }
-            return true;
+        @Override public WindowRouteCoordinator.Handle region() { return handle; }
+
+        @Override public Key destination(Key from, NavigationGraph.Direction direction) {
+            if (!model.containsKey(from)) return null;
+            NavigationGraph.Destination next = graph.move(from, direction, false, ignored -> null);
+            return next == null ? null : next.node.key;
         }
 
-        void startMove() {
-            Entry entry = heldEntry;
-            if (entry == null) return;
-            holdTriggered = true;
-            if (!entry.focused || !entry.usable() || reorder == null || model.size() < 2
-                    || !regions.ownsInput(handle)) return;
-            try {
-                Object view = call(fragment, "getView");
-                if (!(view instanceof View) || !((View) view).hasWindowFocus() || !reorder.current()) return;
-                NavigationHistory.Frame origin = regions.capture();
-                if (!regions.setNativeInput(handle, true)) return;
-                moveOrigin = origin;
-                movingKey = entry.key;
-                api.setValue.invoke(entry.moving, true);
-            } catch (ReflectiveOperationException | RuntimeException failure) {
-                Log.w(LOG, "Native category movement could not start", failure);
-                finishMove();
-            }
-        }
-
-        void tryMove(int direction) {
-            if (reorder == null || pendingMove != null) return;
-            try {
-                if (reorder.move(movingKey, direction, model) != LibraryCategoryReorder.Result.NEED_ITEMS) return;
-                int source = model.get(movingKey).index;
-                pendingMove = reorder;
-                pendingDirection = direction;
-                // Realize the known adjacent pair in one grid request. The earlier slot keeps both in view.
-                api.directIndex.invoke(grid, Math.min(source, source + direction), 0, true);
-                MAIN.postDelayed(expireMove, MOVE_LAYOUT_TIMEOUT_MS);
-            } catch (ReflectiveOperationException | RuntimeException failure) {
-                cancelPendingMove();
-                Log.w(LOG, "Native category movement failed", failure);
-                finishMove();
-            }
-        }
-
-        void confirmMove(Key current) {
-            if (pendingMove == null) return;
-            if (reorder != pendingMove || movingKey == null) {
-                cancelPendingMove();
-                return;
-            }
-            if (!movingKey.equals(current)) return;
-            try {
-                if (pendingMove.move(movingKey, pendingDirection, model) != LibraryCategoryReorder.Result.NEED_ITEMS) {
-                    cancelPendingMove();
-                }
-            } catch (ReflectiveOperationException | RuntimeException failure) {
-                cancelPendingMove();
-                Log.w(LOG, "Native category movement failed", failure);
-                finishMove();
-            }
-        }
-
-        void cancelPendingMove() {
-            pendingMove = null;
-            MAIN.removeCallbacks(expireMove);
-        }
-
-        void cancelHold() {
-            MAIN.removeCallbacks(hold);
-            heldEntry = null;
-            heldDownTime = -1;
-            holdTriggered = false;
-        }
-
-        void finishMove() {
-            cancelPendingMove();
-            if (movingKey == null) return;
-            Entry entry = live.get(movingKey);
-            movingKey = null;
-            NavigationHistory.Frame origin = moveOrigin;
-            moveOrigin = null;
-            if (entry != null) {
-                try { api.setValue.invoke(entry.moving, false); }
-                catch (ReflectiveOperationException error) { Log.w(LOG, "Could not clear movement styling", error); }
-            }
-            if (handle != null && regions.setNativeInput(handle, false) && entry != null && !entry.focused
-                    && attached && !closed && !retiring && !hidden && model.containsKey(entry.key)) {
-                regions.requestEntry(handle, origin);
-            }
-        }
+        @Override public boolean visible() { return attached && !closed && !retiring && !hidden && model == installed; }
 
         void add(Entry entry) {
             if (closed) return;
@@ -447,16 +300,14 @@ public final class LibraryCategoryEditorOwner {
         }
 
         void remove(Entry entry) {
-            if (heldEntry == entry) cancelHold();
-            if (entry.key.equals(movingKey)) finishMove();
+            reorder.forget(entry);
             live.remove(entry.key, entry);
             entry.closeControl();
             schedule();
         }
 
         void removeHandle() {
-            cancelHold();
-            finishMove();
+            reorder.closeScope();
             WindowRouteCoordinator.Handle old = handle;
             handle = null;
             if (old != null) regions.remove(old);
@@ -501,7 +352,7 @@ public final class LibraryCategoryEditorOwner {
         }
     }
 
-    private static final class Entry implements InvocationHandler, NativeFocusBinding.Component {
+    private static final class Entry implements InvocationHandler, NativeFocusBinding.Component, LibraryReorderMode.Row {
         final Owner owner;
         final Key key;
         final Object observer, requester, drawing, moving, onFocus, onKey;
@@ -517,19 +368,16 @@ public final class LibraryCategoryEditorOwner {
             requester = api.requester.getConstructor().newInstance();
             drawing = api.makeState.invoke(null, false);
             moving = api.makeState.invoke(null, false);
-            onKey = api.proxy(api.function, (proxy, method, args) -> {
-                Object event = owner.nativeKeyEvent.get(args[0]);
-                return event instanceof KeyEvent && owner.key(this, (KeyEvent) event);
-            });
+            onKey = owner.reorder.callback(this);
             onFocus = api.proxy(api.function, (proxy, method, args) -> {
                 focused = args[0] == api.active || args[0] == api.captured;
                 if (control != null) control.onFocusChanged(focused);
-                if (!focused && owner.heldEntry == this && owner.movingKey == null) owner.cancelHold();
+                owner.reorder.focusChanged(this);
                 owner.schedule();
                 return api.unit;
             });
             onPosition = (proxy, method, args) -> {
-                if (!placed || owner.pendingMove != null) {
+                if (!placed || owner.reorder.waitingForLayout()) {
                     placed = true;
                     owner.schedule();
                 }
@@ -567,7 +415,12 @@ public final class LibraryCategoryEditorOwner {
             if (previous != null) previous.close();
         }
 
-        boolean usable() {
+        @Override public Key key() { return key; }
+        @Override public boolean focused() { return focused; }
+        @Override public void activate() { toggle(); }
+        @Override public void moving(boolean value) throws ReflectiveOperationException { api.setValue.invoke(moving, value); }
+
+        @Override public boolean usable() {
             return !owner.closed && !owner.retiring && !owner.hidden && attached && placed && owner.live.get(key) == this
                     && owner.model.containsKey(key) && action != null;
         }
