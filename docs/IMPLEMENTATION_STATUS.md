@@ -321,3 +321,5 @@ Der GitHub-Arbeitsbranch `codex/apple-music-tv-navigation` enthält die einzeln 
 ## U21-Kernkorrekturen (nach U19-Philips-Feedback)
 
 NAV-122–128 adressieren die registrierte Fokus-Lebensdauer, aktive native Input-Ownership, Render- und Kartenholder-Bindung für Hauptansichten/Mediathek/Suche/Album/Artist. Quellen- und Modellspezifikation decken 107 % Skalierung, 0,8 Dimmung definierter Medienlayer und graue Aktionsfüllung ab, nicht jedoch jede sichtbare App-Variante. Keine Veränderung der Scroll-Anker. Detail-Peer-Dimmung bei ungetrennten Indikatorlayern weiterhin ausstehend. Tatsächlicher U19-Vergleichslauf 46344825781 in Arbeit; keine neue laufzeitbasierte Abnahme und keine Freigabe.
+
+U21-Build `b2d12ce`: gemeinsame JVM-Suite sowie Build mit 203 Bridges bestanden, vier ursprüngliche DEX und alle 25 ARMv7-Libraries unverändert. Signatur/ZIP/Version 1623/Alignment und privater Rückabruf bytegenau. Signierte SHA-256 `42c074c9d7fefb37fcb4854db294ce3c7082c1c7eca52189e74b766dca2f0278`. Die tatsächliche Fokus-/Scroll- und Upgradeprüfung steht noch aus; kein neuer Abnahmepass.
