@@ -111,3 +111,7 @@ Dieser separate Lauf prüft dieselben Hierarchie- und Fokusbedingungen. Das Erge
 ## Optionale autorisierte private CI
 
 Die [private CI-Vorlage](../tools/private-tv-ci/README.md) ist für ein separat autorisiertes privates Repository vorbereitet. Sie prüft die Sichtbarkeit doppelt, lädt ausschließlich die dort bereitgestellte signierte Fixture und bewahrt Rohbelege nur nach ausdrücklicher Anforderung im privaten Lauf auf. Sie ist nicht als öffentlicher Workflow installiert und noch nicht privat ausgeführt.
+
+## Autorisierter ephemerer Testpfad (NAV-102)
+
+Die [Drive→Actions-Übergabe in Issue #1](https://github.com/ecora2003-max/Apple/issues/1) und [NAV-102](decision-notes/drive-oidc-runtime.md) ermöglichen den ausdrücklich genehmigten realen APK-Lauf im dedizierten Test-Repository ohne permanente Zugangsdaten. Für dieses Verfahren wird keine zusätzliche private GitHub-Repository-Bereitstellung verlangt. Der Workflow bezieht ausschließlich die konkrete freigegebene, gepinnte Datei; geschützte APK, Video, Screenshots, DUMPs und Logcat bleiben ephemer im Runner, keine öffentlichen Rohartefakte, Logs oder Caches. Der erste tatsächliche App-Probelauf ist getrennt vom synthetischen Transferstatus nachzuweisen.

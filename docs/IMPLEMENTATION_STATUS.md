@@ -2,6 +2,11 @@
 
 **Stand 30.11.2026 – kombinierte siebzehnte Integrationswelle: statisch geprüft, Laufzeitabnahme der echten App offen.** Die TV-/ARMv7-Laufzeitsonde auf GitHub ist erfolgreich. Die neu integrierten Teilowner sind nicht mit vollständiger Routenabdeckung oder Freigabe gleichzusetzen.
 
+## W17-Laufzeitfortsetzung (NAV-102)
+
+- [Technische Übergabe in Issue #1](https://github.com/ecora2003-max/Apple/issues/1): synthetischer 50-Byte-Transfer per OIDC, Integrität, KVM-Device und Connector-Dispatcher nachweislich bestanden. Konkrete W17-Datei für das vorhandene Dienstkonto nur lesend freigegeben, keine öffentliche Bereitstellung; kein separates privates GitHub-Repository mehr erforderlich für diesen beschränkten Transportpfad.
+- [NAV-102](decision-notes/drive-oidc-runtime.md) trennt ephemere geschützte Verarbeitung und öffentliche numerische/abgeleitete Prüfergebnisse. Tatsächliche APK-Installation, Leanback-Start, dynamische Szenarien noch ausstehend; die 52 Abnahme-IDs bleiben unverändert.
+
 ## Siebzehnte Integrationswelle (P5/P7/Infrastruktur)
 
 - [NAV-097–101](../DECISIONS.md): deterministische ZIP-Metadaten ausschließlich eigener erzeugter Einträge, nativer Artist-Banner mit RTL/Prelude/Held-Grenzen, modaler Playlist-Titel mit widerrufbarer Back-Aktion, Callback-Retirement und IME-Timeout-Schutz. Unabhängige Reviewbefunde und gezielte Negativregressionen sind in den jeweiligen Entscheidungen dokumentiert. Lyrics-Share-Originaleinstieg und Auswahl-Callback sind belegt, dynamische Holder-/Zielbindung bleibt offen.
