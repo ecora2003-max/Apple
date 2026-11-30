@@ -196,7 +196,7 @@ Die Anhänge erfassen die Änderungen nach `4a8b3f8`. Ihr Prüfstand bezieht sic
 
 | NAV-090 | Private, bereits vorbereitete App-Sitzung nur explizit mit bytegleicher installierter monolithischer Basis-APK, passendem Android-User, ABI und bestätigtem Startguard wiederverwenden; keine Neuinstallation, Anmeldeautomation oder Upgrade-/Launch-Behauptung. | [Abnahmematrix/Fortsetzen](docs/decision-notes/acceptance-next.md#privat-vorbereitete-app-sitzung-fortsetzen); 37 Python-Hosttests, negative SHA/Split/User/Guard-Fälle, echter ADB-Weg offen. |
 
-| NAV-091 | Öffentlich erlaubte eigene Navigation separat in schlanker Source-CI (JVM/SDK/D8/Host-Fixture) prüfen; keine private APK, kein Emulatorstart; native Bridge- und Laufzeitprüfung weiterhin separat. | [Ressourcen](docs/decision-notes/resource-management.md#ausgelagerte-quellcodeprüfungen), [Workflow](.github/workflows/navigation-source.yml); Workflow/YAML und Einstieg geprüft, CI-Lauf offen. |
+| NAV-091 | Öffentlich erlaubte eigene Navigation separat in schlanker Source-CI (JVM/SDK/D8/Host-Fixture) prüfen; keine private APK, kein Emulatorstart; native Bridge- und Laufzeitprüfung weiterhin separat. | [Ressourcen](docs/decision-notes/resource-management.md#ausgelagerte-quellcodeprüfungen), [Workflow](.github/workflows/navigation-source.yml); [CI-Lauf 46328274784](https://github.com/ecora2003-max/Apple/actions/runs/46328274784) in 42 s bestanden; keine native APK oder Laufzeit. |
 
 ## Pflege
 
