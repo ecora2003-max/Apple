@@ -76,10 +76,13 @@ public final class NavigationCoreTest {
         TestAdapter adapter = new TestAdapter();
         controller.bind(library(), adapter, null);
         controller.move(DOWN, false);
+        equal(false, adapter.positioned.horizontalWithinRow);
         controller.move(RIGHT, false);
+        equal(true, adapter.positioned.horizontalWithinRow);
         controller.move(UP, true);
         controller.move(RIGHT, false);
         equal(SIDE, controller.confirmedFocus());
+        equal(false, adapter.positioned.horizontalWithinRow);
         controller.move(DOWN, false);
         equal(SECOND, controller.confirmedFocus());
         equal(Integer.valueOf(62), adapter.positioned.restoreFrame.scrollOffsets.get("grid"));
@@ -137,6 +140,7 @@ public final class NavigationCoreTest {
         equal(CATEGORY, controller.confirmedFocus());
         adapter.finish(THIRD, true);
         equal(THIRD, controller.confirmedFocus());
+        equal(false, adapter.positioned.horizontalWithinRow);
         equal(false, adapter.events.contains("position:album-1"));
         equal(false, adapter.events.contains("position:album-2"));
         equal(1, Collections.frequency(adapter.events, "position:album-3"));

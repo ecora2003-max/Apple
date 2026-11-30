@@ -107,6 +107,10 @@ def validate_visual(spec, key_count, slug):
         elif kind == "static":
             need(set(check) == base | {"max_drift"} and number(check["max_drift"], 0, 0.10),
                  "Static assertion requires a maximum drift")
+        elif kind == "axis-static":
+            need(set(check) == base | {"axis", "max_drift"}
+                 and check.get("axis") in ("x", "y") and number(check["max_drift"], 0, 0.10),
+                 "Axis-static assertion requires an axis and a maximum center drift")
         elif kind == "scale":
             need(set(check) == base | {"width_ratio", "height_ratio", "phase"}
                  and check["phase"] in ("after", "final") and interval(check["width_ratio"], 0.1, 4)
@@ -393,6 +397,18 @@ def evaluate(check, samples, brackets, finish_ns, final_ms):
             metrics["max_edge_drift"] = round(drift, 6)
             if drift > check["max_drift"]:
                 violations.append("stationary geometry moved")
+    elif kind == "axis-static":
+        # Observe protected-axis translation independently of symmetric scaling.
+        if before_box is None or any(sample["boxes"][name] is None for sample in samples):
+            violations.append("track missing")
+        else:
+            axis = 0 if check["axis"] == "x" else 1
+            center = lambda box: (box[axis] + box[axis + 2]) / 2
+            drift = max(abs(center(sample["boxes"][name]) - center(before_box)) for sample in samples)
+            metrics["axis"] = check["axis"]
+            metrics["max_center_drift"] = round(drift, 6)
+            if drift > check["max_drift"]:
+                violations.append("protected axis moved")
     elif kind == "arrival":
         # A late disappearance fails even if a marker briefly entered the correct end region.
         first_stable = next((index + 1 for index in range(len(after) - 1, -1, -1)

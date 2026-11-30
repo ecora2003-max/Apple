@@ -6,6 +6,8 @@ import android.animation.ValueAnimator;
 import android.app.Activity;
 import android.content.Context;
 import android.content.res.Configuration;
+import android.graphics.Rect;
+import android.graphics.RectF;
 import android.os.Handler;
 import android.os.Looper;
 import android.util.Log;
@@ -44,6 +46,7 @@ import tv.applemusic.navigation.detail.DetailNavigation;
 import tv.applemusic.navigation.host.AndroidWindowNavigation;
 import tv.applemusic.navigation.host.NativeComposeControl;
 import tv.applemusic.navigation.host.PinnedComposeRequester;
+import tv.applemusic.navigation.player.MiniPlayerOwner;
 import tv.applemusic.navigation.position.IndexedContainer;
 import tv.applemusic.navigation.position.PositionController;
 import tv.applemusic.navigation.position.PositionPlanner;
@@ -478,7 +481,9 @@ public final class AlbumComposeOwner implements View.OnAttachStateChangeListener
                 if (lazy == null) throw new IndexedContainer.NativeUnavailable();
                 Target target = related.targets().get(request.target.key);
                 if (target == null) {
-                    lazy.reveal(index);
+                    // Header children share one native item. A remembered Play may still be
+                    // waiting for placement; snapping its already mounted header moves the artwork.
+                    if (index != headerIndex || !lazy.itemIsPlaced(index, HEADER_KEY)) lazy.reveal(index);
                 } else {
                     shelfRequest = request;
                     pagerRevealed = false;
@@ -502,9 +507,12 @@ public final class AlbumComposeOwner implements View.OnAttachStateChangeListener
                 }
                 positionedShelf = null;
                 String nativeKey = nativeLayoutKey(request.target.key);
-                boolean row = trackSlots != null && trackSlots.rowFor(request.target.key) != null
-                        || fullAlbumKey().equals(request.target.key);
-                ready.accept(lazy.plan(request, index, nativeKey, row, root));
+                if (index == headerIndex && HEADER_KEY.equals(nativeKey)) {
+                    Entry entry = entries.get(request.target.key);
+                    ready.accept(lazy.planHeader(request, entry, activity, root));
+                } else {
+                    ready.accept(lazy.planRow(request, index, nativeKey, root));
+                }
             }
             @Override public void cancel(FocusController.Request request) {
                 if (shelfRequest == request) shelfRequest = null;
@@ -586,7 +594,9 @@ public final class AlbumComposeOwner implements View.OnAttachStateChangeListener
                 headerRoles.clear();
                 for (Role role : Role.values()) {
                     Entry entry = entries.get(key(role));
-                    if (entry != null && entry.placed()) headerRoles.add(role);
+                    // The original Play renderer has already remembered this native action.
+                    // Keep its logical slot until it leaves composition, including first placement.
+                    if (entry != null && (role == Role.PLAY || entry.placed())) headerRoles.add(role);
                 }
             }
             Map<Key, Integer> indices = new LinkedHashMap<>();
@@ -883,17 +893,51 @@ public final class AlbumComposeOwner implements View.OnAttachStateChangeListener
             return null;
         }
 
-        RegisteredComponentAdapter.Plan plan(FocusController.Request request, int index, String key,
-                boolean track, View root) {
-            return plan(request, index, key, track, false, root);
+        RegisteredComponentAdapter.Plan planHeader(FocusController.Request request, Entry entry,
+                Activity activity, View root) {
+            boolean reduced = !ValueAnimator.areAnimatorsEnabled();
+            RegisteredComponentAdapter.Plan unchanged = new RegisteredComponentAdapter.Plan(null, null, reduced);
+            try {
+                if (entry == null || !entry.current() || !entry.focused || root.getWindowToken() == null
+                        || !root.getWindowToken().equals(activity.getWindow().getDecorView().getWindowToken())) {
+                    return unchanged;
+                }
+                // The LazyList item also contains the artwork. Only the selected child needs visibility.
+                RectF bounds = PinnedTopPlacement.screenBounds(entry.coordinates.get());
+                Rect clip = new Rect();
+                if (bounds == null || !root.getLocalVisibleRect(clip)) return unchanged;
+                int[] screen = new int[2];
+                int[] window = new int[2];
+                root.getLocationOnScreen(screen);
+                root.getLocationInWindow(window);
+                int windowOrigin = screen[1] - window[1];
+                PositionPlanner.Span available = new PositionPlanner.Span(
+                        screen[1] + clip.top, screen[1] + clip.bottom);
+                int header = PinnedTopComposeOwner.bottomInWindow(activity);
+                int footer = MiniPlayerOwner.topInWindow(activity);
+                PositionPlanner.Span viewport = PositionPlanner.contentViewport(available,
+                        header < 0 ? available.leading : header + windowOrigin,
+                        footer < 0 ? available.trailing : footer + windowOrigin);
+                double delta = DetailNavigation.Header.scrollDelta(viewport,
+                        new PositionPlanner.Span(bounds.top, bounds.bottom));
+                if (delta == 0) return unchanged;
+                return new RegisteredComponentAdapter.Plan(null, new PositionController.Placement(
+                        new RelativeMotion(request), delta), reduced);
+            } catch (ReflectiveOperationException | RuntimeException stale) {
+                return unchanged;
+            }
+        }
+
+        RegisteredComponentAdapter.Plan planRow(FocusController.Request request, int index, String key, View root) {
+            return plan(request, index, key, false, root);
         }
 
         RegisteredComponentAdapter.Plan planShelf(FocusController.Request request, int index, String key, View root) {
-            return plan(request, index, key, false, true, root);
+            return plan(request, index, key, true, root);
         }
 
         private RegisteredComponentAdapter.Plan plan(FocusController.Request request, int index, String key,
-                boolean track, boolean shelf, View root) {
+                boolean shelf, View root) {
             boolean reduced = !ValueAnimator.areAnimatorsEnabled();
             RegisteredComponentAdapter.Plan unchanged = new RegisteredComponentAdapter.Plan(null, null, reduced);
             try {
@@ -915,8 +959,7 @@ public final class AlbumComposeOwner implements View.OnAttachStateChangeListener
                     if (target.length() > axis.viewport.length() - gap) return unchanged;
                     desired = PositionPlanner.visualGroupBottom(axis, target, target, gap);
                 } else {
-                    desired = track ? PositionPlanner.rowBottom(axis, target, target, gap)
-                            : PositionPlanner.ensureVisible(axis, target);
+                    desired = PositionPlanner.rowBottom(axis, target, target, gap);
                 }
                 return new RegisteredComponentAdapter.Plan(null, new PositionController.Placement(
                         new RelativeMotion(request), desired), reduced);

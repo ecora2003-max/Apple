@@ -190,6 +190,31 @@ Flags,IntendedVsync,FrameDeadline,FrameCompleted,
 ---PROFILEDATA---"""
         self.assertEqual(visual.hardware_frames(stats), {"valid_rows": 2, "missed_deadlines": 1})
 
+    def test_protected_axis_catches_transient_scroll_but_not_horizontal_focus_growth(self):
+        check = {"id": "no-vertical-scroll", "kind": "axis-static", "track": "tile",
+                 "axis": "y", "max_drift": 0.003}
+        frames = [
+            {"frame": 0, "elapsed_realtime_ns": 80_000_000, "boxes": {"tile": (0.1, 0.3, 0.3, 0.5)}},
+            {"frame": 1, "elapsed_realtime_ns": 140_000_000, "boxes": {"tile": (0.3, 0.293, 0.514, 0.507)}},
+            {"frame": 2, "elapsed_realtime_ns": 250_000_000, "boxes": {"tile": (0.5, 0.293, 0.714, 0.507)}},
+        ]
+        args = ([[100_000_000, 120_000_000]], 250_000_000, 60)
+        result = visual.evaluate(check, frames, *args)
+        self.assertEqual(result["status"], "passed", result)
+        # Same final frame: regression only during the intervening animation.
+        frames[1]["boxes"]["tile"] = (0.3, 0.303, 0.514, 0.517)
+        result = visual.evaluate(check, frames, *args)
+        self.assertEqual(result["status"], "failed", result)
+        self.assertEqual(result["max_center_drift"], 0.01)
+        frames[1]["boxes"]["tile"] = None
+        self.assertIn("track missing", visual.evaluate(check, frames, *args)["violations"])
+        spec = deepcopy(self.spec)
+        spec["checks"].append(check)
+        visual.validate_visual(spec, 1, slug)
+        spec["checks"][-1] = dict(check, axis="z")
+        with self.assertRaisesRegex(visual.VisualError, "Axis-static"):
+            visual.validate_visual(spec, 1, slug)
+
     def test_scale_brightness_and_layout_gap_use_distinct_observations(self):
         region = {"region": [0, 0, 1, 1], "percentile": 50}
         initial_image = np.full((10, 20, 3), 200, dtype=np.uint8)

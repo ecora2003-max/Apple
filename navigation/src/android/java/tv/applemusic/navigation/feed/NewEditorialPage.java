@@ -387,12 +387,33 @@ final class NewEditorialPage extends NewEditorialShelfOwner.Lifecycle {
 
         @Override public void position(RegisteredComponentAdapter.Control control, FocusController.Request request,
                 Consumer<RegisteredComponentAdapter.Plan> ready) {
+            EditorialPagerPosition saved = EditorialPagerPosition.restore(model, request.restoreFrame, request.target.key);
+            if (saved != null && !request.isCancelled() && control.usable() && control.focused()) {
+                ListBinding list = current();
+                try {
+                    if (list != null && (list.pageIndex() != saved.index || list.pageFraction() != saved.fraction)) {
+                        list.reveal(saved.index, saved.fraction);
+                    }
+                } catch (ReflectiveOperationException | RuntimeException failure) {
+                    Log.w(LOG, "Native New editorial pager position unavailable", failure);
+                }
+            }
             ready.accept(new RegisteredComponentAdapter.Plan(null, null, false));
         }
 
         @Override public int offset() {
             ListBinding list = current();
             return list == null ? 0 : list.offset();
+        }
+
+        @Override public void captureOffsets(String id, Map<String, Integer> offsets) {
+            ListBinding list = current();
+            if (list == null || !model.equals(bound.get(index))) return;
+            try {
+                EditorialPagerPosition.capture(model, list.pageIndex(), list.pageFraction(), offsets);
+            } catch (ReflectiveOperationException | RuntimeException failure) {
+                Log.w(LOG, "Native New editorial pager snapshot unavailable", failure);
+            }
         }
     }
 
@@ -439,7 +460,9 @@ final class NewEditorialPage extends NewEditorialShelfOwner.Lifecycle {
                     finish(true);
                 } else if (!innerRequested) {
                     innerRequested = true;
-                    list.reveal(cardIndex);
+                    EditorialPagerPosition saved = EditorialPagerPosition.restore(shelf.model, request.restoreFrame,
+                            request.target.key);
+                    list.reveal(cardIndex, saved == null ? 0f : saved.fraction);
                 }
             } catch (ReflectiveOperationException | RuntimeException error) {
                 Log.w(LOG, "Native New editorial target unavailable", error);

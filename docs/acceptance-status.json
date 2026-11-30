@@ -77,7 +77,7 @@
     {
       "id": "N07",
       "requirement": "Top-Tabfokus ohne OK bewegen, danach zurück in Inhalt",
-      "acceptance": "Aktive Auswahl blau unverändert; graue Blase kehrt dezent zur Auswahl zurück; exakte Main-ID wiederhergestellt",
+      "acceptance": "Aktive Auswahl blau ohne getrennte Flächenhinterlegung; einzelne bewegliche Fokusfläche bleibt bei Menü/Side-Actions im oberen Bereich; erst beim vollständigen TOP-Austritt dezent zur Auswahl zurück; exakte Main-ID wiederhergestellt",
       "packages": "P4, P8",
       "evidence_level": "model-and-partial-native",
       "evidence_note": "decision-notes/p4-toolbar.md",
@@ -125,7 +125,7 @@
     {
       "id": "N11",
       "requirement": "Kachelbild statt Gesamtkarte zentrieren",
-      "acceptance": "Bildmittelpunkt trifft verfügbaren Viewportmittelpunkt, außer natürlicher Begrenzung; Original-Textbereich bleibt vorhanden",
+      "acceptance": "Bildmittelpunkt trifft verfügbaren Viewportmittelpunkt, außer natürlicher Begrenzung; Cover und lesbarer Original-Textbereich verdecken sich nicht; Fokus über Kacheln derselben Gruppe, keine redundante Innenfläche; horizontaler Wechsel derselben sichtbaren Zeile hält Y-Offset konstant",
       "packages": "P4",
       "evidence_level": "model-and-partial-native",
       "evidence_note": "decision-notes/p4-library.md",
@@ -137,7 +137,7 @@
     {
       "id": "N12",
       "requirement": "Mediathek Refresh",
-      "acceptance": "Drei-Punkte → Neu laden; genau eine echte Refresh-Aktion; kein Pull-Scroll erforderlich; Fokus gültig nach Erfolg/Fehler",
+      "acceptance": "Menü Links ↔ Refresh Rechts, linke Top-Blase spiegelbildlich zu rechten Actions; Down restauriert Main-ID/Scrollkontext; OK genau eine echte Refresh-Aktion, kein Pull-to-Refresh auf TV, kein doppeltes Element; Fokus gültig nach Erfolg/Fehler",
       "packages": "P4",
       "evidence_level": "model-and-partial-native",
       "evidence_note": "decision-notes/p4-library.md",
@@ -161,7 +161,7 @@
     {
       "id": "N14",
       "requirement": "Genre durchscrollen und rückwärts scrollen",
-      "acceptance": "Keine Kacheln hinter dem Suchfeld; Clip beginnt S+G; Unterste Reihe weiterer Down scrollbar unverändert",
+      "acceptance": "Keine Kacheln hinter dem Suchfeld; Clip beginnt S+G; fokussierte Genre-Kachel vollständig gerundet, ohne Abschneiden am eigenen Holder/Peer-Clip, vor überlappenden Peers (Inhaltsviewport bleibt verbindlich); Unterste Reihe weiterer Down scrollbar unverändert",
       "packages": "P4",
       "evidence_level": "model-and-partial-native",
       "evidence_note": "decision-notes/p4-search.md",
@@ -257,7 +257,7 @@
     {
       "id": "N22",
       "requirement": "Aus Albumkarte öffnen",
-      "acceptance": "Play fokussiert (nicht aktiviert); Künstlername/Shuffle/Add/Download/erste Zeile gemäß expliziten Kanten zugänglich",
+      "acceptance": "Kurzer OK öffnet Album-Detail, nicht Kontextmenü oder Wiedergabe; Play fokussiert (nicht aktiviert); Header-Wechsel hält Y stabil; erst Down aus Wiedergabe/Aktionszeile zum ersten Titel positioniert die Liste",
       "packages": "P5",
       "evidence_level": "model-and-partial-native",
       "evidence_note": "decision-notes/p4-home-p5-legacy.md",
@@ -269,7 +269,7 @@
     {
       "id": "N23",
       "requirement": "Back aus Detailseite",
-      "acceptance": "Exakte Ursprungskarte wieder fokussiert und ursprünglicher Inhalt positioniert; neuer Datenzustand verwendet dokumentierten Fallback",
+      "acceptance": "Exakte ursprüngliche Album-/Titel-/Objekt-ID nach Hardware-Back wieder fokussiert und ursprünglicher Scrollkontext wiederhergestellt; Fallback ausschließlich wenn Original-ID tatsächlich nicht mehr verfügbar",
       "packages": "P5",
       "evidence_level": "model-and-partial-native",
       "evidence_note": "decision-notes/p4-home-p5-legacy.md",
@@ -293,7 +293,7 @@
     {
       "id": "N25",
       "requirement": "Letzter Track mit/ohne Vollständiges Album",
-      "acceptance": "Nächstes echtes Ziel direkt, optionale Aktion bei Vorhandensein; keine künstliche Textüberschrift",
+      "acceptance": "Nächstes echtes Ziel direkt; Vollalbum-Aktion gleichwertige Titelzeilen-Fokusfüllung und ohne neue Scrollposition solange vollständig sichtbar (sonst minimale Sichtbarkeit); nächster Block erst danach positionieren. Keine künstliche Textüberschrift",
       "packages": "P5",
       "evidence_level": "model-and-partial-native",
       "evidence_note": "decision-notes/p4-home-p5-legacy.md",
@@ -305,7 +305,7 @@
     {
       "id": "N26",
       "requirement": "More by/Featured on/You might also like",
-      "acceptance": "Falls anklickbarer Titel, dieser zuerst fokussiert; kompletter Header+Shelf als Einheit vor Playerleiste; Down zum Kind verursacht keine ungewollte zweite Hauptseitenanimation",
+      "acceptance": "Einstieg zuerst echte Listenkachel; Up zur anklickbaren Überschrift, Down exakt zum Kind. Listenbereich bestimmt Scroll-Anker; kein Y-Scroll zwischen sichtbaren Mitgliedern. Gepolsterte gerundete Fokusfläche mit zentriertem Titel/Pfeil.",
       "packages": "P5",
       "evidence_level": "model-and-partial-native",
       "evidence_note": "decision-notes/p4-home-p5-legacy.md",
@@ -353,7 +353,7 @@
     {
       "id": "N30",
       "requirement": "Hauptseite ohne Zurück / Top-Eintritt",
-      "acceptance": "Kein künstlicher Back-Button oder leerer Slot; Main → Top immer aktiver Tab; Links am äußeren Rand bleibt am Rand",
+      "acceptance": "Kein künstlicher Back-Button oder leerer Slot; Main → Top immer aktiver Tab; Refresh ist nur bei verfügbarer Mediathek-Aktion links vorhanden; Links am tatsächlichen äußeren Rand bleibt am Rand",
       "packages": "P4, P8",
       "evidence_level": "model-and-partial-native",
       "evidence_note": "decision-notes/p4-toolbar.md",
@@ -377,7 +377,7 @@
     {
       "id": "N32",
       "requirement": "Mehrere rechte/ggf. zusätzliche linke Blasen und schmales Fenster",
-      "acceptance": "Gleichmäßige Abstände und gemeinsame Y-Achse, Hauptleiste zentriert soweit geometrisch möglich, keine Überdeckung, native Overflow-/responsive Regel erhält alle Aktionen erreichbar",
+      "acceptance": "Gleichmäßige Abstände und gemeinsame Y-Achse, alle seitlichen Actions direkt an Hauptleiste (nicht Ecke); Icon, Blur-/Hintergrundfläche und Hit-Grenzen bewegen sich zusammen; Hauptleiste zentriert soweit geometrisch möglich, keine Überdeckung, native Overflow-/responsive Regel erhält alle Aktionen erreichbar",
       "packages": "P4, P8",
       "evidence_level": "model-and-partial-native",
       "evidence_note": "decision-notes/p4-toolbar.md",
@@ -425,7 +425,7 @@
     {
       "id": "F02",
       "requirement": "Tabfokus auf ungewähltem, Auswahl auf anderem Tab",
-      "acceptance": "Beide Rollen klar getrennt erkennbar; Positionierung der Fokusblase korrekt",
+      "acceptance": "Auswahlstatus ohne eigene Hintergrundblase erkennbar; nur eine bewegliche Fokusfläche in nativer Komponentengeometrie; keine vorzeitige Rückkehr bei Menü/Seitenelementen",
       "packages": "P2",
       "evidence_level": "model-and-partial-native",
       "evidence_note": "decision-notes/core.md",
@@ -449,7 +449,7 @@
     {
       "id": "F04",
       "requirement": "Recycling/Entfernen/Neu-Bindung",
-      "acceptance": "Fokus, Graufläche, Skalierung und Dimmen verschwinden aus alten Elementen, aktuelle ID stimmt",
+      "acceptance": "Fokus, Graufläche, Skalierung, erhöhte Zeichenreihenfolge und Dimmen verschwinden aus alten Elementen, aktuelle ID stimmt; keine verdeckten Buchstaben oder doppelte Innenfläche",
       "packages": "P2",
       "evidence_level": "model-and-partial-native",
       "evidence_note": "decision-notes/core.md",
@@ -484,8 +484,8 @@
     },
     {
       "id": "M01",
-      "requirement": "Verschachteltes Popup und Back",
-      "acceptance": "Fokus bleibt nur oberstes Modal, Back schließt schrittweise, ursprüngliche Aktion wieder fokussiert",
+      "requirement": "Popup-/Auswahllisten-Einstieg, verschachteltes Popup und Back",
+      "acceptance": "Ohne zusätzliche Taste initial oberster bedienbarer Listeneintrag, keine Aktivierung; Fokus bleibt nur oberstes Modal, Back schließt schrittweise, ursprüngliche Aktion wieder fokussiert",
       "packages": "P6–P8",
       "evidence_level": "model-and-partial-native",
       "evidence_note": "decision-notes/p6-player.md",

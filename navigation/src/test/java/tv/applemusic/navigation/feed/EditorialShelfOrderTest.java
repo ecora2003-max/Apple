@@ -2,6 +2,8 @@ package tv.applemusic.navigation.feed;
 
 import java.util.Arrays;
 import java.util.Collections;
+import java.util.HashMap;
+import java.util.Map;
 import java.util.NavigableMap;
 import java.util.TreeMap;
 import java.util.function.Consumer;
@@ -11,6 +13,7 @@ import tv.applemusic.navigation.FocusController;
 import tv.applemusic.navigation.NavigationGraph;
 import tv.applemusic.navigation.NavigationGraph.Direction;
 import tv.applemusic.navigation.NavigationGraph.Key;
+import tv.applemusic.navigation.NavigationHistory.Frame;
 import tv.applemusic.navigation.RegisteredComponentAdapter;
 import tv.applemusic.navigation.WindowRouteCoordinator;
 import tv.applemusic.navigation.compose.ComposeTabRow;
@@ -43,7 +46,43 @@ public final class EditorialShelfOrderTest {
         assert !EditorialShelfOrder.startsAtTop(3, 2, true) : "A later observed shelf cannot replace slot two";
         passiveRegistrationKeepsTopUntilDown(new Section(heading, Collections.singletonList(following)));
         passiveRegistrationKeepsTopUntilDown(new Section(null, Arrays.asList(first, next)));
+        restoresNativePagerPageAfterCardAndHeadingReturn();
         System.out.println("Native editorial shelf order passed (heading, cards, remembered entry, unsupported slots, top entry).");
+    }
+
+    private static void restoresNativePagerPageAfterCardAndHeadingReturn() {
+        Key a = new Key("albums", "a"), b = new Key("albums", "b");
+        Key heading = new Key("albums:heading", "title");
+        Section original = new Section(heading, Arrays.asList(a, b));
+        Section reordered = new Section(heading, Arrays.asList(b, a));
+        NavigableMap<Integer, Section> sections = new TreeMap<>();
+        sections.put(2, original);
+        NavigationGraph graph = EditorialShelfOrder.graph("new", "feed", sections);
+
+        Map<String, Integer> offsets = new HashMap<>();
+        EditorialPagerPosition.capture(original, 1, -0.375f, offsets);
+        Frame cardFrame = new Frame(graph, "new", b, offsets);
+        EditorialPagerPosition card = EditorialPagerPosition.restore(reordered, cardFrame, b);
+        assert card != null && card.index == 0 && card.fraction == -0.375f;
+        assert EditorialPagerPosition.restore(reordered, cardFrame, a) == null;
+        Frame titleFrame = new Frame(graph, "new", heading, offsets);
+        EditorialPagerPosition title = EditorialPagerPosition.restore(reordered, titleFrame, heading);
+        assert title != null && title.index == 0 && title.fraction == -0.375f;
+        Section removed = new Section(heading, Collections.singletonList(a));
+        assert EditorialPagerPosition.restore(removed, titleFrame, heading) == null;
+        assert EditorialPagerPosition.restore(removed, cardFrame, b) == null;
+        Frame differentVisibleCard = new Frame(graph, "new", a, offsets);
+        assert EditorialPagerPosition.restore(original, differentVisibleCard, a) == null;
+        assert EditorialPagerPosition.restore(original, null, b) == null;
+        assert EditorialPagerPosition.restore(original,
+                new Frame(graph, "new", b, Collections.singletonMap("albums", 1)), b) == null;
+
+        offsets.clear();
+        EditorialPagerPosition.capture(original, -1, 0f, offsets);
+        EditorialPagerPosition.capture(original, 2, 0f, offsets);
+        EditorialPagerPosition.capture(original, 1, Float.NaN, offsets);
+        EditorialPagerPosition.capture(original, 1, 0.61f, offsets);
+        assert offsets.isEmpty();
     }
 
     private static void passiveRegistrationKeepsTopUntilDown(Section section) {

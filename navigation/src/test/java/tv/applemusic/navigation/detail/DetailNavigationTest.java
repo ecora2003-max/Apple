@@ -4,8 +4,11 @@ import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
 import java.util.Map;
+import java.util.function.Consumer;
 import java.util.function.Function;
 
+import tv.applemusic.navigation.FocusController;
+import tv.applemusic.navigation.NavigationHistory;
 import tv.applemusic.navigation.NavigationGraph;
 import tv.applemusic.navigation.NavigationGraph.Builder;
 import tv.applemusic.navigation.NavigationGraph.Destination;
@@ -19,6 +22,8 @@ import tv.applemusic.navigation.content.ContentSections.Block;
 import tv.applemusic.navigation.detail.DetailNavigation.Header;
 import tv.applemusic.navigation.content.ContentSections.Positioning;
 import tv.applemusic.navigation.detail.DetailNavigation.Track;
+import tv.applemusic.navigation.position.PositionPlanner;
+import tv.applemusic.navigation.position.PositionPlanner.Span;
 
 public final class DetailNavigationTest {
     private static final Function<String, Key> NO_HISTORY = group -> null;
@@ -43,11 +48,12 @@ public final class DetailNavigationTest {
     public static void main(String[] args) {
         selectsPlayAndKeepsAsymmetricHeaderEdges();
         entersTheFirstActualTrackAndReturnsToThePriorHeaderAction();
+        waitsForPlayBeforePositioningTheFirstTrack();
         routesOptionsInTheirTrackContext();
         skipsMissingActionsAndTracks();
         sharesAVisualShelfAndEntersItsRealTitle();
         usesDeclaredMultirowNeighborsAndRestoresStableCards();
-        System.out.println("P5 detail fixtures passed (6 scenarios, no native UI).");
+        System.out.println("P5 detail fixtures passed (7 scenarios, no native UI).");
     }
 
     private static void selectsPlayAndKeepsAsymmetricHeaderEdges() {
@@ -77,6 +83,70 @@ public final class DetailNavigationTest {
         move(LAST, graph, SECOND, Direction.DOWN);
         move(FULL, graph, LAST, Direction.DOWN);
         move(LAST, graph, FULL, Direction.UP);
+    }
+
+    private static void waitsForPlayBeforePositioningTheFirstTrack() {
+        Header header = new Header(ARTIST, null, Arrays.asList(SHUFFLE, PLAY, DOWNLOAD), PLAY.key);
+        Assembly album = assemble(header, Arrays.asList(new Track(UNAVAILABLE, null), new Track(FIRST, null)),
+                null, Collections.emptyList());
+        Span viewport = new Span(80, 640);
+        Span play = new Span(520, 576);
+        Span track = new Span(600, 674);
+
+        class AlbumControls implements FocusController.Adapter {
+            boolean playPlaced;
+            int activations, trackPlacements;
+            Consumer<Boolean> completion;
+
+            @Override public FocusController.FocusResult tryFocus(FocusController.Request request) {
+                return !playPlaced && PLAY.key.equals(request.target.key)
+                        ? FocusController.FocusResult.NOT_REALIZED : FocusController.FocusResult.CONFIRMED;
+            }
+            @Override public void materialize(FocusController.Request request, Consumer<Boolean> callback) {
+                target(PLAY, request.target);
+                completion = callback;
+            }
+            @Override public void position(FocusController.Request request) {
+                if (PLAY.key.equals(request.target.key)) {
+                    check(Header.scrollDelta(viewport, play) == 0);
+                } else if (FIRST.key.equals(request.target.key)) {
+                    check(album.positions.get(FIRST.key).vertical == Anchor.ROW_BOTTOM);
+                    check(PositionPlanner.rowBottom(new PositionPlanner.AxisSnapshot(viewport, 0, 1000, 0),
+                            track, track, 10) == 44);
+                    trackPlacements++;
+                }
+            }
+            @Override public boolean activate(Node node) {
+                target(PLAY, node);
+                activations++;
+                return true;
+            }
+            @Override public void cancel(FocusController.Request request) {}
+            @Override public void targetUnavailable(FocusController.Request request) {
+                throw new AssertionError("Lost declared album target");
+            }
+        }
+
+        AlbumControls controls = new AlbumControls();
+        FocusController focus = new FocusController(new NavigationHistory());
+        controls.playPlaced = true;
+        focus.bind(album.graph, controls, null);
+        check(focus.move(Direction.UP, false) && ARTIST.key.equals(focus.confirmedFocus()));
+        controls.playPlaced = false;
+        check(focus.move(Direction.DOWN, false) && PLAY.key.equals(focus.logicalFocus()));
+        check(focus.hasPendingFocus() && controls.trackPlacements == 0 && !focus.activate());
+        controls.playPlaced = true;
+        controls.completion.accept(true);
+        check(PLAY.key.equals(focus.confirmedFocus()) && controls.trackPlacements == 0 && controls.activations == 0);
+        check(focus.activate() && controls.activations == 1);
+        check(focus.move(Direction.DOWN, false) && FIRST.key.equals(focus.confirmedFocus()));
+        check(controls.trackPlacements == 1 && controls.activations == 1);
+        check(focus.move(Direction.UP, false) && PLAY.key.equals(focus.confirmedFocus()));
+        check(focus.move(Direction.UP, false) && ARTIST.key.equals(focus.confirmedFocus()));
+
+        // Only a clipped child warrants correction. An oversized header artwork has no bearing on Play.
+        check(Header.scrollDelta(viewport, new Span(610, 666)) == 26);
+        check(Header.scrollDelta(viewport, new Span(65, 105)) == -15);
     }
 
     private static void routesOptionsInTheirTrackContext() {

@@ -29,6 +29,14 @@ public final class PositionPlanner {
         public double center() {
             return leading + length() / 2;
         }
+
+        /** Whether a component drawn with a center pivot fits at its final focus scale. */
+        private boolean containsAtScale(Span component, double scale) {
+            requireFinite(scale, "scale");
+            if (scale <= 0) throw new IllegalArgumentException("Non-positive scale");
+            double half = component.length() * scale / 2;
+            return component.center() - half >= leading && component.center() + half <= trailing;
+        }
     }
 
     public static final class AxisSnapshot {
@@ -77,6 +85,13 @@ public final class PositionPlanner {
     /** The item may be taller than its artwork. Only artwork sets the preferred anchor. */
     public static double artworkCenter(AxisSnapshot axis, Span artwork, Span focusedBounds) {
         return aligned(axis, artwork.center(), axis.viewport.center(), focusedBounds);
+    }
+
+    /** Keep the vertical offset when moving between visible columns of one media row. */
+    public static double gridArtworkCenter(AxisSnapshot axis, Span artwork, Span card,
+            boolean horizontalWithinRow, double focusScale) {
+        if (horizontalWithinRow && axis.viewport.containsAtScale(card, focusScale)) return axis.currentOffset;
+        return artworkCenter(axis, artwork, card);
     }
 
     public static double rowBottom(AxisSnapshot axis, Span row, Span focusedBounds, double gap) {

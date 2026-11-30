@@ -15,11 +15,14 @@ final class PinnedLibraryApi {
     final Method attached, dimensions, toRoot, scaleX, scaleY;
     final Method gridState, firstIndex, firstOffset, directIndex, rawDelta, canBack, canForward;
     final Method beforePadding, afterPadding;
-    final Object active, captured, unit, categoryShape;
+    final Object active, captured, unit, categoryShape, empty;
+    final Method then;
 
     PinnedLibraryApi(ClassLoader loader) throws ReflectiveOperationException {
         this.loader = loader;
         Class<?> modifier = type("O0.i");
+        then = modifier.getMethod("d1", modifier);
+        empty = type("O0.i$a").getField("a").get(null);
         Class<?> composer = type("z0.m");
         Class<?> coordinates = type("m1.A");
         Class<?> focusState = type("T0.H");

@@ -498,7 +498,19 @@ public final class NewEditorialShelfOwner {
         }
 
         void reveal(int index) throws ReflectiveOperationException {
-            api.directIndex.invoke(state, 0f, index, true);
+            reveal(index, 0f);
+        }
+
+        void reveal(int index, float fraction) throws ReflectiveOperationException {
+            api.directIndex.invoke(state, fraction, index, true);
+        }
+
+        int pageIndex() throws ReflectiveOperationException {
+            return (Integer) api.currentPage.invoke(state);
+        }
+
+        float pageFraction() throws ReflectiveOperationException {
+            return (Float) api.pageFraction.invoke(state);
         }
 
         @Override public PositionController.Motion scheduleRealizationTimeout(Runnable timeout) {
@@ -514,7 +526,7 @@ public final class NewEditorialShelfOwner {
         }
 
         @Override public int offset() {
-            try { return (Integer) api.firstOffset.invoke(state); }
+            try { return pageIndex(); }
             catch (ReflectiveOperationException error) { return 0; }
         }
     }
@@ -610,13 +622,14 @@ public final class NewEditorialShelfOwner {
     }
 
     private static final class Api extends FeedRetryOwner.Api {
-        final Method directIndex, firstOffset, outerReveal, headingBackground;
+        final Method directIndex, currentPage, pageFraction, outerReveal, headingBackground;
         final Object localActivity, headingShape;
         Api(ClassLoader loader) throws ReflectiveOperationException {
             super(loader);
             Class<?> pager = Class.forName("X.S", false, loader);
             directIndex = pager.getMethod("v", float.class, int.class, boolean.class);
-            firstOffset = pager.getMethod("l");
+            currentPage = pager.getMethod("l");
+            pageFraction = pager.getMethod("m");
             Class<?> outer = Class.forName("U.P", false, loader);
             outerReveal = outer.getMethod("l", int.class, int.class, boolean.class);
             Class<?> modifier = Class.forName("O0.i", false, loader);

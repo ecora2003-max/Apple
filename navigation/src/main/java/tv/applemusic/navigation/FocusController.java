@@ -12,17 +12,23 @@ public final class FocusController {
     public static final class Request {
         public final String route;
         public final String scope;
+        /** A column change relative to confirmed native focus, not a pending logical destination. */
+        public final boolean horizontalWithinRow;
         public final NavigationGraph.Node target;
         public final NavigationGraph.Direction direction;
         public final boolean alignToStart;
         public final NavigationHistory.Frame restoreFrame;
         private boolean cancelled;
 
-        private Request(NavigationGraph graph, NavigationGraph.Node target,
+        private Request(NavigationGraph graph, NavigationGraph.Key previousFocus, NavigationGraph.Node target,
                 NavigationGraph.Direction direction, boolean alignToStart,
                 NavigationHistory.Frame restoreFrame) {
             route = graph.route;
             scope = graph.scope;
+            NavigationGraph.Node previous = graph.available(previousFocus);
+            horizontalWithinRow = (direction == NavigationGraph.Direction.LEFT || direction == NavigationGraph.Direction.RIGHT)
+                    && previous != null && previous.key.group.equals(target.key.group)
+                    && previous.row == target.row && previous.column != target.column;
             this.target = target;
             this.direction = direction;
             this.alignToStart = alignToStart;
@@ -268,7 +274,7 @@ public final class FocusController {
             boolean alignToStart, NavigationHistory.Frame frame) {
         invalidatedModelCursor = null;
         cancelCurrent();
-        Request request = new Request(graph, target, direction, alignToStart, frame);
+        Request request = new Request(graph, confirmed, target, direction, alignToStart, frame);
         current = request;
         awaitingFocus = true;
         FocusResult result = adapter.tryFocus(request);

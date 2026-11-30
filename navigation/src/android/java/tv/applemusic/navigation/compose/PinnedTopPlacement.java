@@ -67,7 +67,9 @@ final class PinnedTopPlacement {
     }
 
     static RectF screenBounds(Object coordinates) throws ReflectiveOperationException {
-        return nativeApi == null ? null : nativeApi.screenBounds(coordinates);
+        if (coordinates == null) return null;
+        if (nativeApi == null) nativeApi = new Api(coordinates.getClass().getClassLoader());
+        return nativeApi.screenBounds(coordinates);
     }
 
     private static final class Api {

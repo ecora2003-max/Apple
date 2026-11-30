@@ -27,6 +27,7 @@ import tv.applemusic.navigation.content.ContentSections.Block;
 import tv.applemusic.navigation.content.ContentSections.Entry;
 import tv.applemusic.navigation.content.ContentSections.Positioning;
 import tv.applemusic.navigation.content.ContentSections.Section;
+import tv.applemusic.navigation.position.PositionPlanner;
 
 /** Assembles navigation from a collection detail screen's bound layout roles. */
 public final class DetailNavigation {
@@ -37,6 +38,13 @@ public final class DetailNavigation {
         public final Node description;
         public final List<Node> actions;
         public final Key play;
+
+        /** Minimum vertical correction for the focused header control in screen coordinates. */
+        public static double scrollDelta(PositionPlanner.Span viewport, PositionPlanner.Span control) {
+            double range = Math.max(Math.abs(control.leading - viewport.leading),
+                    Math.abs(control.trailing - viewport.trailing));
+            return PositionPlanner.ensureVisible(new PositionPlanner.AxisSnapshot(viewport, -range, range, 0), control);
+        }
 
         /** Real artist and description actions each have their own logical group. */
         public Header(Node artist, Node description, List<Node> actions, Key play) {

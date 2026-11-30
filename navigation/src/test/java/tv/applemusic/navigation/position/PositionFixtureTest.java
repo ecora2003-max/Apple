@@ -41,6 +41,13 @@ public final class PositionFixtureTest {
     private static void centersArtworkWithinNaturalBounds() {
         AxisSnapshot axis = axis(80, 720, 0, 600, 180);
         at(310, PositionPlanner.artworkCenter(axis, span(480, 580), span(474, 612)));
+        Span card = span(474, 612);
+        at(180, PositionPlanner.gridArtworkCenter(axis, span(480, 580), card, true, 1.07));
+        at(180, PositionPlanner.gridArtworkCenter(axis, span(480.5, 580.5), card, true, 1.07));
+        at(310, PositionPlanner.gridArtworkCenter(axis, span(480, 580), card, false, 1.07));
+        // The near-edge card fits at rest, but the 107% focus rendering would clip.
+        at(413, PositionPlanner.gridArtworkCenter(axis, span(583, 683), span(580, 718), true, 1.07));
+        at(0, PositionPlanner.gridArtworkCenter(axis, span(84, 184), span(82, 220), true, 1.07));
 
         at(0, PositionPlanner.artworkCenter(axis(80, 720, 0, 600, 0),
                 span(100, 200), span(94, 230)));
