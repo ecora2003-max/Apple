@@ -2,6 +2,10 @@
 
 **Stand 30.11.2026 – kombinierte zwanzigste Integrationswelle statisch geprüft, tatsächliche W17/W18/W19-Installation/Start und Kontextvideos ausgeführt, vollständige Laufzeitabnahme offen.** Die TV-/ARMv7-Laufzeitsonde auf GitHub ist erfolgreich. Die neu integrierten Teilowner sind nicht mit vollständiger Routenabdeckung oder Freigabe gleichzusetzen.
 
+## Priorisierte U19-Philips-Regression (NAV-121)
+
+Nutzer-Rückmeldung am tatsächlichen Zielgerät: D-Pad-Reihenfolge und Fokusgestaltung erheblich abweichend, ursprünglicher schwacher Fokus dominant, Scrollanimation zufriedenstellend. Gemeinsame Kernnavigation, echte Fokusdarstellung und tatsächliche Video-/Frameprüfung priorisiert; Sonderrouten zurückgestellt. [Strategie und Beleggrenzen](decision-notes/philips-u19-visual-regression.md). Noch kein neuer App- oder Philips-Pass.
+
 ## W17-Laufzeitfortsetzung (NAV-102)
 
 - [Technische Übergabe in Issue #1](https://github.com/ecora2003-max/Apple/issues/1): synthetischer 50-Byte-Transfer per OIDC, Integrität, KVM-Device und Connector-Dispatcher nachweislich bestanden. Konkrete W17-Datei für das vorhandene Dienstkonto nur lesend freigegeben, keine öffentliche Bereitstellung; kein separates privates GitHub-Repository mehr erforderlich für diesen beschränkten Transportpfad.

@@ -238,6 +238,8 @@ Die Anhänge erfassen die Änderungen nach `4a8b3f8`. Ihr Prüfstand bezieht sic
 
 | NAV-120 | Klassischer Retry darf nicht als zeitversetzter Content-Owner einen fremden Native-Handoff oder suspendierten Fensterscope verdrängen. `registerContent` ist derzeit kein atomarer Safe-Publish; `captureFocusedOrigin` belegt bei Suspendierung keine Input-Ownership. | [Diagnose und Reproduktion](docs/decision-notes/p5-paginated-retry-trigger.md), `WindowRouteCoordinatorTest --probe-classic-retry` zeigt zwei reale Host-Modellkonflikte; nur Diagnose, keine regulär erwartete Soll-Regression. Kein Produktionshook, auf sicheren nativen Koordinatorvertrag und echte UI-Kalibrierung verschoben. |
 
+| NAV-121 | Philips-U19-Bericht: Kernnavigation und tatsächliche visuelle Fokusdarstellung vor weiteren Sonderrouten; animiertes Scrollen erhalten. Aktionsbezogene risiko-/fokusgebundene Kalibrierung separat vom historischen strikten Survey, keine veränderbaren/ungeklärten Aktionen. | [U19-Regression und visuelle Abnahme](docs/decision-notes/philips-u19-visual-regression.md); Nutzerbericht, noch keine reproduzierte Einzelstrecke oder Korrekturabnahme. |
+
 ## Pflege
 
 Die [Arbeitsanweisung](AGENTS.md#5-entscheidungsregister-und-parallele-änderungen) regelt die Integration. Ein neuer Eintrag erhält eine fortlaufende `NAV-xxx`-ID und einen Indexeintrag. Status, Bezugsstand, Codepfade und Methoden, Begründung und verworfene Optionen, Abhängigkeiten, Sonderfälle sowie konkrete Nachweise sind Pflicht. Bei Ablösung bleiben beide IDs auffindbar und verweisen aufeinander. Für Änderungen am selben Beschluss werden der bestehende Eintrag und sein Bezugsstand aktualisiert, solange die Entscheidung weitergilt.
