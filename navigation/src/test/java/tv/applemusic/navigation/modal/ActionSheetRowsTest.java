@@ -15,12 +15,13 @@ public final class ActionSheetRowsTest {
 
     public static void main(String[] args) {
         ordersByNativeModelAndSkipsDisabledRows();
+        mediaHeaderAndDisabledActionAreSkippedOnOpen();
         tracksCommandIdentityAcrossPositionChanges();
         restoresBySurvivingCommandWhenOriginDisappears();
         leavesBackToNativeDialogAndActivatesOncePerPress();
         rejectsAmbiguousCommandsAndDoesNotInventAnEmptyEntry();
         delegatesWhenNoEnabledTargetRemains();
-        System.out.println("ActionSheetRowsTest: 6 native modal model scenarios passed");
+        System.out.println("ActionSheetRowsTest: 7 native modal model scenarios passed");
     }
 
     private static void ordersByNativeModelAndSkipsDisabledRows() {
@@ -34,6 +35,27 @@ public final class ActionSheetRowsTest {
                 .equals(key(Command.REPORT));
         assert graph.move(first.key, NavigationGraph.Direction.LEFT, false, group -> null) == null;
         assert graph.move(first.key, NavigationGraph.Direction.RIGHT, false, group -> null) == null;
+    }
+
+    private static void mediaHeaderAndDisabledActionAreSkippedOnOpen() {
+        ActionSheetRows sheet = new ActionSheetRows(Arrays.asList(row(Command.REPORT, false),
+                row(Command.EDIT, true), row(Command.SORT, true)), 1);
+        assert sheet.at(0) == null && sheet.at(1).command == Command.REPORT;
+        assert sheet.slots().get(key(Command.EDIT)).index == 2;
+        assert !sheet.matches(rows(row(Command.REPORT, false), row(Command.EDIT, true), row(Command.SORT, true)));
+        Fixture fixture = new Fixture();
+        BoundNavigationSession session = new BoundNavigationSession();
+        session.suspend();
+        BoundNavigationSession.Scope scope = session.enter(sheet.graph("sheet", "dialog"), fixture, null, null, null);
+        session.resume();
+        assert session.focus().confirmedFocus().equals(key(Command.EDIT));
+        assert fixture.activations == 0;
+        session.router().handle(InputRouter.Key.DOWN, InputRouter.Phase.DOWN, 10);
+        session.router().handle(InputRouter.Key.DOWN, InputRouter.Phase.UP, 40);
+        assert session.focus().confirmedFocus().equals(key(Command.SORT));
+        session.update(scope, sheet.graph("sheet", "dialog"));
+        assert session.focus().confirmedFocus().equals(key(Command.SORT));
+        assert fixture.activations == 0;
     }
 
     private static void tracksCommandIdentityAcrossPositionChanges() {

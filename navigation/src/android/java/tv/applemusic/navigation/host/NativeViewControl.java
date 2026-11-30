@@ -20,7 +20,7 @@ public final class NativeViewControl implements RegisteredComponentAdapter.Contr
         View.OnAttachStateChangeListener, ViewTreeObserver.OnGlobalFocusChangeListener {
     private final RegisteredComponentAdapter adapter;
     private final View view;
-    private final BooleanSupplier action;
+    private final BooleanSupplier action, boundToModel;
     private final String route;
     private final String scope;
     private final RegisteredComponentAdapter.Binding binding;
@@ -32,6 +32,13 @@ public final class NativeViewControl implements RegisteredComponentAdapter.Contr
 
     public NativeViewControl(RegisteredComponentAdapter adapter, NavigationGraph.Key key,
             String route, String scope, View view, BooleanSupplier action) {
+        this(adapter, key, route, scope, view, action, () -> true);
+    }
+
+    /** Recycled holders can retain framework focus until the owner's posted rebinding completes. */
+    public NativeViewControl(RegisteredComponentAdapter adapter, NavigationGraph.Key key,
+            String route, String scope, View view, BooleanSupplier action, BooleanSupplier boundToModel) {
+        this.boundToModel = Objects.requireNonNull(boundToModel);
         this.adapter = Objects.requireNonNull(adapter);
         this.route = Objects.requireNonNull(route);
         this.scope = Objects.requireNonNull(scope);
@@ -57,6 +64,9 @@ public final class NativeViewControl implements RegisteredComponentAdapter.Contr
         visualGroup = Objects.requireNonNull(group);
         Objects.requireNonNull(flags);
         visual = new AndroidViewFocusBinding(view, scaleContent, new AndroidViewFocusBinding.Model() {
+            @Override public boolean isCurrent(NativeFocusBinding.Item item) {
+                return ownsModel();
+            }
             @Override public AndroidViewFocusBinding.Flags read(NativeFocusBinding.Item item) {
                 return flags.get();
             }
@@ -74,17 +84,23 @@ public final class NativeViewControl implements RegisteredComponentAdapter.Contr
         if (visualGroup != null) visualGroup.refreshItem(visualItem);
     }
 
-    @Override public boolean realized() { return !closed && view.isAttachedToWindow(); }
-
-    @Override public boolean usable() {
-        return !closed && view.isAttachedToWindow() && view.isShown()
-                && view.isEnabled() && view.isFocusable();
+    private boolean ownsModel() {
+        return !closed && adapter.isCurrent(binding) && boundToModel.getAsBoolean();
     }
 
-    @Override public boolean focused() { return !closed && view.isFocused(); }
+    @Override public boolean realized() {
+        return view.isAttachedToWindow() && ownsModel();
+    }
+
+    @Override public boolean usable() {
+        return view.isShown() && view.isEnabled() && view.isFocusable() && realized();
+    }
+
+    @Override public boolean focused() { return view.isFocused() && ownsModel(); }
 
     @Override public FocusController.FocusResult requestFocus(FocusController.Request request) {
-        boolean confirmed = view.requestFocus() && view.isFocused();
+        if (!realized()) return FocusController.FocusResult.NOT_REALIZED;
+        boolean confirmed = view.requestFocus() && focused();
         if (confirmed && visual != null) visual.confirmNativeFocus(visualItem);
         return confirmed ? FocusController.FocusResult.CONFIRMED : FocusController.FocusResult.REJECTED;
     }

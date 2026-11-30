@@ -25,9 +25,12 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.function.Consumer;
+import java.util.function.DoubleSupplier;
 
 import tv.applemusic.navigation.FocusController;
 import tv.applemusic.navigation.NavigationGraph;
+import tv.applemusic.navigation.NavigationHistory;
+import tv.applemusic.navigation.NavigationGraph.Direction;
 import tv.applemusic.navigation.NavigationGraph.Key;
 import tv.applemusic.navigation.NavigationGraph.Node;
 import tv.applemusic.navigation.RegisteredComponentAdapter;
@@ -36,10 +39,13 @@ import tv.applemusic.navigation.compose.ArtistPagerShelves.Shelf;
 import tv.applemusic.navigation.compose.ArtistPagerShelves.Target;
 import tv.applemusic.navigation.content.ContentSections.Block;
 import tv.applemusic.navigation.detail.ArtistNavigation;
+import tv.applemusic.navigation.detail.ArtistTrackPosition;
+import tv.applemusic.navigation.detail.ArtistViewLifetime;
 import tv.applemusic.navigation.host.AndroidWindowNavigation;
 import tv.applemusic.navigation.host.NativeComposeControl;
 import tv.applemusic.navigation.host.PinnedComposeRequester;
 import tv.applemusic.navigation.position.IndexedContainer;
+import tv.applemusic.navigation.position.PagerShelfPosition;
 import tv.applemusic.navigation.position.PositionController;
 import tv.applemusic.navigation.position.PositionPlanner;
 import tv.applemusic.navigation.visual.FocusStyle;
@@ -60,6 +66,10 @@ public final class ArtistContentOwner implements View.OnAttachStateChangeListene
     private enum Role { BANNER, INFO, PLAY, FAVORITE }
 
     private final View root;
+    private final Object fragment;
+    private final ArtistViewLifetime lifetime;
+    private final ViewObserver viewObserver;
+    private NavigationHistory.Frame detachedOrigin;
     private final IndexedContainer indexed;
     private final Map<String, Song> songs = new LinkedHashMap<>();
     private final Map<Key, Entry> live = new LinkedHashMap<>();
@@ -69,6 +79,7 @@ public final class ArtistContentOwner implements View.OnAttachStateChangeListene
     private Object builder;
     private Object nativeSongClick;
     private Object nativeSongList;
+    private Song lastTopSong;
     private Object nativeTitleAction;
     private int headerIndex = -1, titleIndex = -1, firstSongIndex = -1, totalItems;
     private boolean publishedNativeDown;
@@ -83,7 +94,7 @@ public final class ArtistContentOwner implements View.OnAttachStateChangeListene
     private Map<Key, Integer> published = Collections.emptyMap();
     private Map<Key, Integer> publishedPagerRows = Collections.emptyMap();
     private WindowRouteCoordinator.Handle handle;
-    private boolean closed, requestedEntry;
+    private boolean requestedEntry;
     private Key routeEntry;
     private FocusController.Request shelfRequest;
     private boolean requestedPage;
@@ -177,7 +188,7 @@ public final class ArtistContentOwner implements View.OnAttachStateChangeListene
         for (Iterator<HeaderModel> iterator = MODELS.iterator(); iterator.hasNext();) {
             HeaderModel tagged = iterator.next();
             Object current = tagged.model.get();
-            if (current == null || tagged.owner.closed) iterator.remove();
+            if (current == null || tagged.owner.lifetime.closed()) iterator.remove();
             else if (current == model) owner = tagged.owner;
         }
         return owner;
@@ -191,8 +202,17 @@ public final class ArtistContentOwner implements View.OnAttachStateChangeListene
                 || Boolean.TRUE.equals(fragment.getClass().getMethod("isAddMusicMode").invoke(fragment))) return null;
         Activity activity = (Activity) fragment.getClass().getMethod("getActivity").invoke(fragment);
         View root = (View) fragment.getClass().getMethod("getView").invoke(fragment);
-        return eligible(activity) && root != null
-                ? OWNERS.computeIfAbsent(root, view -> new ArtistContentOwner(activity, view)) : null;
+        if (!eligible(activity) || root == null) return null;
+        Object viewOwner = fragment.getClass().getMethod("getViewLifecycleOwner").invoke(fragment);
+        ArtistContentOwner owner = OWNERS.get(root);
+        if (owner != null && owner.lifetime.matches(fragment, activity, root, viewOwner, activity.getWindow())) {
+            return owner;
+        }
+        if (owner != null) owner.lifetime.destroy();
+        owner = new ArtistContentOwner(fragment, activity, root, viewOwner);
+        if (owner.lifetime.closed()) return null;
+        OWNERS.put(root, owner);
+        return owner;
     }
 
     /** At the actual LazyColumn call, while this fragment's builder and native LazyListState coexist. */
@@ -219,6 +239,7 @@ public final class ArtistContentOwner implements View.OnAttachStateChangeListene
             owner.titleIndex = -1;
             owner.firstSongIndex = -1;
             owner.songs.clear();
+            owner.lastTopSong = null;
             owner.shelves.begin();
             owner.reconcileLater();
         } catch (ReflectiveOperationException | RuntimeException stale) {
@@ -233,7 +254,7 @@ public final class ArtistContentOwner implements View.OnAttachStateChangeListene
             Object nativeAction = field(titleRenderer, "c");
             if (nativeAction == null) {
                 for (ArtistContentOwner owner : OWNERS.values()) {
-                    if (!owner.closed && owner.builder == scope && owner.collecting) {
+                    if (!owner.lifetime.closed() && owner.builder == scope && owner.collecting) {
                         owner.shelves.gridTitle(itemCount(scope), null);
                         return;
                     }
@@ -295,16 +316,20 @@ public final class ArtistContentOwner implements View.OnAttachStateChangeListene
             int firstKnownSlot = owner.shelves.firstStackedItem(first);
             if (owner.firstSongIndex < 0) owner.firstSongIndex = firstKnownSlot;
             Method keyAt = factory.getClass().getMethod("invoke", Object.class);
+            Song last = null;
             for (int offset = 0; offset < media.size(); offset++) {
                 Object entity = media.get(offset);
                 String id = (String) entity.getClass().getMethod("getId").invoke(entity);
                 Object nativeKey = keyAt.invoke(factory, offset);
                 if (id == null || id.isEmpty() || !(nativeKey instanceof String)) continue;
                 String key = (String) nativeKey;
-                if (owner.songs.put(key, new Song(key, first + offset, offset)) != null) {
+                Song row = new Song(key, first + offset, offset);
+                if (owner.songs.put(key, row) != null) {
                     throw new IllegalArgumentException("Duplicate native Artist song key");
                 }
+                if (offset == media.size() - 1) last = row;
             }
+            owner.lastTopSong = last;
             owner.nativeSongList = media;
             owner.nativeSongClick = callback;
             owner.reconcileLater();
@@ -355,7 +380,7 @@ public final class ArtistContentOwner implements View.OnAttachStateChangeListene
             if (!type(renderer, "la.M$b") && !type(renderer, "la.f0")
                     && !type(renderer, "la.V") && !type(renderer, "la.W") && !type(renderer, "la.a0")) return;
             for (ArtistContentOwner owner : OWNERS.values()) {
-                if (!owner.closed && owner.builder == scope && owner.collecting) {
+                if (!owner.lifetime.closed() && owner.builder == scope && owner.collecting) {
                     owner.shelves.decorative(itemCount(scope));
                     return;
                 }
@@ -385,10 +410,15 @@ public final class ArtistContentOwner implements View.OnAttachStateChangeListene
     }
 
     public static Object shelfHeading(Object modifier, Object source, Object click, Object composer) {
-        if (!type(source, "la.b0") || !type(click, "N5.P")
-                || Looper.myLooper() != Looper.getMainLooper()) return modifier;
+        if ((!type(source, "la.b0") && !type(source, "la.q") && !type(source, "la.m"))
+                || !type(click, "N5.P") || Looper.myLooper() != Looper.getMainLooper()) return modifier;
         try {
             if ((Integer) field(click, "a") != 1 || field(click, "b") != source) return modifier;
+            if (!type(source, "la.b0")) {
+                Action bound = action(source);
+                if (bound == null || type(source, "la.m") && bound.owner.shelves.target(bound.key) == null) return modifier;
+                return decorate(modifier, source, composer, true);
+            }
             ArtistContentOwner owner = forCallbacks(field(source, "a"));
             Target target = owner == null ? null : owner.shelves.heading(source);
             if (target != null) {
@@ -439,12 +469,8 @@ public final class ArtistContentOwner implements View.OnAttachStateChangeListene
     }
 
     public static Object decorateTitle(Object modifier, Object originalAction, Object composer) {
-        if (Looper.myLooper() != Looper.getMainLooper()) return modifier;
-        if (type(originalAction, "la.m")) {
-            Action tagged = action(originalAction);
-            if (tagged == null || tagged.owner.shelves.target(tagged.key) == null) return modifier;
-        }
-        return decorate(modifier, originalAction, composer, true);
+        // Rb.N3's outer hook precedes native title padding. Bind once at Rb.Z3's actual inner clickable.
+        return modifier;
     }
 
     private static Object field(Object object, String name) throws ReflectiveOperationException {
@@ -464,7 +490,7 @@ public final class ArtistContentOwner implements View.OnAttachStateChangeListene
     public static Object decorate(Object modifier, Object nativeAction, Object composer, boolean enabled) {
         if (nativeAction == null || composer == null || Looper.myLooper() != Looper.getMainLooper()) return modifier;
         Action action = action(nativeAction);
-        if (action == null || action.owner.closed) return modifier;
+        if (action == null || action.owner.lifetime.closed()) return modifier;
         try {
             if (api == null) api = new Api(composer.getClass().getClassLoader());
             api.start.invoke(composer, REMEMBER);
@@ -519,14 +545,19 @@ public final class ArtistContentOwner implements View.OnAttachStateChangeListene
         for (Iterator<Action> iterator = ACTIONS.iterator(); iterator.hasNext();) {
             Action candidate = iterator.next();
             Object original = candidate.nativeAction.get();
-            if (original == null || candidate.owner.closed) iterator.remove();
+            if (original == null || candidate.owner.lifetime.closed()) iterator.remove();
             else if (original == nativeAction) action = candidate;
         }
         return action;
     }
 
-    private ArtistContentOwner(Activity activity, View root) {
+    private ArtistContentOwner(Object fragment, Activity activity, View root, Object viewOwner)
+            throws ReflectiveOperationException {
+        this.fragment = fragment;
         this.root = root;
+        lifetime = new ArtistViewLifetime(fragment, activity, root, viewOwner, activity.getWindow(),
+                this::resumeInput, this::suspendInput, this::release);
+        viewObserver = new ViewObserver(viewOwner, lifetime::destroy);
         presentation = new ComposeFocusDrawing.WindowPresentation(root, this::reconcileLater);
         route = "artist-header/" + ++next;
         shelves = new ArtistPagerShelves(route);
@@ -558,16 +589,27 @@ public final class ArtistContentOwner implements View.OnAttachStateChangeListene
                     Target target = shelves.target(request.target.key);
                     if (target != null && target.shelf.paged) {
                         if (shelfRequest == request) shelfRequest = null;
-                        if (target.page() >= 0) snapShelf(target);
-                        ready.accept(lazy.planShelf(request, index, target.nativeKey, root));
+                        if (target.page() >= 0 && target.shelf.pager != null) {
+                            try { target.shelf.pager.align(target.page()); }
+                            catch (ReflectiveOperationException | RuntimeException stale) { /* Pager is leaving. */ }
+                        }
+                        Target source = shelves.target(request.source);
+                        boolean sameShelf = source != null && source.shelf == target.shelf;
+                        ready.accept(lazy.planShelf(request, target, live.get(target.key), sameShelf, activity, root));
                         return;
                     }
                     if (target != null) {
-                        ready.accept(lazy.plan(request, index, target.nativeKey, target.innerIndex >= 0, false, root));
+                        ready.accept(lazy.plan(request, index, target.nativeKey, target.innerIndex >= 0, root));
                         return;
                     }
-                    Song song = songs.get(request.target.key.item);
-                    ready.accept(lazy.plan(request, index, song, root));
+                    Song song = songKey(request.target.key.item).equals(request.target.key)
+                            ? songs.get(request.target.key.item) : null;
+                    if (song != null && request.direction == Direction.DOWN && lastTopSong != null
+                            && song.sameInterval(lastTopSong) && shelves.hasContentAfter(lastTopSong.index)) {
+                        ready.accept(lazy.planTopSongDown(request, song, activity, ArtistContentOwner.this));
+                    } else {
+                        ready.accept(lazy.plan(request, index, song, root));
+                    }
                 }
             }
             @Override public void cancel(FocusController.Request request) {
@@ -577,14 +619,20 @@ public final class ArtistContentOwner implements View.OnAttachStateChangeListene
         });
         adapter.registerContainer(route, indexed);
         root.addOnAttachStateChangeListener(this);
-        if (root.isAttachedToWindow()) presentation.observe();
+        try {
+            if (!viewObserver.observe()) lifetime.destroy();
+            else if (root.isAttachedToWindow()) onViewAttachedToWindow(root);
+        } catch (ReflectiveOperationException | RuntimeException failure) {
+            lifetime.destroy();
+            throw failure;
+        }
     }
 
     private FocusStyle.Role visualRole(Key key) {
         if (key.equals(key(Role.PLAY))) return FocusStyle.Role.PRIMARY_FILLED;
         if (songKey(key.item).equals(key)) return FocusStyle.Role.MEDIA;
         Target target = shelves.target(key);
-        if (target != null) return target.page() >= 0 ? FocusStyle.Role.MEDIA : FocusStyle.Role.LINK;
+        if (target != null) return ArtistNavigation.shelfRole(target.innerIndex);
         return key.equals(titleKey()) || key.equals(key(Role.BANNER)) ? FocusStyle.Role.LINK : FocusStyle.Role.ACTION;
     }
 
@@ -600,13 +648,13 @@ public final class ArtistContentOwner implements View.OnAttachStateChangeListene
         if (target == null || target.page() < 0 || target.shelf.pager == null
                 || !lazy.isLaidOut(target.outerIndex, target.nativeKey)) return;
         requestedPage = true;
-        if (!snapShelf(target)) {
+        if (!materializeShelfPage(target)) {
             indexed.unavailable(shelfRequest);
             shelfRequest = null;
         }
     }
 
-    private boolean snapShelf(Target target) {
+    private boolean materializeShelfPage(Target target) {
         try {
             if (target.shelf.pager == null) return false;
             target.shelf.pager.snap(target.page());
@@ -617,6 +665,7 @@ public final class ArtistContentOwner implements View.OnAttachStateChangeListene
     }
 
     private void reconcileLater() {
+        if (!lifetime.attached()) return;
         MAIN.removeCallbacks(reconcile);
         MAIN.post(reconcile);
     }
@@ -631,12 +680,12 @@ public final class ArtistContentOwner implements View.OnAttachStateChangeListene
             for (Entry item : live.values()) item.dispose();
             Log.w(TAG, "Artist controls became unavailable", stale);
         } finally {
-            if (!closed) presentation.refresh(regions.ownsInput(handle));
+            if (lifetime.attached()) presentation.refresh(regions.ownsInput(handle));
         }
     }
 
     private void reconcile() {
-        if (closed) return;
+        if (!lifetime.attached()) return;
         if (!root.isShown() || lazy == null || builder == null || collecting) {
             regions.remove(handle);
             handle = null;
@@ -709,9 +758,13 @@ public final class ArtistContentOwner implements View.OnAttachStateChangeListene
             bindCurrent();
         }
         Entry eligibleEntry = live.get(routeEntry);
-        if (!requestedEntry && (!nativePrelude || banner != null || !actions.isEmpty()) && eligibleEntry != null
-                && eligibleEntry.control != null && eligibleEntry.isPlaced()) {
-            requestedEntry = regions.requestEntry(handle);
+        boolean restore = detachedOrigin != null && detachedOrigin.focus != null
+                && published.containsKey(detachedOrigin.focus.key);
+        boolean entryReady = (!nativePrelude || banner != null || !actions.isEmpty()) && eligibleEntry != null
+                && eligibleEntry.control != null && eligibleEntry.isPlaced();
+        if (!requestedEntry && (restore || entryReady)) {
+            requestedEntry = regions.requestEntry(handle, detachedOrigin);
+            if (requestedEntry) detachedOrigin = null;
         }
         Key focused = adapter.nativeFocusedKey();
         if (focused == null) regions.reconcile();
@@ -740,14 +793,51 @@ public final class ArtistContentOwner implements View.OnAttachStateChangeListene
     }
 
     @Override public void onViewAttachedToWindow(View view) {
+        try {
+            Activity activity = (Activity) fragment.getClass().getMethod("getActivity").invoke(fragment);
+            Object currentRoot = fragment.getClass().getMethod("getView").invoke(fragment);
+            Object viewOwner = fragment.getClass().getMethod("getViewLifecycleOwner").invoke(fragment);
+            if (!eligible(activity) || !viewObserver.alive() || view != root || view.getWindowToken() == null
+                    || !view.getWindowToken().equals(activity.getWindow().getDecorView().getWindowToken())
+                    || viewObserver.treeOwner(view) != viewOwner) {
+                lifetime.destroy();
+                return;
+            }
+            lifetime.attach(fragment, activity, currentRoot, viewOwner, activity.getWindow());
+        } catch (ReflectiveOperationException | RuntimeException stale) {
+            lifetime.destroy();
+        }
+    }
+
+    @Override public void onViewDetachedFromWindow(View view) { lifetime.detach(); }
+
+    private void resumeInput() {
         presentation.observe();
         reconcileLater();
     }
 
-    @Override public void onViewDetachedFromWindow(View view) {
-        closed = true;
+    private void suspendInput() {
         MAIN.removeCallbacks(reconcile);
+        if (regions.ownsInput(handle)) {
+            NavigationHistory.Frame origin = regions.captureFocusedOrigin();
+            if (origin != null && origin.focus != null && published.containsKey(origin.focus.key)) detachedOrigin = origin;
+        }
         regions.remove(handle);
+        handle = null;
+        requestedEntry = false;
+        shelfRequest = null;
+        presentation.refresh(false);
+        presentation.close();
+        for (Entry item : live.values()) {
+            item.dispose();
+            item.focused = false;
+        }
+    }
+
+    private void release() {
+        viewObserver.close();
+        MAIN.removeCallbacks(reconcile);
+        detachedOrigin = null;
         for (Entry item : live.values()) item.dispose();
         live.clear();
         OWNERS.remove(root, this);
@@ -755,6 +845,49 @@ public final class ArtistContentOwner implements View.OnAttachStateChangeListene
         MODELS.removeIf(model -> model.owner == this);
         presentation.close();
         root.removeOnAttachStateChangeListener(this);
+    }
+
+    /** The same fragment view lifecycle used by the native p1.o1$c composition strategy. */
+    private static final class ViewObserver {
+        final Object lifecycle, destroyedState, listener;
+        final Method add, remove, state, ownerOf;
+        boolean registered;
+
+        ViewObserver(Object viewOwner, Runnable destroy) throws ReflectiveOperationException {
+            ClassLoader loader = viewOwner.getClass().getClassLoader();
+            Class<?> lifecycleType = Class.forName("androidx.lifecycle.u", false, loader);
+            Class<?> base = Class.forName("androidx.lifecycle.B", false, loader);
+            Class<?> observer = Class.forName("androidx.lifecycle.A", false, loader);
+            lifecycle = Class.forName("androidx.lifecycle.C", false, loader).getMethod("getLifecycle").invoke(viewOwner);
+            state = lifecycleType.getMethod("b");
+            destroyedState = state.getReturnType().getField("DESTROYED").get(null);
+            Object destroyedEvent = Class.forName("androidx.lifecycle.u$a", false, loader).getField("ON_DESTROY").get(null);
+            add = lifecycleType.getMethod("a", base);
+            remove = lifecycleType.getMethod("d", base);
+            ownerOf = Class.forName("F2.a", false, loader).getMethod("e", View.class);
+            listener = Proxy.newProxyInstance(loader, new Class<?>[]{observer}, (proxy, method, args) -> {
+                if (method.getDeclaringClass() == Object.class) return objectMethod(proxy, method, args);
+                if ("c".equals(method.getName()) && args[0] == viewOwner && args[1] == destroyedEvent) destroy.run();
+                return null;
+            });
+        }
+
+        Object treeOwner(View view) throws ReflectiveOperationException { return ownerOf.invoke(null, view); }
+        boolean alive() throws ReflectiveOperationException { return state.invoke(lifecycle) != destroyedState; }
+
+        boolean observe() throws ReflectiveOperationException {
+            if (!alive()) return false;
+            registered = true;
+            add.invoke(lifecycle, listener);
+            return true;
+        }
+
+        void close() {
+            if (!registered) return;
+            registered = false;
+            try { remove.invoke(lifecycle, listener); }
+            catch (ReflectiveOperationException stale) { Log.w(TAG, "Artist view lifecycle unavailable", stale); }
+        }
     }
 
     private static final class Song {
@@ -765,6 +898,7 @@ public final class ArtistContentOwner implements View.OnAttachStateChangeListene
             this.index = index;
             this.offset = offset;
         }
+        boolean sameInterval(Song other) { return index - offset == other.index - other.offset; }
     }
 
     /** Pinned public methods on this build's real Compose LazyListState and layout data. */
@@ -817,15 +951,62 @@ public final class ArtistContentOwner implements View.OnAttachStateChangeListene
         }
 
         RegisteredComponentAdapter.Plan plan(FocusController.Request request, int index, Song song, View root) {
-            return plan(request, index, song == null ? null : song.key, song != null, false, root);
+            return plan(request, index, song == null ? null : song.key, song != null, root);
         }
 
-        RegisteredComponentAdapter.Plan planShelf(FocusController.Request request, int index, String key, View root) {
-            return plan(request, index, key, false, true, root);
+        RegisteredComponentAdapter.Plan planTopSongDown(FocusController.Request request, Song target,
+                Activity activity, ArtistContentOwner owner) {
+            boolean reduced = !ValueAnimator.areAnimatorsEnabled();
+            int gap = owner.root.getResources().getDimensionPixelSize(0x7f07012d);
+            DoubleSupplier remaining = () -> {
+                Song last = owner.lastTopSong;
+                if (request.isCancelled() || owner.lazy != this || owner.collecting || last == null
+                        || !target.sameInterval(last) || !owner.shelves.hasContentAfter(last.index)) return 0;
+                try {
+                    Object layout = readLayout.invoke(state);
+                    PositionPlanner.Span row = rowSpan(layout, target);
+                    if (row == null) return 0;
+                    PositionPlanner.Span viewport = ComposePagerBounds.viewportInList(activity, owner.root,
+                            state, (Integer) readStart.invoke(layout));
+                    return viewport == null ? 0 : ArtistTrackPosition.downDelta(viewport, row, rowSpan(layout, last), gap);
+                } catch (ReflectiveOperationException | RuntimeException stale) {
+                    return 0;
+                }
+            };
+            double desired = remaining.getAsDouble();
+            return new RegisteredComponentAdapter.Plan(null, desired == 0 ? null : new PositionController.Placement(
+                    new RelativeMotion(request, remaining), desired), reduced);
+        }
+
+        private PositionPlanner.Span rowSpan(Object layout, Song song) throws ReflectiveOperationException {
+            Object row = item(layout, song.index, song.key);
+            if (row == null) return null;
+            int top = (Integer) itemOffset.invoke(row), height = (Integer) itemSize.invoke(row);
+            return height <= 0 ? null : new PositionPlanner.Span(top, (double) top + height);
+        }
+
+        RegisteredComponentAdapter.Plan planShelf(FocusController.Request request, Target target, Entry entry,
+                boolean sameShelf, Activity activity, View root) {
+            boolean reduced = !ValueAnimator.areAnimatorsEnabled();
+            RegisteredComponentAdapter.Plan unchanged = new RegisteredComponentAdapter.Plan(null, null, reduced);
+            if (entry == null || !entry.current() || !entry.focused
+                    || PagerShelfPosition.horizontalWithinShelf(sameShelf, request.direction)
+                    || !isLaidOut(target.outerIndex, target.nativeKey)) return unchanged;
+            try {
+                Object pagerState = target.shelf.pager == null ? null : target.shelf.pager.state;
+                double desired = ComposePagerBounds.scrollDelta(activity, root, state, pagerState,
+                        entry.coordinates.get(), target.page() >= 0, sameShelf || request.restoreFrame != null,
+                        root.getResources().getDimensionPixelSize(0x7f070130));
+                if (desired == 0) return unchanged;
+                return new RegisteredComponentAdapter.Plan(null,
+                        new PositionController.Placement(new RelativeMotion(request), desired), reduced);
+            } catch (ReflectiveOperationException | RuntimeException stale) {
+                return unchanged;
+            }
         }
 
         private RegisteredComponentAdapter.Plan plan(FocusController.Request request, int index, String key,
-                boolean track, boolean shelf, View root) {
+                boolean track, View root) {
             boolean reduced = !ValueAnimator.areAnimatorsEnabled();
             try {
                 Object layout = readLayout.invoke(state);
@@ -839,13 +1020,7 @@ public final class ArtistContentOwner implements View.OnAttachStateChangeListene
                 PositionPlanner.AxisSnapshot axis = new PositionPlanner.AxisSnapshot(
                         new PositionPlanner.Span(start, end), -range, range, 0);
                 double desired;
-                if (shelf) {
-                    int gap = root.getResources().getDimensionPixelSize(0x7f070130);
-                    if (target.length() > axis.viewport.length() - gap) {
-                        return new RegisteredComponentAdapter.Plan(null, null, reduced);
-                    }
-                    desired = PositionPlanner.visualGroupBottom(axis, target, target, gap);
-                } else if (track) {
+                if (track) {
                     desired = PositionPlanner.rowBottom(axis, target, target,
                             root.getResources().getDimensionPixelSize(0x7f07012d));
                 } else {
@@ -861,12 +1036,24 @@ public final class ArtistContentOwner implements View.OnAttachStateChangeListene
 
         private final class RelativeMotion implements PositionController.ScrollAxis {
             private final FocusController.Request request;
+            private final DoubleSupplier remaining;
             private double consumed;
-            RelativeMotion(FocusController.Request request) { this.request = request; }
+            RelativeMotion(FocusController.Request request) { this(request, null); }
+            RelativeMotion(FocusController.Request request, DoubleSupplier remaining) {
+                this.request = request;
+                this.remaining = remaining;
+            }
             @Override public double currentOffset() { return consumed; }
             @Override public void moveTo(double offset) {
                 if (request.isCancelled()) return;
-                try { consumed += (Float) consumePixels.invoke(state, (float) (offset - consumed)); }
+                double delta = offset - consumed;
+                if (remaining != null) {
+                    // The native end can enter the viewport during an in-flight RowBottom animation.
+                    double allowed = remaining.getAsDouble();
+                    delta = delta >= 0 ? Math.max(0, Math.min(delta, allowed)) : Math.min(0, Math.max(delta, allowed));
+                }
+                if (delta == 0) return;
+                try { consumed += (Float) consumePixels.invoke(state, (float) delta); }
                 catch (ReflectiveOperationException stale) { /* Native layout is leaving. */ }
             }
             @Override public PositionController.Motion animateTo(double offset, int duration, Runnable finished) {
@@ -921,13 +1108,19 @@ public final class ArtistContentOwner implements View.OnAttachStateChangeListene
             this.action = action;
             this.enabled = enabled;
             visualRole = owner.visualRole(key);
-            drawing = api.drawing == null ? null : api.drawing.create(visualRole,
-                    () -> current() && isPlaced(), () -> focused);
+            Target target = owner.shelves.target(key);
+            boolean shelfHeading = key.equals(owner.titleKey()) || target != null && target.innerIndex < 0;
+            if (api.drawing == null) drawing = null;
+            else if (shelfHeading) {
+                drawing = api.drawing.createLink(owner.root, true, () -> current() && isPlaced(), () -> focused);
+            } else {
+                drawing = api.drawing.create(visualRole, () -> current() && isPlaced(), () -> focused);
+            }
             requester = api.requester.getConstructor().newInstance();
             focusCallback = Proxy.newProxyInstance(api.event.getClassLoader(), new Class<?>[]{api.event},
                     (proxy, method, args) -> {
                         if (!"invoke".equals(method.getName())) return objectMethod(proxy, method, args);
-                        focused = args[0] == api.active || args[0] == api.captured;
+                        focused = owner.lifetime.attached() && (args[0] == api.active || args[0] == api.captured);
                         if (control != null) control.onFocusChanged(focused);
                         owner.reconcileLater();
                         return api.unit;
@@ -947,14 +1140,14 @@ public final class ArtistContentOwner implements View.OnAttachStateChangeListene
         }
         @Override public Object invoke(Object proxy, Method method, Object[] args) {
             if (method.getDeclaringClass() == Object.class) return objectMethod(proxy, method, args);
-            if ("d".equals(method.getName()) && !owner.closed) {
+            if ("d".equals(method.getName()) && !owner.lifetime.closed()) {
                 Entry previous = owner.live.put(key, this);
                 if (previous != null && previous != this) previous.dispose();
             } else if ("e".equals(method.getName()) || "f".equals(method.getName())) {
                 owner.live.remove(key, this);
                 dispose();
             }
-            if (!owner.closed) owner.reconcileLater();
+            if (!owner.lifetime.closed()) owner.reconcileLater();
             return null;
         }
         void bind() {
@@ -970,7 +1163,7 @@ public final class ArtistContentOwner implements View.OnAttachStateChangeListene
             control = null;
         }
         boolean current() {
-            if (owner.closed || !enabled || owner.live.get(key) != this) return false;
+            if (owner.lifetime.closed() || !enabled || owner.live.get(key) != this) return false;
             if (shelfModel == null) return true;
             Target target = owner.shelves.target(key);
             return target != null && target.shelf.renderer == shelfModel

@@ -71,6 +71,7 @@ public final class SearchLandingOwner implements AutoCloseable,
     private static final int FIELD_BACKGROUND = 0x7f0a0993;
     private static final int ARTWORK = 0x7f0a097c;
     private static final int TILE_TITLE = 0x7f0a097d;
+    private static final int TILE_CORNER_RADIUS = 0x7f0700d5;
     private static final int GRID_GUTTER = 0x7f07012d;
     private static final String ROW = "com.apple.android.music.Y0";
     private static final String CONTROLLER = "com.apple.android.music.search2.SearchLandingEpoxyController";
@@ -116,6 +117,7 @@ public final class SearchLandingOwner implements AutoCloseable,
     private final FocusPresentationGroup presentation = new FocusPresentationGroup();
     private final Map<View, TileBinding> targets = new IdentityHashMap<>();
     private final Rect originalClip;
+    private final GenreTileSurface tileSurface;
     private Rect activeClip;
     private int baseTopPadding;
     private int addedTopPadding;
@@ -246,6 +248,7 @@ public final class SearchLandingOwner implements AutoCloseable,
         readRange = nativeRecycler.getMethod("computeVerticalScrollRange");
         readExtent = nativeRecycler.getMethod("computeVerticalScrollExtent");
         originalClip = recycler.getClipBounds();
+        tileSurface = new GenreTileSurface((ViewGroup) recycler);
         baseTopPadding = recycler.getPaddingTop();
     }
 
@@ -586,6 +589,7 @@ public final class SearchLandingOwner implements AutoCloseable,
     }
 
     private void releaseScope() {
+        tileSurface.clear();
         if (regions != null) regions.remove(region);
         region = null;
         presentation.context(false, true, reducedMotion());
@@ -670,7 +674,7 @@ public final class SearchLandingOwner implements AutoCloseable,
             FocusController.Request request, Consumer<RegisteredComponentAdapter.Plan> ready) {
         if (!(control instanceof NativeViewControl) || request.isCancelled()) return;
         RegisteredComponentAdapter.Plan plan;
-        try { plan = measuredPlan((NativeViewControl) control); }
+        try { plan = measuredPlan((NativeViewControl) control, request); }
         catch (RuntimeException stale) {
             // Native stop/layout may detach a holder; never crash original input dispatch.
             plan = new RegisteredComponentAdapter.Plan(null, null, reducedMotion());
@@ -678,7 +682,7 @@ public final class SearchLandingOwner implements AutoCloseable,
         if (!request.isCancelled()) ready.accept(plan);
     }
 
-    private RegisteredComponentAdapter.Plan measuredPlan(NativeViewControl control) {
+    private RegisteredComponentAdapter.Plan measuredPlan(NativeViewControl control, FocusController.Request request) {
         View tile = control.view();
         View artwork = tile.findViewById(ARTWORK);
         if (artwork == null || !tile.isLaidOut() || !artwork.isLaidOut()) {
@@ -688,15 +692,16 @@ public final class SearchLandingOwner implements AutoCloseable,
         if (activeClip == null || activeClip.height() == 0) {
             return new RegisteredComponentAdapter.Plan(null, null, reducedMotion());
         }
+        int tileTop = unscaledTop(tile, recycler);
+        PositionPlanner.Span viewport = new PositionPlanner.Span(activeClip.top, activeClip.bottom);
+        PositionPlanner.Span bounds = new PositionPlanner.Span(tileTop, tileTop + tile.getHeight());
         double current = offset();
         double max = maximum();
-        int tileTop = unscaledTop(tile, recycler);
         int artTop = unscaledTop(artwork, recycler);
-        PositionPlanner.AxisSnapshot axis = new PositionPlanner.AxisSnapshot(
-                new PositionPlanner.Span(activeClip.top, activeClip.bottom), 0, max, current);
-        double preferred = PositionPlanner.artworkCenter(axis,
-                new PositionPlanner.Span(artTop, artTop + artwork.getHeight()),
-                new PositionPlanner.Span(tileTop, tileTop + tile.getHeight()));
+        PositionPlanner.AxisSnapshot axis = new PositionPlanner.AxisSnapshot(viewport, 0, max, current);
+        double preferred = PositionPlanner.gridArtworkCenter(axis,
+                new PositionPlanner.Span(artTop, artTop + artwork.getHeight()), bounds,
+                request.horizontalWithinRow, FocusStyle.FOCUSED_SCALE);
         if ((preferred < current && !recycler.canScrollVertically(-1))
                 || (preferred > current && !recycler.canScrollVertically(1))) {
             preferred = current;
@@ -833,8 +838,8 @@ public final class SearchLandingOwner implements AutoCloseable,
                     });
             View title = index < 0 ? null : view.findViewById(TILE_TITLE);
             TextView tileTitle = title instanceof TextView && title.getParent() == view ? (TextView) title : null;
-            AndroidViewFocusBinding.Drawing drawing = artwork instanceof ImageView
-                    ? new TileDrawing((ImageView) artwork, tileTitle) : index < 0
+            AndroidViewFocusBinding.Drawing drawing = artwork instanceof ImageView && artwork.getParent() == view
+                    ? new TileDrawing(view, (ImageView) artwork, tileTitle) : index < 0
                     ? new AndroidViewFocusTint(fieldBackground, ColorStateList.valueOf(Color.rgb(96, 96, 96)))
                     : new AndroidViewFocusBinding.Drawing() {
                         @Override public void present(FocusStyle.Presentation value) {}
@@ -896,7 +901,9 @@ public final class SearchLandingOwner implements AutoCloseable,
     }
 
     /** Dims the native artwork and title without replacing other view state. */
-    private static final class TileDrawing implements AndroidViewFocusBinding.Drawing {
+    private final class TileDrawing implements AndroidViewFocusBinding.Drawing {
+        private final View tile;
+        private final float nativeRadius;
         private final ImageView image;
         private final TextView title;
         private android.graphics.ColorFilter previous;
@@ -905,14 +912,22 @@ public final class SearchLandingOwner implements AutoCloseable,
         private ColorStateList originalTitleColors;
         private ColorStateList dimmedTitleColors;
 
-        TileDrawing(ImageView image, TextView title) {
+        TileDrawing(View tile, ImageView image, TextView title) {
+            this.tile = tile;
+            nativeRadius = tile.getResources().getDimension(TILE_CORNER_RADIUS);
             this.image = image;
             this.title = title;
         }
 
         @Override public void present(FocusStyle.Presentation value) {
+            if (value.visualScale > 1 && activeClip != null && !activeClip.isEmpty()
+                    && activeClip.equals(recycler.getClipBounds())) {
+                tileSurface.show(tile, nativeRadius);
+            } else {
+                tileSurface.hide(tile);
+            }
             if (value.contentBrightness >= 1) {
-                clear();
+                clearDim();
                 return;
             }
             dimTitle(value.contentBrightness);
@@ -949,6 +964,11 @@ public final class SearchLandingOwner implements AutoCloseable,
         }
 
         @Override public void clear() {
+            tileSurface.hide(tile);
+            clearDim();
+        }
+
+        private void clearDim() {
             if (dimmedTitleColors != null && title.getTextColors() == dimmedTitleColors) {
                 title.setTextColor(originalTitleColors);
             }

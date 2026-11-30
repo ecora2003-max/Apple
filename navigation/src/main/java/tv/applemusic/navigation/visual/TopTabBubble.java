@@ -26,15 +26,21 @@ public final class TopTabBubble {
     public static final class Frame {
         public final double x;
         public final double width;
+        public final double top, height;
         public final double opacity;
 
-        public Frame(double x, double width, double opacity) {
+        public Frame(double x, double width, double opacity) { this(x, width, 0, 0, opacity); }
+
+        public Frame(double x, double width, double top, double height, double opacity) {
             if (!Double.isFinite(x) || !Double.isFinite(width) || width < 0
+                    || !Double.isFinite(top) || !Double.isFinite(height) || height < 0
                     || !Double.isFinite(opacity) || opacity < 0 || opacity > 1) {
                 throw new IllegalArgumentException("Invalid toolbar bubble frame");
             }
             this.x = x;
             this.width = width;
+            this.top = top;
+            this.height = height;
             this.opacity = opacity;
         }
 
@@ -53,6 +59,8 @@ public final class TopTabBubble {
             double currentWeight = 1 - progress;
             return new Frame(x * currentWeight + target.x * progress,
                     width * currentWeight + target.width * progress,
+                    top * currentWeight + target.top * progress,
+                    height * currentWeight + target.height * progress,
                     opacity * currentWeight + target.opacity * progress);
         }
     }
@@ -75,7 +83,7 @@ public final class TopTabBubble {
                 && (!hasSelection || selected.sameGroup(focused))) {
             return new Target(focused, Emphasis.FOCUSED, reduceMotion);
         }
-        if (hasSelection) {
+        if (!toolbarHasActiveScope && hasSelection) {
             return new Target(selected, Emphasis.RESTING, reduceMotion);
         }
         return new Target(null, Emphasis.HIDDEN, reduceMotion);

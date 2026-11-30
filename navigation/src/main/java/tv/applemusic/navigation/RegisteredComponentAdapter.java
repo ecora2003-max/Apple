@@ -30,6 +30,10 @@ public final class RegisteredComponentAdapter implements FocusController.Adapter
         /** Coordinate native automatic scrolling, then supply one post-confirmation plan. */
         void position(Control control, FocusController.Request request, Consumer<Plan> ready);
         int offset();
+        /** A native pager can include a stable page and its fractional offset in the same frame. */
+        default void captureOffsets(String id, Map<String, Integer> offsets) {
+            offsets.put(id, offset());
+        }
     }
 
     public static final class Plan {
@@ -312,7 +316,7 @@ public final class RegisteredComponentAdapter implements FocusController.Adapter
     @Override
     public Map<String, Integer> captureScrollOffsets() {
         Map<String, Integer> offsets = new HashMap<>();
-        containers.forEach((id, container) -> offsets.put(id, container.offset()));
+        containers.forEach((id, container) -> container.captureOffsets(id, offsets));
         return offsets;
     }
 }

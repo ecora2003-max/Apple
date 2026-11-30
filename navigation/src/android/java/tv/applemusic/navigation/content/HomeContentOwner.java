@@ -110,7 +110,7 @@ public final class HomeContentOwner {
             HomeModelBoundaries.stopAtGaps(nativeCardSlots, Direction.LEFT, Direction.RIGHT,
                     (key, direction) -> model.stopAt(graph, key, direction));
             if (title == null && cards.isEmpty()) continue;
-            model.visualUnit(section, titleIndex, index, STANDARD_SHELF_GAP);
+            model.visualUnit(section, index, STANDARD_SHELF_GAP);
             blocks.add(ContentSections.Block.shelf(section, title, NavigationGraph.Layout.HORIZONTAL, cards));
         }
         for (int index = 0; index < nativeRows.size(); index++) {

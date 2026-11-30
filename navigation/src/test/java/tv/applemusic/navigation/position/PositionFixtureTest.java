@@ -9,15 +9,16 @@ public final class PositionFixtureTest {
         usesMeasuredViewportAndGenreClip();
         centersArtworkWithinNaturalBounds();
         positionsRowsAndLyricsInMeasuredPanes();
+        stopsDownAtTheMeasuredTrackGroupEnd();
         anchorsShelfHeaderAndContentsAsOneGroup();
-        remeasuresShelfAfterCanceledVerticalMotion();
+        keepsVisibleShelfAfterCanceledEntryMotion();
         alignsShelfCardsInReadingOrder();
         usesTheThirdHistoryRowAndNaturalEnd();
         replacesAndCancelsNativeMoves();
         keepsUnchangedTargetsAndUnaffectedAxes();
         jumpsToTheFinalOffsetWhenAnimationsAreOff();
         handlesSynchronousCompletionAndCancellation();
-        System.out.println("P3 position fixtures passed (11 scenarios, no native UI).");
+        System.out.println("P3 position fixtures passed (12 scenarios, no native UI).");
     }
 
     private static void usesMeasuredViewportAndGenreClip() {
@@ -41,6 +42,13 @@ public final class PositionFixtureTest {
     private static void centersArtworkWithinNaturalBounds() {
         AxisSnapshot axis = axis(80, 720, 0, 600, 180);
         at(310, PositionPlanner.artworkCenter(axis, span(480, 580), span(474, 612)));
+        Span card = span(474, 612);
+        at(180, PositionPlanner.gridArtworkCenter(axis, span(480, 580), card, true, 1.07));
+        at(180, PositionPlanner.gridArtworkCenter(axis, span(480.5, 580.5), card, true, 1.07));
+        at(310, PositionPlanner.gridArtworkCenter(axis, span(480, 580), card, false, 1.07));
+        // The near-edge card fits at rest, but the 107% focus rendering would clip.
+        at(413, PositionPlanner.gridArtworkCenter(axis, span(583, 683), span(580, 718), true, 1.07));
+        at(0, PositionPlanner.gridArtworkCenter(axis, span(84, 184), span(82, 220), true, 1.07));
 
         at(0, PositionPlanner.artworkCenter(axis(80, 720, 0, 600, 0),
                 span(100, 200), span(94, 230)));
@@ -63,6 +71,28 @@ public final class PositionFixtureTest {
         at(165, PositionPlanner.ensureVisible(lyrics, span(195, 240)));
     }
 
+    private static void stopsDownAtTheMeasuredTrackGroupEnd() {
+        AxisSnapshot pane = axis(80, 700, 0, 500, 180);
+        // Short album: the action is already above the 12 px gap. Several Down presses stay put.
+        Span footer = span(616, 662);
+        at(180, PositionPlanner.trackGroupDown(pane, 120, footer, 12));
+        at(180, PositionPlanner.trackGroupDown(pane, 256, footer, 12));
+        // Without a CTA the native last track is the group end. Reveal only the remaining 34 px.
+        Span lastTrack = span(638, 722);
+        at(214, PositionPlanner.trackGroupDown(pane, 320, lastTrack, 12));
+        at(196, PositionPlanner.trackGroupDown(pane, 196, lastTrack, 12));
+        // End not yet laid out in a long album. Use the normal target until its row appears.
+        at(300, PositionPlanner.trackGroupDown(pane, 300, null, 12));
+        at(180, PositionPlanner.trackGroupDown(pane, 100, null, 12));
+        at(500, PositionPlanner.trackGroupDown(pane, 700, span(2040, 2082), 12));
+        AxisSnapshot later = axis(80, 700, 0, 500, 248);
+        at(260, PositionPlanner.trackGroupDown(later, 300, span(660, 700), 12));
+        AxisSnapshot stopped = axis(80, 700, 0, 500, 260);
+        at(260, PositionPlanner.trackGroupDown(stopped, 300, span(648, 688), 12));
+        // The original unconstrained Up/other-section row planner still moves in either direction.
+        at(152, PositionPlanner.rowBottom(pane, footer, footer, 10));
+    }
+
     private static void anchorsShelfHeaderAndContentsAsOneGroup() {
         AxisSnapshot axis = axis(80, 700, 0, 600, 225);
         Span wholeShelf = span(320, 720);
@@ -81,7 +111,7 @@ public final class PositionFixtureTest {
         at(225, PositionPlanner.ensureVisible(axis, span(55, 850)));
     }
 
-    private static void remeasuresShelfAfterCanceledVerticalMotion() {
+    private static void keepsVisibleShelfAfterCanceledEntryMotion() {
         PositionController controller = new PositionController();
         FixtureAxis vertical = new FixtureAxis();
         FixtureAxis horizontal = new FixtureAxis();
@@ -97,24 +127,18 @@ public final class PositionFixtureTest {
         controller.cancel();
         equal(1, obsolete.cancels);
         AxisSnapshot interrupted = axis(80, 700, 0, 1000, vertical.offset);
-        // The next card is fully visible but the group anchor remains 29 px away.
-        target = PositionPlanner.visualGroupBottom(interrupted, span(305, 705), span(350, 690), 24);
-        at(269, target);
+        // An internal move to a fully visible item must not restart the interrupted outer motion.
+        target = PositionPlanner.shelfBodyBottom(interrupted, span(350, 705), span(350, 690), 24, true);
+        at(240, target);
         check(controller.position(controller.begin(), new Placement(horizontal, 120),
                 new Placement(vertical, target), false));
-        equal(2, vertical.animations);
+        equal(1, vertical.animations);
         obsolete.finish();
         at(240, vertical.offset);
-        vertical.lastMove.finish();
-        at(269, vertical.offset);
-        // Once settled, recomputing the clamped anchor does not animate vertically again.
-        controller.cancel();
-        AxisSnapshot settled = axis(80, 700, 0, 1000, vertical.offset);
-        target = PositionPlanner.visualGroupBottom(settled, span(276, 676), span(321, 661), 24);
-        at(269, target);
-        check(controller.position(controller.begin(), new Placement(horizontal, 240),
-                new Placement(vertical, target), false));
-        equal(2, vertical.animations);
+        at(232, PositionPlanner.shelfBodyBottom(interrupted, span(350, 705), span(72, 113), 24, true));
+        at(250, PositionPlanner.shelfBodyBottom(interrupted, null, span(610, 710), 24, false));
+        // A tall heading must not suppress entry alignment of the actual shelf body.
+        at(269, PositionPlanner.shelfBodyBottom(interrupted, span(350, 705), span(350, 690), 24, false));
     }
 
     private static void alignsShelfCardsInReadingOrder() {

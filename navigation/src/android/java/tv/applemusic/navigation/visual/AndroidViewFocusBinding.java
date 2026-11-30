@@ -14,6 +14,9 @@ import tv.applemusic.navigation.visual.NativeFocusBinding.Item;
 public final class AndroidViewFocusBinding implements NativeFocusBinding.Component,
         View.OnAttachStateChangeListener, ViewTreeObserver.OnGlobalFocusChangeListener {
     public interface Model {
+        /** A recycled holder can retain its raw View focus after its model identity changes. */
+        default boolean isCurrent(Item item) { return true; }
+
         Flags read(Item item);
 
         /** Update the route's confirmed native binding and refresh the affected visual group. */
@@ -49,6 +52,7 @@ public final class AndroidViewFocusBinding implements NativeFocusBinding.Compone
     private Item item;
     private boolean attached;
     private boolean confirmed;
+    private boolean presented;
     private ViewTreeObserver observer;
 
     /**
@@ -82,7 +86,7 @@ public final class AndroidViewFocusBinding implements NativeFocusBinding.Compone
             // only after a native focus callback or explicit confirmation by the route adapter.
             setConfirmed(previous, false);
         } else if (confirmed) {
-            if (component.isFocused()) {
+            if (ownsNativeFocus(next)) {
                 model.onNativeFocusChanged(next, true);
             } else {
                 setConfirmed(previous, false);
@@ -103,9 +107,13 @@ public final class AndroidViewFocusBinding implements NativeFocusBinding.Compone
         setConfirmed(expected, false);
     }
 
+    private boolean ownsNativeFocus(Item expected) {
+        return component.isFocused() && model.isCurrent(expected);
+    }
+
     /** Check a focused View after the route adapter resolved the intended live item. */
     public boolean confirmNativeFocus(Item expected) {
-        if (item == null || item != expected || !attached || !component.isFocused()) {
+        if (item == null || item != expected || !attached || !ownsNativeFocus(expected)) {
             return false;
         }
         setConfirmed(item, true);
@@ -114,7 +122,13 @@ public final class AndroidViewFocusBinding implements NativeFocusBinding.Compone
 
     public boolean refresh(Item expected, Item focusedSibling, boolean activeScope,
             boolean tvAppearance, boolean reduceMotion) {
-        return attached && policy.present(expected, focusedSibling, activeScope, tvAppearance,
+        if (!attached || expected != item) return false;
+        if (!model.isCurrent(expected)) {
+            clearPresentation();
+            setConfirmed(expected, false);
+            return false;
+        }
+        return policy.present(expected, focusedSibling, activeScope, tvAppearance,
                 reduceMotion || !ValueAnimator.areAnimatorsEnabled());
     }
 
@@ -122,12 +136,13 @@ public final class AndroidViewFocusBinding implements NativeFocusBinding.Compone
     public FocusStyle.State readNativeState(Item item) {
         Flags flags = Objects.requireNonNull(model.read(item), "model flags");
         return new FocusStyle.State(attached && component.isShown(), component.isEnabled(),
-                component.isFocusable(), confirmed && component.isFocused(), component.isPressed(),
+                component.isFocusable(), confirmed && ownsNativeFocus(item), component.isPressed(),
                 flags.selected, flags.active, flags.busy, flags.editing);
     }
 
     @Override
     public void present(FocusStyle.Presentation presentation) {
+        presented = true;
         drawing.present(presentation);
         if (scale != null) {
             scale.present(presentation.visualScale, presentation.scaleDurationMs);
@@ -136,6 +151,8 @@ public final class AndroidViewFocusBinding implements NativeFocusBinding.Compone
 
     @Override
     public void clearPresentation() {
+        if (!presented) return;
+        presented = false;
         if (scale != null) {
             scale.clear();
         }
@@ -150,7 +167,7 @@ public final class AndroidViewFocusBinding implements NativeFocusBinding.Compone
         attached = true;
         observer = component.getViewTreeObserver();
         observer.addOnGlobalFocusChangeListener(this);
-        setConfirmed(item, component.isFocused());
+        setConfirmed(item, ownsNativeFocus(item));
     }
 
     @Override
@@ -167,7 +184,7 @@ public final class AndroidViewFocusBinding implements NativeFocusBinding.Compone
     @Override
     public void onGlobalFocusChanged(View previous, View next) {
         if (attached && (previous == component || next == component)) {
-            setConfirmed(item, next == component && component.isFocused());
+            setConfirmed(item, next == component && ownsNativeFocus(item));
         }
     }
 

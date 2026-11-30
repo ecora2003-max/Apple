@@ -40,6 +40,7 @@ import tv.applemusic.navigation.host.NativeComposeControl;
 import tv.applemusic.navigation.host.PinnedComposeRequester;
 import tv.applemusic.navigation.position.PositionController;
 import tv.applemusic.navigation.settings.SettingsListOwner;
+import tv.applemusic.navigation.library.LibraryRefreshAction;
 
 /** Binds the real top tabs and proven Aa.C side action render branches to the window route. */
 public final class PinnedTopComposeOwner {
@@ -53,6 +54,11 @@ public final class PinnedTopComposeOwner {
     private static final Map<Activity, Owner> OWNERS = new WeakHashMap<>();
     private static final List<TaggedAction> LIBRARY_MENUS = new ArrayList<>();
     private static final List<TaggedAction> SHELLS = new ArrayList<>();
+    // Aa.C.o passes its remembered open action and state directly into Aa.C.g/e on this thread.
+    private static WeakReference<Tag> pendingDefaultLeading = new WeakReference<>(null);
+    private static WeakReference<Object> possibleOverflow = new WeakReference<>(null);
+    private static WeakReference<Object> possibleOpenState = new WeakReference<>(null);
+    private static WeakReference<Object> possibleMenuList = new WeakReference<>(null);
     // Native lambdas hold their own model. Tags must never hold a strong reference to the key.
     private static final List<TaggedAction> TAGS = new ArrayList<>();
     private static NativeApi nativeApi;
@@ -150,7 +156,104 @@ public final class PinnedTopComposeOwner {
         }
     }
 
-    /** The original menu list, including the independently supplied Refresh item. */
+    private static final String MAIN_LIBRARY = "com.apple.android.music.library3.LibraryComposeContentFragment";
+    private static final int REFRESH_GROUP = 0x4f1a6b32;
+    private static RefreshRenderer refreshRenderer;
+
+    private static Activity mainLibraryTv(Object fragment) throws ReflectiveOperationException {
+        if (fragment == null || !MAIN_LIBRARY.equals(fragment.getClass().getName())) return null;
+        Activity activity = activity(fragment);
+        return activity != null && isTv(activity) ? activity : null;
+    }
+
+    /** The TV action owns busy feedback. Other routes keep their original pull/status indicator. */
+    public static boolean libraryContentIndicator(Object fragment) {
+        try {
+            return mainLibraryTv(fragment) == null;
+        } catch (ReflectiveOperationException | RuntimeException error) {
+            Log.w(LOG, "Library indicator mode unavailable", error);
+            return true;
+        }
+    }
+
+    /** Keep the content scrollable; drop only the confirmed pull nested-scroll modifier on TV. */
+    public static Object libraryPullModifier(Object fragment, Object pull, Object empty) {
+        try {
+            return mainLibraryTv(fragment) == null ? pull : empty;
+        } catch (ReflectiveOperationException | RuntimeException error) {
+            Log.w(LOG, "Library input mode unavailable", error);
+            return pull;
+        }
+    }
+
+    /** Emit the TV action as a sibling of the native menu. Preserve its original list by identity. */
+    public static List<?> libraryRefresh(Object fragment, Object toolbar, Object padding, Object composer,
+            List<?> nativeItems) {
+        try {
+            Activity activity = mainLibraryTv(fragment);
+            if (activity == null) return nativeItems;
+            Owner owner = owner(activity);
+            if (owner == null) return nativeItems;
+            NativeApi api = api(composer);
+            if (refreshRenderer == null) refreshRenderer = new RefreshRenderer(composer.getClass().getClassLoader());
+            api.start.invoke(composer, REFRESH_GROUP);
+            try {
+                Object slot = api.remembered.invoke(composer);
+                RefreshClick click;
+                if (slot instanceof RefreshClick && ((RefreshClick) slot).fragment == fragment) {
+                    click = (RefreshClick) slot;
+                } else {
+                    click = new RefreshClick(fragment, LibraryRefreshAction.click(fragment));
+                    api.remember.invoke(composer, click);
+                }
+                remember(TAGS, click.callback, new Tag(owner, ComposeTabRow.LIBRARY_REFRESH, 0, null));
+                Object nativeState = LibraryRefreshAction.refreshingState(fragment);
+                Object state = refreshRenderer.collect.invoke(null, nativeState, composer);
+                boolean busy = Boolean.TRUE.equals(api.stateValue.invoke(state));
+                String resource = busy ? "ic_clock_black_24dp" : "quickactions_refresh";
+                int icon = activity.getResources().getIdentifier(resource, "drawable", activity.getPackageName());
+                if (icon == 0) throw new IllegalStateException("Native library status icon missing");
+                String label = busy ? LibraryRefreshAction.busyLabel(activity) : LibraryRefreshAction.label(activity);
+                refreshRenderer.draw(toolbar, padding, label, icon, click.callback, composer);
+            } finally {
+                api.end.invoke(composer);
+            }
+        } catch (ReflectiveOperationException | LinkageError error) {
+            // A renderer may already have entered a native Compose group. Never resume a broken composition.
+            throw new IllegalStateException("Pinned library refresh toolbar contract failed", error);
+        }
+        return nativeItems;
+    }
+
+    private static final class RefreshClick {
+        final Object fragment, callback;
+        RefreshClick(Object fragment, Object callback) { this.fragment = fragment; this.callback = callback; }
+    }
+
+    /** The same vector loader and action renderer used by the native Library New Playlist bubble. */
+    private static final class RefreshRenderer {
+        final Method vector, button, collect;
+        final Object modifier;
+        RefreshRenderer(ClassLoader loader) throws ReflectiveOperationException {
+            Class<?> composer = Class.forName("z0.m", false, loader);
+            Class<?> image = Class.forName("b1.d", false, loader);
+            Class<?> mod = Class.forName("O0.i", false, loader);
+            modifier = Class.forName("O0.i$a", false, loader).getField("a").get(null);
+            collect = Class.forName("q3.b", false, loader).getMethod("c", Class.forName("Rj.x0", false, loader), composer);
+            vector = Class.forName("u1.f", false, loader).getMethod("b", int.class, composer, int.class);
+            button = Class.forName("Aa.C", false, loader).getMethod("f", mod,
+                    Class.forName("S.I0", false, loader), String.class, image, Class.forName("V0.z", false, loader),
+                    Class.forName("pi.a", false, loader), composer, int.class, int.class);
+        }
+
+        void draw(Object toolbar, Object padding, String label, int icon, Object click, Object composer)
+                throws ReflectiveOperationException {
+            Object image = vector.invoke(null, icon, composer, 0);
+            button.invoke(toolbar, modifier, padding, label, image, null, click, composer, 0, 16);
+        }
+    }
+
+    /** The original menu list and its independent overflow action. */
     public static void libraryMenu(Object fragment, Object nativeItems) {
         try {
             Owner owner = owner(activity(fragment));
@@ -162,7 +265,13 @@ public final class PinnedTopComposeOwner {
 
     public static void libraryOverflow(Object list, Object action, Object openState) {
         Tag tag = find(LIBRARY_MENUS, list);
-        if (tag != null) sideOverflow(tag.owner, action, openState);
+        if (tag != null) {
+            sideOverflow(tag.owner, action, openState, list, false);
+        } else if (Looper.myLooper() == Looper.getMainLooper()) {
+            possibleOverflow = new WeakReference<>(action);
+            possibleOpenState = new WeakReference<>(openState);
+            possibleMenuList = new WeakReference<>(list);
+        }
     }
 
     /**
@@ -183,7 +292,9 @@ public final class PinnedTopComposeOwner {
                     activity.getWindow().getDecorView().getWindowToken())) return;
             Owner owner = owner(activity);
             if (owner != null && owner.coordinates() == topCoordinates) {
-                remember(SHELLS, renderer, new Tag(owner, "", 0, null));
+                Tag shell = new Tag(owner, "", 0, null);
+                shell.surface = new WeakReference<>(view);
+                remember(SHELLS, renderer, shell);
             }
         } catch (ReflectiveOperationException | RuntimeException error) {
             Log.w(LOG, "Native shared-side shell unavailable", error);
@@ -197,11 +308,29 @@ public final class PinnedTopComposeOwner {
 
     public static void leading(Object renderer, Object action) {
         Tag tag = find(SHELLS, renderer);
-        if (tag != null) remember(TAGS, action, new Tag(tag.owner, ComposeTabRow.LEADING, 0, null));
+        pendingDefaultLeading.clear();
+        if (tag == null) return;
+        if (action != null) {
+            remember(TAGS, action, new Tag(tag.owner, ComposeTabRow.LEADING, 0, null));
+        } else {
+            // Aa.w calls Aa.C.c synchronously. A skipped composition must not leave provenance
+            // available to a later event. Aa.u additionally has to capture this exact LocalView.
+            WeakReference<Tag> current = new WeakReference<>(tag);
+            pendingDefaultLeading = current;
+            tag.owner.handler.post(current::clear);
+        }
     }
 
     /** Aa.C.c supplies the actual clickable through its remembered Aa.u wrapper. */
     public static void wrapLeading(Object original, Object nativeClick) {
+        if (original == null) {
+            Tag shell = pendingDefaultLeading.get();
+            pendingDefaultLeading.clear();
+            if (shell == null || shell.owner.destroyed || !PinnedPageToolbar.isDefaultBack(
+                    nativeClick, shell.surface.get())) return;
+            remember(TAGS, nativeClick, new Tag(shell.owner, ComposeTabRow.LEADING, 0, null));
+            return;
+        }
         Tag tag = find(TAGS, original);
         if (tag != null && ComposeTabRow.LEADING.equals(tag.id) && !tag.owner.destroyed) {
             remember(TAGS, nativeClick, tag);
@@ -221,12 +350,23 @@ public final class PinnedTopComposeOwner {
 
     public static void sharedOverflow(Object renderer, Object action, Object openState) {
         Tag tag = find(SHELLS, renderer);
-        if (tag != null) sideOverflow(tag.owner, action, openState);
+        if (tag != null) sideOverflow(tag.owner, action, openState, renderer, true);
     }
 
-    private static void sideOverflow(Owner owner, Object action, Object openState) {
-        remember(TAGS, action, new Tag(owner, ComposeTabRow.OVERFLOW, 0, openState));
+    private static void sideOverflow(Owner owner, Object action, Object openState, Object source, boolean shared) {
+        Tag tag = new Tag(owner, ComposeTabRow.OVERFLOW, 0, openState);
+        tag.menuSource = ToolbarMenuEntry.Source.capture(source, openState, shared);
+        remember(TAGS, action, tag);
         owner.reconcileLater();
+    }
+
+    static ToolbarMenuEntry.Source openMenu(Activity activity, View parent) throws ReflectiveOperationException {
+        Owner owner = OWNERS.get(activity);
+        if (owner == null || owner.destroyed) return null;
+        Entry entry = owner.entries.get(ComposeTabRow.OVERFLOW);
+        if (entry == null || entry.view.get() != parent || !entry.visible() || !entry.enabled) return null;
+        Object state = entry.tag.openState.get();
+        return state != null && Boolean.TRUE.equals(entry.api.stateValue.invoke(state)) ? entry.tag.menuSource : null;
     }
 
     private static void tag(Object fragment, String id, Object action) throws ReflectiveOperationException {
@@ -242,7 +382,11 @@ public final class PinnedTopComposeOwner {
             if (candidate == null) it.remove();
             else if (candidate == action) {
                 Tag prior = item.tag;
-                if (prior.owner == tag.owner && prior.id.equals(tag.id)) tag.placement = prior.placement;
+                if (prior.owner == tag.owner && prior.id.equals(tag.id)) {
+                    tag.placement = prior.placement;
+                    tag.entry = prior.entry;
+                    tag.containerColor = prior.containerColor;
+                }
                 it.remove();
             }
         }
@@ -342,6 +486,7 @@ public final class PinnedTopComposeOwner {
                 entry.enabled = enabled;
                 tag.owner.reconcileLater();
             }
+            tag.entry = new WeakReference<>(entry);
             if (nativeView instanceof View) entry.view = new WeakReference<>((View) nativeView);
             Object withRequester = api.requesterModifier.invoke(null, modifier, entry.requester);
             Object nativeFocus = api.eventModifier.invoke(null, withRequester, entry.event);
@@ -370,17 +515,40 @@ public final class PinnedTopComposeOwner {
         if (Looper.myLooper() == Looper.getMainLooper() && find(TAGS, action) == null) {
             return SettingsListOwner.decorateToolbar(modifier, action, composer);
         }
+        Tag tag = find(TAGS, action);
+        if (tag != null && tag.placement != null) {
+            try { modifier = tag.placement.measureButton(modifier); }
+            catch (ReflectiveOperationException | RuntimeException error) {
+                Log.w(LOG, "Native side-action measurement unavailable", error);
+            }
+        }
         return decorate(modifier, action, composer, true);
     }
 
-    /** Inserts a layout offset before the native side bubble background and clickable. */
+    /** Offset the original Box enclosing the blur renderer, the shape, the icon and the clickable. */
     public static Object placeSide(Object modifier, Object action, Object composer) {
         Tag tag = find(TAGS, action);
-        if (tag == null || tag.owner.destroyed || !tag.id.startsWith("side:")) return modifier;
+        if (Looper.myLooper() != Looper.getMainLooper() || action == null
+                || (tag == null && possibleOverflow.get() != action)) return modifier;
         try {
             NativeApi api = api(composer);
             Object view = api.consume.invoke(composer, api.localView);
             if (!(view instanceof View)) return modifier;
+            if (tag == null) {
+                Object state = possibleOpenState.get();
+                Object list = possibleMenuList.get();
+                possibleOverflow.clear();
+                possibleOpenState.clear();
+                possibleMenuList.clear();
+                Object context = api.consume.invoke(composer, api.localActivity);
+                if (!(context instanceof Activity) || state == null || !PinnedPageToolbar.isSearchSurface(
+                        (Activity) context, (View) view)) return modifier;
+                Owner owner = owner((Activity) context);
+                if (owner == null) return modifier;
+                sideOverflow(owner, action, state, list, false);
+                tag = find(TAGS, action);
+            }
+            if (tag == null || tag.owner.destroyed || !tag.id.startsWith("side:")) return modifier;
             if (tag.placement == null) {
                 tag.placement = new PinnedTopPlacement(drawing(composer), composer.getClass().getClassLoader(),
                         (View) view, tag.owner::reconcileLater);
@@ -408,6 +576,35 @@ public final class PinnedTopComposeOwner {
         }
     }
 
+    /** g1 supplies the native sRGB container fill separately from the selected text/icon state. */
+    public static long tabContainerColor(long original, Object action) {
+        Tag tag = find(TAGS, action);
+        if (tag == null || tag.owner.destroyed || tag.owner.failed || tag.owner.rowDraw == null
+                || !ComposeTabRow.isTab(tag.id)) return original;
+        int color = (int) (original >>> 32);
+        if (!Objects.equals(tag.containerColor, color)) {
+            tag.containerColor = color;
+            Entry current = tag.entry.get();
+            if (current != null) current.tag.containerColor = color;
+            tag.owner.reconcileLater();
+        }
+        return 0L;
+    }
+
+    /** l5 supplies the native text surface after the minimum hit-target layout and before clickable. */
+    public static Object tabSurface(Object modifier, Object action, Object composer) {
+        Tag tag = find(TAGS, action);
+        if (tag == null || !ComposeTabRow.isTab(tag.id) || tag.owner.destroyed) return modifier;
+        Entry entry = tag.entry.get();
+        if (entry == null) return modifier;
+        try {
+            return entry.measure(modifier, drawing(composer));
+        } catch (ReflectiveOperationException | RuntimeException error) {
+            Log.w(LOG, "Native tab surface measurement unavailable", error);
+            return modifier;
+        }
+    }
+
     /** Applies the selection accent in the original text/icon renderer's selected branch. */
     public static long selectedColor(long original, Object composer) {
         try {
@@ -430,12 +627,12 @@ public final class PinnedTopComposeOwner {
         return drawingApi;
     }
 
-    private static NativeApi api(Object composer) throws ReflectiveOperationException {
+    static NativeApi api(Object composer) throws ReflectiveOperationException {
         if (nativeApi == null) nativeApi = new NativeApi(composer.getClass().getClassLoader());
         return nativeApi;
     }
 
-    private static final class NativeApi {
+    static final class NativeApi {
         final Class<?> observerType, eventType, requesterType;
         final Method start, remembered, remember, end, requesterModifier, eventModifier, actionInvoke;
         final Method consume, coordinatesAttached, stateValue;
@@ -495,6 +692,10 @@ public final class PinnedTopComposeOwner {
         final int ordinal;
         final WeakReference<Object> openState;
         PinnedTopPlacement placement;
+        WeakReference<Entry> entry = new WeakReference<>(null);
+        Integer containerColor;
+        WeakReference<View> surface = new WeakReference<>(null);
+        ToolbarMenuEntry.Source menuSource;
         Tag(Owner owner, String id, int ordinal, Object openState) {
             this.owner = owner;
             this.id = id;
@@ -503,7 +704,7 @@ public final class PinnedTopComposeOwner {
         }
     }
 
-    private static Object objectMethod(Object proxy, Method method, Object[] args) {
+    static Object objectMethod(Object proxy, Method method, Object[] args) {
         switch (method.getName()) {
             case "hashCode": return System.identityHashCode(proxy);
             case "equals": return proxy == args[0];
@@ -544,17 +745,25 @@ public final class PinnedTopComposeOwner {
 
         Object installDrawing(Object modifier, Object composer) throws ReflectiveOperationException {
             PinnedTopDraw.Api drawing = drawing(composer);
+            // Icon buttons already arrive after the native size and background. Text buttons
+            // attach their measurement separately in l5, inside their larger interactive target.
+            if (MENU.equals(tag.id) || "tab:SEARCH".equals(tag.id)) return measure(modifier, drawing);
             if (ComposeTabRow.isTab(tag.id)) {
-                if (layoutCallback == null) {
-                    layoutCallback = drawing.callback(value -> {
-                        coordinates = new WeakReference<>(value);
-                        tag.owner.reconcileLater();
-                    });
-                }
-                return drawing.positionModifier(modifier, layoutCallback);
+                // Earlier pinned stages have no inner-surface hook or separated container color.
+                return tag.containerColor == null ? measure(modifier, drawing) : modifier;
             }
             if (draw == null) draw = new PinnedTopDraw(drawing, false);
             return draw.modifier(modifier);
+        }
+
+        Object measure(Object modifier, PinnedTopDraw.Api drawing) throws ReflectiveOperationException {
+            if (layoutCallback == null) {
+                layoutCallback = drawing.callback(value -> {
+                    coordinates = new WeakReference<>(value);
+                    tag.owner.reconcileLater();
+                });
+            }
+            return drawing.positionModifier(modifier, layoutCallback);
         }
 
         @Override public Object invoke(Object proxy, Method method, Object[] args) {
@@ -653,6 +862,7 @@ public final class PinnedTopComposeOwner {
         Set<String> boundEnabled = Collections.emptySet();
         String selectedTab, boundSelected;
         RegisteredComponentAdapter adapter;
+        FocusController focusController;
         WindowRouteCoordinator regions;
         PinnedTopDraw rowDraw;
         WindowRouteCoordinator.Handle handle;
@@ -709,7 +919,8 @@ public final class PinnedTopComposeOwner {
             for (Entry entry : entries.values()) {
                 String id = entry.tag.id;
                 if (entry.visible() && id.startsWith("side:")
-                        && !ComposeTabRow.LEADING.equals(id) && !ComposeTabRow.OVERFLOW.equals(id)) {
+                        && !ComposeTabRow.LEADING.equals(id) && !ComposeTabRow.LIBRARY_REFRESH.equals(id)
+                        && !ComposeTabRow.OVERFLOW.equals(id)) {
                     trailing.add(entry);
                 }
             }
@@ -717,7 +928,8 @@ public final class PinnedTopComposeOwner {
                     .thenComparing(entry -> entry.tag.id));
             List<String> trailingIds = new ArrayList<>();
             for (Entry entry : trailing) trailingIds.add(entry.tag.id);
-            boolean left = hasVisibleEntry(ComposeTabRow.LEADING);
+            List<String> left = ComposeTabRow.leadingActions(hasVisibleEntry(ComposeTabRow.LIBRARY_REFRESH),
+                    hasVisibleEntry(ComposeTabRow.LEADING));
             boolean overflow = hasVisibleEntry(ComposeTabRow.OVERFLOW);
             List<String> order = ComposeTabRow.order(left, centerOrder, trailingIds, overflow);
             Entry focused = null;
@@ -737,7 +949,7 @@ public final class PinnedTopComposeOwner {
                 return;
             }
             draw(decor, focused);
-            place(decor, trailingIds);
+            place(decor, left, trailingIds, overflow);
             try {
                 if (adapter == null) initialize(AndroidWindowNavigation.forActivity(window).session());
                 update(order, enabled);
@@ -753,15 +965,26 @@ public final class PinnedTopComposeOwner {
 
         private void draw(View decor, Entry focused) {
             boolean active = decor.hasWindowFocus() && !decor.isInTouchMode();
+            if (focused == null && active && focusController != null && focusController.hasPendingFocus()) {
+                NavigationGraph.Key next = focusController.logicalFocus();
+                if (next != null && GROUP.equals(next.group)) return;
+            }
             for (Entry entry : entries.values()) {
                 if (entry.draw != null) entry.draw.target(null, entry == focused, active);
             }
             if (rowDraw == null) return;
-            boolean tabFocused = focused != null && ComposeTabRow.isTab(focused.tag.id);
-            Entry target = tabFocused ? focused : entries.get(selectedTab);
+            Entry target = focused == null ? entries.get(selectedTab) : focused;
+            if (target == null || !ComposeTabRow.isTab(target.tag.id) && !MENU.equals(target.tag.id)) {
+                rowDraw.target(null, false, false);
+                return;
+            }
+            Entry colorSource = MENU.equals(target.tag.id) ? entries.get(selectedTab) : target;
+            if (colorSource != null && colorSource.tag.containerColor != null) {
+                rowDraw.palette(colorSource.tag.containerColor);
+            }
             try {
-                RectF bounds = target == null ? null : drawingApi.bounds(coordinates(), target.coordinates.get());
-                rowDraw.target(bounds, tabFocused, active);
+                RectF bounds = drawingApi.bounds(coordinates(), target.coordinates.get());
+                rowDraw.target(bounds, focused != null, active);
             } catch (ReflectiveOperationException | RuntimeException error) {
                 Log.w(LOG, "Native tab bounds unavailable", error);
             }
@@ -772,14 +995,14 @@ public final class PinnedTopComposeOwner {
             return entry != null && entry.visible();
         }
 
-        private void place(View decor, List<String> trailingIds) {
-            String left = hasVisibleEntry(ComposeTabRow.LEADING) ? ComposeTabRow.LEADING : null;
-            if (hasVisibleEntry(ComposeTabRow.OVERFLOW)) trailingIds.add(ComposeTabRow.OVERFLOW);
-            List<String> ids = new ArrayList<>(trailingIds);
-            if (left != null) ids.add(0, left);
+        private void place(View decor, List<String> left, List<String> trailingIds, boolean overflow) {
+            List<String> right = new ArrayList<>(trailingIds);
+            if (overflow) right.add(ComposeTabRow.OVERFLOW);
+            List<String> ids = new ArrayList<>(left);
+            ids.addAll(right);
             if (ids.isEmpty()) return;
             try {
-                if (!placeMeasured(decor, left, trailingIds, ids)) {
+                if (!placeMeasured(decor, left, right, ids)) {
                     for (String id : ids) {
                         PinnedTopPlacement placement = entries.get(id).tag.placement;
                         if (placement != null) placement.move(0, 0);
@@ -790,29 +1013,28 @@ public final class PinnedTopComposeOwner {
             }
         }
 
-        private boolean placeMeasured(View decor, String left, List<String> right, List<String> ids)
+        private boolean placeMeasured(View decor, List<String> left, List<String> right, List<String> ids)
                 throws ReflectiveOperationException {
             RectF row = PinnedTopPlacement.screenBounds(coordinates());
             if (row == null) return false;
             Map<String, RectF> nativeBounds = new LinkedHashMap<>();
             Map<String, RectF> viewports = new LinkedHashMap<>();
-            float diameter = 0;
+            Map<String, Double> widths = new LinkedHashMap<>();
             for (String id : ids) {
                 PinnedTopPlacement placement = entries.get(id).tag.placement;
                 if (placement == null) return false;
                 RectF bounds = placement.measuredButton();
                 RectF viewport = placement.measuredViewport();
-                if (bounds == null || viewport == null || Math.abs(bounds.width() - bounds.height()) > 1) return false;
-                if (diameter == 0) diameter = bounds.width();
-                if (Math.abs(diameter - bounds.width()) > 1) return false;
+                if (bounds == null || viewport == null) return false;
+                widths.put(id, (double) bounds.width());
                 nativeBounds.put(id, bounds);
                 viewports.put(id, viewport);
             }
             int[] location = new int[2];
             decor.getLocationOnScreen(location);
             double gap = PinnedTopPlacement.GAP_DP * decor.getResources().getDisplayMetrics().density;
-            Map<String, Double> centers = ComposeTabRow.sideCenters(location[0], location[0] + decor.getWidth(),
-                    row.left, row.right, gap, diameter, left, right);
+            Map<String, Double> centers = ComposeTabRow.sideCentersForActions(location[0], location[0] + decor.getWidth(),
+                    row.left, row.right, gap, widths, left, right);
             if (centers.size() != ids.size()) return false;
             Map<String, RectF> targets = new LinkedHashMap<>();
             for (String id : ids) {
@@ -834,6 +1056,7 @@ public final class PinnedTopComposeOwner {
 
         private void initialize(BoundNavigationSession session) {
             regions = session.regions();
+            focusController = session.focus();
             adapter = new RegisteredComponentAdapter(session.focus(), new PositionController());
             adapter.registerContainer(GROUP, new RegisteredComponentAdapter.Container() {
                 @Override public void materialize(int index, FocusController.Request request, Consumer<Boolean> ready) {
@@ -908,6 +1131,7 @@ public final class PinnedTopComposeOwner {
             handle = null;
             adapter = null;
             regions = null;
+            focusController = null;
             boundOrder = Collections.emptyList();
             boundEnabled = Collections.emptySet();
             boundSelected = null;

@@ -16,19 +16,25 @@ import tv.applemusic.navigation.NavigationGraph.Node;
 import tv.applemusic.navigation.WindowRouteCoordinator;
 import tv.applemusic.navigation.content.ContentSections;
 import tv.applemusic.navigation.content.MainContentNavigation;
+import tv.applemusic.navigation.visual.FocusStyle;
 
 /** Graph for the responsive Artist header and the native one-item-per-song Top Songs branch. */
 public final class ArtistNavigation {
     private ArtistNavigation() {}
 
+    /** Native targets use an entity's original list index, or -1 for its distinct heading action. */
+    public static FocusStyle.Role shelfRole(int originalIndex) {
+        return originalIndex >= 0 ? FocusStyle.Role.MEDIA : FocusStyle.Role.LINK;
+    }
+
     public static Node pagerCard(Key key, int originalIndex, int rowsPerPage) {
         if (originalIndex < 0 || rowsPerPage < 1) throw new IllegalArgumentException("Invalid native pager slot");
-        return new Node(key, "MEDIA", true, originalIndex % rowsPerPage, originalIndex / rowsPerPage);
+        return new Node(key, shelfRole(originalIndex).name(), true, originalIndex % rowsPerPage, originalIndex / rowsPerPage);
     }
 
     public static Node gridCard(Key key, int originalIndex, int columns) {
         if (originalIndex < 0 || columns < 1) throw new IllegalArgumentException("Invalid native grid slot");
-        return new Node(key, "MEDIA", true, originalIndex / columns, originalIndex % columns);
+        return new Node(key, shelfRole(originalIndex).name(), true, originalIndex / columns, originalIndex % columns);
     }
 
     public static final class Layout {

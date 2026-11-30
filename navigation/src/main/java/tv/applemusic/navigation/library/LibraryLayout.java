@@ -9,8 +9,10 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.function.Predicate;
 
 import tv.applemusic.navigation.NavigationGraph;
+import tv.applemusic.navigation.WindowRouteCoordinator;
 import tv.applemusic.navigation.NavigationGraph.Edge;
 import tv.applemusic.navigation.NavigationGraph.Key;
 import tv.applemusic.navigation.NavigationGraph.Layout;
@@ -47,6 +49,7 @@ public final class LibraryLayout {
     public final NavigationGraph graph;
     public final Key entry;
     public final List<Key> shortUp;
+    private final List<Key> combinedClicks;
     public final List<String> groups;
     public final Map<Key, Slot> slots;
 
@@ -58,6 +61,8 @@ public final class LibraryLayout {
         add(builder, groupOrder, model, Section.PINS, pins, pinColumns, rtl);
         add(builder, groupOrder, model, Section.CATEGORIES, categories, 1, false);
         add(builder, groupOrder, model, Section.RECENT, recent, recentColumns, rtl);
+        combinedClicks = new ArrayList<>();
+        for (Item item : recent) combinedClicks.add(item.key);
         groups = Collections.unmodifiableList(groupOrder);
         slots = Collections.unmodifiableMap(model);
 
@@ -82,6 +87,12 @@ public final class LibraryLayout {
                 : (!categories.isEmpty() ? categories.get(0).key : (recent.isEmpty() ? null : recent.get(0).key));
         if (entry != null) builder.entryItem(entry);
         graph = builder.build();
+    }
+
+    /** Only the original Recently Added card handles short and long OK through a combined clickable. */
+    public WindowRouteCoordinator.Exits exits(Predicate<Key> beforeNativeOk) {
+        return new WindowRouteCoordinator.Exits(shortUp, groups, Collections.emptyList(), groups,
+                null, combinedClicks, Collections.emptyMap(), beforeNativeOk);
     }
 
     private static void add(NavigationGraph.Builder builder, List<String> order, Map<Key, Slot> slots,

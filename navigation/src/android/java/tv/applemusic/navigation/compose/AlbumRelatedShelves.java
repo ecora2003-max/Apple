@@ -1,6 +1,5 @@
 package tv.applemusic.navigation.compose;
 
-import java.lang.reflect.Method;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.IdentityHashMap;
@@ -173,19 +172,14 @@ final class AlbumRelatedShelves {
 
     static final class Pager {
         final Object state;
-        private final Method snap, current, fraction;
+        private final ComposePagerAlignment position;
 
         Pager(Object state) throws ReflectiveOperationException {
             this.state = state;
-            snap = state.getClass().getMethod("v", float.class, int.class, boolean.class);
-            current = state.getClass().getMethod("l");
-            fraction = state.getClass().getMethod("m");
+            position = new ComposePagerAlignment(state);
         }
 
-        void snap(int page) throws ReflectiveOperationException {
-            if (page != (Integer) current.invoke(state) || (Float) fraction.invoke(state) != 0f) {
-                snap.invoke(state, 0f, page, true);
-            }
-        }
+        void snap(int page) throws ReflectiveOperationException { position.materialize(page); }
+        void align(int page) throws ReflectiveOperationException { position.align(page); }
     }
 }

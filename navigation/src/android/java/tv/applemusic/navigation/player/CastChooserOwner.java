@@ -55,7 +55,7 @@ public final class CastChooserOwner implements DialogInterface.OnKeyListener, In
     private ViewTreeObserver observer;
     private ListView list;
     private ListAdapter adapter;
-    private boolean awaitingLayout;
+    private boolean awaitingLayout, enteredList;
     private boolean closingRoute;
     private boolean closed;
 
@@ -65,7 +65,7 @@ public final class CastChooserOwner implements DialogInterface.OnKeyListener, In
         this.accessibility = accessibility;
         decor = dialog.getWindow().getDecorView();
         activityHost = AndroidWindowNavigation.forActivity(activity);
-        origin = activityHost.session().regions().capture();
+        origin = activityHost.session().regions().captureFocusedOrigin();
         routeId = Class.forName("N4.m$g", false, dialog.getClass().getClassLoader()).getField("c");
         if (routeId.getType() != String.class) throw new IllegalArgumentException("Unexpected Cast identity");
     }
@@ -200,6 +200,12 @@ public final class CastChooserOwner implements DialogInterface.OnKeyListener, In
         List<String> nativeOrder = new ArrayList<>(adapter.getCount());
         for (int index = 0; index < adapter.getCount(); index++) nativeOrder.add(idAt(index));
         selection.update(nativeOrder);
+        if (!enteredList && selection.index() >= 0 && dialog.isShowing() && decor.hasWindowFocus()
+                && list.isShown() && list.isEnabled() && !list.isInTouchMode() && activityHost.isTopModal(modal)) {
+            // requestFocus can synchronously invoke the global focus listener.
+            enteredList = true;
+            if (!list.isFocused() && !list.requestFocus()) enteredList = false;
+        }
         if (ownsListInput() && selection.index() >= 0 && list.getSelectedItemPosition() != selection.index()) {
             focusSelection();
         }

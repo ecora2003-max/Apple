@@ -18,6 +18,7 @@ public final class ComposeTabRow {
     public static final String GROUP = "native-top";
     public static final String MENU = "menu";
     public static final String LEADING = "side:leading";
+    public static final String LIBRARY_REFRESH = "side:library:refresh";
     public static final String NEW_PLAYLIST = "side:library:new-playlist";
     public static final String LIBRARY_EDIT_DONE = "side:library:edit-done";
     public static final String OVERFLOW = "side:overflow";
@@ -45,8 +46,20 @@ public final class ComposeTabRow {
 
     public static List<String> order(boolean leading, List<String> center, List<String> trailing,
             boolean overflow) {
-        List<String> result = new ArrayList<>();
-        if (leading) result.add(LEADING);
+        return order(leadingActions(false, leading), center, trailing, overflow);
+    }
+
+    /** Back keeps its established place immediately before the native menu. */
+    public static List<String> leadingActions(boolean refresh, boolean back) {
+        List<String> actions = new ArrayList<>();
+        if (refresh) actions.add(LIBRARY_REFRESH);
+        if (back) actions.add(LEADING);
+        return actions;
+    }
+
+    public static List<String> order(List<String> leading, List<String> center, List<String> trailing,
+            boolean overflow) {
+        List<String> result = new ArrayList<>(leading);
         result.addAll(center);
         result.addAll(trailing);
         if (overflow) result.add(OVERFLOW);
@@ -56,17 +69,52 @@ public final class ComposeTabRow {
     /** Uses measured geometry only to arrange the already ordered native side controls. */
     public static Map<String, Double> sideCenters(double windowLeft, double windowRight,
             double rowLeft, double rowRight, double gap, double diameter, String leading, List<String> trailing) {
+        return sideCentersForActions(windowLeft, windowRight, rowLeft, rowRight, gap, diameter,
+                leading == null ? Collections.emptyList() : Collections.singletonList(leading), trailing);
+    }
+
+    public static Map<String, Double> sideCentersForActions(double windowLeft, double windowRight,
+            double rowLeft, double rowRight, double gap, double diameter, List<String> leading,
+            List<String> trailing) {
+        if (!Double.isFinite(diameter) || diameter <= 0) return Collections.emptyMap();
+        Map<String, Double> widths = new LinkedHashMap<>();
+        for (String id : leading) widths.put(id, diameter);
+        for (String id : trailing) widths.put(id, diameter);
+        return sideCentersForActions(windowLeft, windowRight, rowLeft, rowRight, gap, widths, leading, trailing);
+    }
+
+    public static Map<String, Double> sideCenters(double windowLeft, double windowRight,
+            double rowLeft, double rowRight, double gap, Map<String, Double> widths,
+            String leading, List<String> trailing) {
+        return sideCentersForActions(windowLeft, windowRight, rowLeft, rowRight, gap, widths,
+                leading == null ? Collections.emptyList() : Collections.singletonList(leading), trailing);
+    }
+
+    /** Leading IDs are ordered left-to-right; place nearest to the row first on each side. */
+    public static Map<String, Double> sideCentersForActions(double windowLeft, double windowRight,
+            double rowLeft, double rowRight, double gap, Map<String, Double> widths,
+            List<String> leading, List<String> trailing) {
         if (!Double.isFinite(windowLeft) || !Double.isFinite(windowRight) || !Double.isFinite(rowLeft)
-                || !Double.isFinite(rowRight) || !Double.isFinite(gap) || !Double.isFinite(diameter)
-                || rowLeft < windowLeft || rowRight > windowRight || rowRight <= rowLeft
-                || gap < 0 || diameter <= 0) return Collections.emptyMap();
-        double step = gap + diameter;
-        if ((leading != null && rowLeft - step < windowLeft)
-                || rowRight + trailing.size() * step > windowRight) return Collections.emptyMap();
+                || !Double.isFinite(rowRight) || !Double.isFinite(gap) || gap < 0 || rowRight <= rowLeft
+                || rowLeft < windowLeft || rowRight > windowRight) return Collections.emptyMap();
         Map<String, Double> positions = new LinkedHashMap<>();
-        if (leading != null) positions.put(leading, rowLeft - gap - diameter / 2);
-        for (int index = 0; index < trailing.size(); index++) {
-            positions.put(trailing.get(index), rowRight + gap + diameter / 2 + index * step);
+        double edge = rowLeft;
+        for (int i = leading.size() - 1; i >= 0; i--) {
+            String id = leading.get(i);
+            Double width = widths.get(id);
+            if (width == null || !Double.isFinite(width) || width <= 0 || edge - gap - width < windowLeft
+                    || positions.containsKey(id)) return Collections.emptyMap();
+            edge -= gap + width;
+            positions.put(id, edge + width / 2);
+        }
+        edge = rowRight;
+        for (String id : trailing) {
+            Double width = widths.get(id);
+            if (width == null || !Double.isFinite(width) || width <= 0 || edge + gap + width > windowRight
+                    || positions.containsKey(id)) return Collections.emptyMap();
+            edge += gap;
+            positions.put(id, edge + width / 2);
+            edge += width;
         }
         return positions;
     }

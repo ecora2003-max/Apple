@@ -69,7 +69,7 @@ public final class HomeModelBoundariesTest {
         BoundNavigationSession session = new BoundNavigationSession();
         ConfirmingAdapter adapter = new ConfirmingAdapter();
         BoundNavigationSession.Scope scope = session.enter(gap, adapter, null, null, null);
-        shortPress(session.router(), InputRouter.Key.DOWN, 0); // Enter the shelf from its title.
+        check(CARD_A.key.equals(session.focus().confirmedFocus()), "shelf must enter on its first real card");
         InputRouter router = session.router();
         check(router.handle(InputRouter.Key.RIGHT, InputRouter.Phase.DOWN, 100), "unbound direction leaked on down");
         check(router.handle(InputRouter.Key.RIGHT, InputRouter.Phase.REPEAT, 800), "unbound direction leaked on repeat");

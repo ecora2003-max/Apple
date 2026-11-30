@@ -134,6 +134,9 @@ public final class NavigationGraph {
         private final List<Key> priorOrder;
         private final int priorIndex;
 
+        /** Whether this frame still describes the same ordered group of stable keys. */
+        public boolean matchesGroupOrder(List<Key> keys) { return priorOrder.equals(keys); }
+
         private Cursor(Key key, List<Key> priorOrder, int priorIndex) {
             this.key = key;
             this.priorOrder = priorOrder;

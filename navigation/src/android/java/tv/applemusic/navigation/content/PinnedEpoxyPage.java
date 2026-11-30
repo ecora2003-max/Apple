@@ -37,6 +37,7 @@ import java.util.Set;
 import java.util.WeakHashMap;
 import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
+import java.util.function.DoubleBinaryOperator;
 
 import tv.applemusic.navigation.FocusController;
 import tv.applemusic.navigation.NavigationGraph;
@@ -47,6 +48,7 @@ import tv.applemusic.navigation.NavigationGraph.Node;
 import tv.applemusic.navigation.NavigationHistory;
 import tv.applemusic.navigation.RegisteredComponentAdapter;
 import tv.applemusic.navigation.WindowRouteCoordinator;
+import tv.applemusic.navigation.detail.DetailNavigation;
 import tv.applemusic.navigation.host.AndroidWindowNavigation;
 import tv.applemusic.navigation.compose.PinnedTopComposeOwner;
 import tv.applemusic.navigation.player.MiniPlayerOwner;
@@ -55,6 +57,7 @@ import tv.applemusic.navigation.host.NativeViewControl;
 import tv.applemusic.navigation.position.PositionController;
 import tv.applemusic.navigation.position.PositionPlanner;
 import tv.applemusic.navigation.position.PositionPlanner.Span;
+import tv.applemusic.navigation.visual.AndroidViewFocusBackground;
 import tv.applemusic.navigation.visual.AndroidViewFocusBinding;
 import tv.applemusic.navigation.visual.AndroidViewFocusTint;
 import tv.applemusic.navigation.visual.FocusPresentationGroup;
@@ -65,6 +68,7 @@ public final class PinnedEpoxyPage implements AutoCloseable, View.OnAttachStateC
     private static final String TAG = "TVEpoxyContent";
     private static final long REALIZE_TIMEOUT = 1500L;
     private static final int CARD_ARTWORK = 0x7f0a067b;
+    private static final int SHELF_TITLE_TEXT = 0x7f0a0655;
     private static final int TRACK_ARTWORK = 0x7f0a0685;
     private static final int[] CARD_LABELS = {0x7f0a0adb, 0x7f0a0a6f, 0x7f0a0a6e, 0x7f0a02e8, 0x7f0a02ea};
     private static final int[] TRACK_LABELS = {0x7f0a0ad7, 0x7f0a0a6d};
@@ -123,7 +127,21 @@ public final class PinnedEpoxyPage implements AutoCloseable, View.OnAttachStateC
         private final Map<String, VisualUnit> visualUnits = new LinkedHashMap<>();
         private final Set<Key> nativeOk = new HashSet<>();
         private final Map<Key, EnumSet<Direction>> stops = new LinkedHashMap<>();
+        private Key lastTrack, fullAlbum;
+        private int trackEndRow = -1;
         private boolean deferEntry;
+
+        public void trackSection(Key track, Key footer, int endRow) {
+            lastTrack = track;
+            fullAlbum = footer;
+            trackEndRow = endRow;
+        }
+
+        private boolean movingDownTrack(FocusController.Request request) {
+            Key target = request.target.key;
+            return request.direction == Direction.DOWN && !request.alignToStart && trackEndRow >= 0
+                    && lastTrack != null && (lastTrack.group.equals(target.group) || target.equals(fullAlbum));
+        }
 
         Model(List<?> rows) { this.rows = rows; name = route; }
 
@@ -190,14 +208,14 @@ public final class PinnedEpoxyPage implements AutoCloseable, View.OnAttachStateC
                 graph.edge(key, direction, Edge.stop());
             }
         }
-        public void visualUnit(String group, int titleIndex, int listIndex, int gapResource) {
-            visualUnits.put(group, new VisualUnit(titleIndex, listIndex, gapResource));
+        public void visualUnit(String group, int listIndex, int gapResource) {
+            visualUnits.put(group, new VisualUnit(listIndex, gapResource));
         }
     }
 
     private static final class VisualUnit {
-        final int title, list, gap;
-        VisualUnit(int title, int list, int gap) { this.title = title; this.list = list; this.gap = gap; }
+        final int list, gap;
+        VisualUnit(int list, int gap) { this.list = list; this.gap = gap; }
     }
 
     private final Object fragment, controller, nativeAdapter;
@@ -472,19 +490,10 @@ public final class PinnedEpoxyPage implements AutoCloseable, View.OnAttachStateC
         Binding binding = bindings.get(key);
         if (closed || current == null || !current.nativeOk.contains(key) || binding == null
                 || !binding.mount.view.isFocused() || !actionable(binding.mount.view)) return false;
-        try {
-            Target live = current.targets.get(key);
-            if (live == null || live.fixed != null || !matchesCommitted(nativeAdapter, live.row, live.parent)
-                    || outer.holder(live.row, live.parent) != binding.mount.row) return false;
-            if (live.column >= 0) {
-                Watch shelf = shelves.get(binding.mount.row);
-                if (shelf == null || !matchesCommitted(api.recyclerAdapter.invoke(binding.mount.row),
-                        live.column, live.item) || shelf.holder(live.column, live.item) != binding.mount.holder) return false;
-            }
-            NavigationHistory.Frame origin = coordinator.capture();
-            beforeAction = origin != null && route.equals(origin.route) ? origin : null;
-            return beforeAction != null;
-        } catch (ReflectiveOperationException invalid) { return false; }
+        if (!binding.matchesLiveMount()) return false;
+        NavigationHistory.Frame origin = coordinator.capture();
+        beforeAction = origin != null && route.equals(origin.route) ? origin : null;
+        return beforeAction != null;
     }
 
     private void reconcile() {
@@ -636,10 +645,13 @@ public final class PinnedEpoxyPage implements AutoCloseable, View.OnAttachStateC
         boolean nestedReady = nested != null && api.recyclerAdapter.invoke(row) != null;
         boolean childAttached = nestedReady && nested.holder(target.column, target.item) != null;
         EpoxyFocusRealization.Step step = realization.observe(target.key, target.row, target.column,
-                row != null, nestedReady, childAttached, binding != null && binding.control.usable());
+                row != null, nestedReady, childAttached, binding != null && binding.control.realized() && binding.control.usable());
         switch (step) {
             case JUMP_ROW: api.jump.invoke(outer.recycler, target.row); break;
-            case JUMP_CARD: api.jump.invoke(row, target.column); break;
+            case JUMP_CARD:
+                clearDpadSnap(row);
+                api.jump.invoke(row, target.column);
+                break;
             case READY: finish(true); break;
             case INVALIDATED: finish(false); break;
             case WAIT: break;
@@ -665,6 +677,9 @@ public final class PinnedEpoxyPage implements AutoCloseable, View.OnAttachStateC
         final Mount mount;
         final NativeViewControl control;
         final int originalFocusable;
+        final boolean suppressDefaultHighlight, originalDefaultHighlight;
+        final View heading;
+        final Rect headingBox = new Rect();
 
         Binding(Target target, Mount mount) {
             this.target = target;
@@ -672,45 +687,78 @@ public final class PinnedEpoxyPage implements AutoCloseable, View.OnAttachStateC
             View view = mount.view;
             originalFocusable = view.getFocusable();
             view.setFocusable(View.FOCUSABLE);
-            control = new NativeViewControl(adapter, target.key, route, "content", view, this::activate);
             boolean isCard = target.column >= 0;
+            control = new NativeViewControl(adapter, target.key, route, "content", view, this::activate,
+                    isCard ? this::matchesLiveMount : () -> true);
             // The click may be nested in the card (for example the Power Swoosh). Scale the
             // verified card holder so its native artwork, labels and card surface move together.
             View scaleContent = isCard ? mount.holder : view;
+            ContentSections.Positioning position = positions.get(target.key);
+            boolean shelfLink = position != null && position.visualGroup != null && target.role == FocusStyle.Role.LINK;
+            heading = shelfLink ? view.findViewById(SHELF_TITLE_TEXT) : null;
+            originalDefaultHighlight = view.getDefaultFocusHighlightEnabled();
+            boolean footer = target.key.equals(current.fullAlbum);
+            suppressDefaultHighlight = heading != null || footer;
+            if (suppressDefaultHighlight) view.setDefaultFocusHighlightEnabled(false);
+            View drawing = footer ? mount.row : target.fixed == null ? view : target.fixed.drawing;
+            AndroidViewFocusBinding.Drawing appearance = heading == null
+                    ? new ContentDrawing(drawing, scaleContent, target.role, isCard)
+                    : new AndroidViewFocusBackground(mount.row, ContentDrawing.GRAY.getDefaultColor(),
+                            false, this::headingBounds);
             control.bindPresentation(presentation, target.role, scaleContent,
                     () -> new AndroidViewFocusBinding.Flags(view.isSelected(), view.isActivated(), false, false),
-                    new ContentDrawing(target.fixed == null ? view : target.fixed.drawing,
-                            scaleContent, target.role, isCard));
+                    appearance);
+        }
+
+        private Rect headingBounds() {
+            if (!heading.isShown() || heading.getParent() != mount.view
+                    || (mount.view != mount.row && mount.view.getParent() != mount.row)) {
+                headingBox.setEmpty();
+                return headingBox;
+            }
+            heading.getDrawingRect(headingBox);
+            ((ViewGroup) mount.row).offsetDescendantRectToMyCoords(heading, headingBox);
+            float density = heading.getResources().getDisplayMetrics().density;
+            headingBox.inset(-Math.round(8 * density), -Math.round(4 * density));
+            return headingBox;
+        }
+
+        private boolean matchesLiveMount() {
+            Target live = current == null ? null : current.targets.get(target.key);
+            if (closed || live == null || live.fixed != null) return false;
+            try {
+                if (!matchesCommitted(nativeAdapter, live.row, live.parent) || outer.verified(live.row, live.parent,
+                        api.atIndex.invoke(outer.recycler, live.row)) != mount.row) return false;
+                if (live.column < 0) return true;
+                Watch shelf = shelves.get(mount.row);
+                return shelf != null && matchesCommitted(api.recyclerAdapter.invoke(mount.row), live.column, live.item)
+                        && shelf.verified(live.column, live.item, api.atIndex.invoke(mount.row, live.column)) == mount.holder
+                        && control(mount.holder, live.resources) == mount.view;
+            } catch (ReflectiveOperationException unavailable) { return false; }
         }
 
         private boolean activate() {
             if (closed || bindings.get(target.key) != this || !mount.view.isFocused()) return false;
-            try {
-                Target live = current.targets.get(target.key);
-                if (live != null && live.fixed != null) {
-                    boolean invoked = live.fixed.view == mount.view && live.fixed.available()
-                            && live.fixed.action.getAsBoolean();
-                    if (invoked) reconcile();
-                    return invoked;
-                }
-                if (!actionable(mount.view)) return false;
-                if (live == null || !matchesCommitted(nativeAdapter, live.row, live.parent)
-                        || outer.holder(live.row, live.parent) != mount.row) return false;
-                if (live.column >= 0) {
-                    Watch shelf = shelves.get(mount.row);
-                    if (shelf == null || !matchesCommitted(api.recyclerAdapter.invoke(mount.row), live.column, live.item)
-                            || shelf.holder(live.column, live.item) != mount.holder) return false;
-                }
-                NavigationHistory.Frame origin = coordinator.capture();
-                beforeAction = origin != null && route.equals(origin.route) ? origin : null;
-                boolean invoked = mount.view.performClick();
-                if (!invoked) beforeAction = null;
+            Target live = current.targets.get(target.key);
+            if (live != null && live.fixed != null) {
+                boolean invoked = live.fixed.view == mount.view && live.fixed.available()
+                        && live.fixed.action.getAsBoolean();
+                if (invoked) reconcile();
                 return invoked;
-            } catch (ReflectiveOperationException invalid) { return false; }
+            }
+            if (!actionable(mount.view) || !matchesLiveMount()) return false;
+            NavigationHistory.Frame origin = coordinator.capture();
+            beforeAction = origin != null && route.equals(origin.route) ? origin : null;
+            boolean invoked = mount.view.performClick();
+            if (!invoked) beforeAction = null;
+            return invoked;
         }
 
         @Override public void close() {
             control.close();
+            if (suppressDefaultHighlight && !mount.view.getDefaultFocusHighlightEnabled()) {
+                mount.view.setDefaultFocusHighlightEnabled(originalDefaultHighlight);
+            }
             if (mount.view.getFocusable() == View.FOCUSABLE) mount.view.setFocusable(originalFocusable);
         }
     }
@@ -829,7 +877,10 @@ public final class PinnedEpoxyPage implements AutoCloseable, View.OnAttachStateC
         }
 
         View holder(int index, Object expected) throws ReflectiveOperationException {
-            Object holder = attached.get(index);
+            return verified(index, expected, attached.get(index));
+        }
+
+        View verified(int index, Object expected, Object holder) throws ReflectiveOperationException {
             if (!api.epoxyHolder.isInstance(holder) || (Integer) api.holderIndex.invoke(holder) != index) return null;
             View view = (View) api.holderRoot.get(holder);
             Object bound = api.holderModel.get(holder);
@@ -851,6 +902,7 @@ public final class PinnedEpoxyPage implements AutoCloseable, View.OnAttachStateC
     private static final class Api {
         final Class<?> carousel, epoxyHolder, epoxyAdapter, buildListener, childListener;
         final Field id, holderModel, holderRoot, childListeners;
+        final ShelfScrollApi shelfScroll;
         final Method models, layout, hash, addBuild, removeBuild, controllerAdapter, recyclerAdapter,
                 atIndex, forRoot, holderIndex, addChild, jump, stop;
 
@@ -875,12 +927,33 @@ public final class PinnedEpoxyPage implements AutoCloseable, View.OnAttachStateC
             epoxyAdapter = Class.forName("com.airbnb.epoxy.s", false, loader);
             models = epoxyAdapter.getMethod("x");
             recyclerAdapter = recycler.getMethod("getAdapter");
+            ShelfScrollApi pinnedShelf = null;
+            try { pinnedShelf = new ShelfScrollApi(loader, recycler); }
+            catch (ReflectiveOperationException unavailable) { Log.w(TAG, "Native shelf placement unavailable", unavailable); }
+            shelfScroll = pinnedShelf;
             atIndex = recycler.getMethod("J", int.class);
             forRoot = recycler.getMethod("N", View.class);
             holderIndex = holder.getMethod("b");
             addChild = recycler.getMethod("h", childListener);
             jump = recycler.getMethod("q0", int.class);
             stop = recycler.getMethod("y0");
+        }
+    }
+
+    private static final class ShelfScrollApi {
+        final Class<?> shelfSnap;
+        final Method flingListener, layoutManager, decoratedBounds;
+        final Field snapRecycler, snapCallback, snapMoved;
+
+        ShelfScrollApi(ClassLoader loader, Class<?> recycler) throws ReflectiveOperationException {
+            shelfSnap = Class.forName("c8.e", false, loader);
+            Class<?> snapHelper = Class.forName("androidx.recyclerview.widget.G", false, loader);
+            snapRecycler = snapHelper.getField("a");
+            snapCallback = snapHelper.getField("c");
+            snapMoved = snapCallback.getType().getField("a");
+            flingListener = recycler.getMethod("getOnFlingListener");
+            layoutManager = recycler.getMethod("getLayoutManager");
+            decoratedBounds = layoutManager.getReturnType().getMethod("N", Rect.class, View.class);
         }
     }
 
@@ -908,25 +981,34 @@ public final class PinnedEpoxyPage implements AutoCloseable, View.OnAttachStateC
         View row = binding.mount.row;
         PositionController.Placement horizontal = null, vertical = null;
         if (binding.target.column >= 0 && policy.shelfLeading) {
+            clearDpadSnap(row);
             api.stop.invoke(row);
             Span card = span(binding.mount.holder, row, true);
             Span viewport = viewport(row, true);
             int[] metrics = scrollMetrics(row, true);
+            metrics[1] = shelfMaximum(row, metrics);
             PositionPlanner.AxisSnapshot axis = axis(viewport, metrics);
             String shelf = shelfId(binding.target.parent);
             Integer oldOffset = restore(request, shelf);
             double desired = oldOffset == null
                     ? PositionPlanner.shelfLeading(axis, card, span(focused, row, true), viewport.leading)
                     : PositionPlanner.ensureVisible(axis(viewport, metrics, oldOffset), shifted(card, metrics[0] - oldOffset));
-            horizontal = placement(row, binding.mount.holder, focused, true, metrics, desired);
+            horizontal = placement(row, binding.mount.holder, focused, true, metrics, desired, null);
         }
-        // A new focus transaction may have canceled the preceding vertical motion.
-        // Re-measure the native group, never treat a planned anchor as attained.
-        // PositionController performs no movement when the measured offset already
-        // equals the current clamped target, preserving a settled shelf on Right/Left.
+        // Read the current native offset after canceling any earlier placement.
         api.stop.invoke(recycler);
         Span viewport = viewport(recycler, false);
-        Span focusBounds = span(focused, recycler, false);
+        View surface = binding.target.column >= 0 ? binding.mount.holder
+                : binding.target.key.equals(current.fullAlbum) ? row : focused;
+        Span focusBounds = span(surface, recycler, false);
+        if (binding.heading != null) {
+            Span holder = span(binding.mount.row, recycler, false);
+            Rect heading = binding.headingBounds();
+            if (!heading.isEmpty()) focusBounds = new Span(holder.leading + heading.top, holder.leading + heading.bottom);
+        } else if (binding.target.column >= 0) {
+            double outset = focusBounds.length() * (FocusStyle.FOCUSED_SCALE - 1) / 2;
+            focusBounds = new Span(focusBounds.leading - outset, focusBounds.trailing + outset);
+        }
         vertical = verticalPlacement(request, binding, policy, recycler, row, focused, viewport, focusBounds);
         return new RegisteredComponentAdapter.Plan(horizontal, vertical, reduceMotion());
     }
@@ -943,24 +1025,47 @@ public final class PinnedEpoxyPage implements AutoCloseable, View.OnAttachStateC
                     shifted(focusBounds, metrics[0] - oldOffset));
         } else if (request.alignToStart) {
             desired = PositionPlanner.absoluteStart(axis);
+        } else if (DetailNavigation.keepTrackFooterPosition(request.source, binding.target.key,
+                current.lastTrack, current.fullAlbum)) {
+            desired = PositionPlanner.ensureVisible(axis, focusBounds);
         } else if (policy.vertical == ContentSections.Anchor.ROW_BOTTOM) {
             desired = PositionPlanner.rowBottom(axis, span(row, recycler, false), focusBounds, gap(verticalGap));
         } else if (policy.vertical == ContentSections.Anchor.VISUAL_GROUP_BOTTOM) {
             VisualUnit unit = current.visualUnits.get(policy.visualGroup);
             if (unit == null) return null;
-            View title = rowAt(unit.title), carousel = rowAt(unit.list);
-            if (carousel == null || unit.title >= 0 && title == null) {
-                desired = PositionPlanner.ensureVisible(axis, focusBounds);
-            } else {
-                Span contents = span(carousel, recycler, false);
-                Span whole = title == null ? contents
-                        : new Span(span(title, recycler, false).leading, contents.trailing);
-                desired = PositionPlanner.visualGroupBottom(axis, whole, focusBounds, gap(unit.gap));
-            }
+            View carousel = rowAt(unit.list);
+            Span body = carousel == null || carousel.getHeight() == 0 ? null : span(carousel, recycler, false);
+            desired = PositionPlanner.shelfBodyBottom(axis, body, focusBounds, gap(unit.gap),
+                    policy.sharesShelf(positions.get(request.source)));
         } else {
             desired = PositionPlanner.ensureVisible(axis, focusBounds);
         }
-        return placement(recycler, binding.mount.row, focused, false, metrics, desired);
+        DoubleBinaryOperator bound = null;
+        if (current.movingDownTrack(request)) {
+            int margin = gap(verticalGap);
+            // Recheck the exact native end holder on each frame, including a just-attached row.
+            bound = (offset, proposed) -> {
+                if (request.isCancelled() || closed || current == null || !current.movingDownTrack(request)) return offset;
+                PositionPlanner.AxisSnapshot live = new PositionPlanner.AxisSnapshot(viewport(recycler, false),
+                        0, metrics[1], offset);
+                return PositionPlanner.trackGroupDown(live, proposed, measuredTrackEnd(recycler), margin);
+            };
+            desired = bound.applyAsDouble(metrics[0], desired);
+        }
+        return placement(recycler, binding.mount.row, focused, false, metrics, desired, bound);
+    }
+
+    private Span measuredTrackEnd(View recycler) {
+        int index = current.trackEndRow;
+        Object model = current.rows.get(index);
+        try {
+            if (!matchesCommitted(nativeAdapter, index, model)) return null;
+            View end = outer.verified(index, model, api.atIndex.invoke(recycler, index));
+            return end != null && end.isLaidOut() && !end.isLayoutRequested() && end.getHeight() > 0
+                    ? span(end, recycler, false) : null;
+        } catch (ReflectiveOperationException unavailable) {
+            return null;
+        }
     }
 
     private View rowAt(int index) throws ReflectiveOperationException {
@@ -1015,6 +1120,39 @@ public final class PinnedEpoxyPage implements AutoCloseable, View.OnAttachStateC
                 footer < 0 ? available.trailing : footer - location[1]);
     }
 
+    /** Cancel only the original idle snap queued by D-pad scrolling. Native flings keep their listener. */
+    private void clearDpadSnap(View recycler) {
+        ShelfScrollApi shelf = api.shelfScroll;
+        if (shelf == null || recycler.isInTouchMode()) return;
+        try {
+            Object snap = shelf.flingListener.invoke(recycler);
+            if (snap != null && snap.getClass() == shelf.shelfSnap && shelf.snapRecycler.get(snap) == recycler) {
+                shelf.snapMoved.setBoolean(shelf.snapCallback.get(snap), false);
+            }
+        } catch (ReflectiveOperationException unavailable) {
+            Log.w(TAG, "Native carousel snap state unavailable", unavailable);
+        }
+    }
+
+    private int shelfMaximum(View recycler, int[] metrics) throws ReflectiveOperationException {
+        ShelfScrollApi shelf = api.shelfScroll;
+        Watch watch = shelves.get(recycler);
+        if (shelf == null || watch == null) return metrics[1];
+        Object adapter = api.recyclerAdapter.invoke(recycler);
+        if (!api.epoxyAdapter.isInstance(adapter)) return metrics[1];
+        List<?> models = (List<?>) api.models.invoke(adapter);
+        int last = models.size() - 1;
+        if (last < 0) return metrics[1];
+        View end = watch.verified(last, models.get(last), api.atIndex.invoke(recycler, last));
+        Object manager = shelf.layoutManager.invoke(recycler);
+        if (end == null || !end.isLaidOut() || end.isLayoutRequested() || manager == null) return metrics[1];
+        Rect decorated = new Rect();
+        shelf.decoratedBounds.invoke(manager, decorated, end);
+        int trailing = recycler.getLayoutDirection() == View.LAYOUT_DIRECTION_RTL
+                ? recycler.getWidth() - decorated.left : decorated.right;
+        return PositionPlanner.shelfMaximum(metrics[0], trailing, recycler.getWidth() - recycler.getPaddingEnd());
+    }
+
     /** Layout positions are used only for placement of an already selected, verified target. */
     private static Span span(View target, View recycler, boolean horizontal) {
         int start = 0;
@@ -1045,8 +1183,8 @@ public final class PinnedEpoxyPage implements AutoCloseable, View.OnAttachStateC
         }
     }
 
-    private static PositionController.Placement placement(View recycler, View anchor, View focused,
-            boolean horizontal, int[] metrics, double desired) {
+    private PositionController.Placement placement(View recycler, View anchor, View focused,
+            boolean horizontal, int[] metrics, double desired, DoubleBinaryOperator bound) {
         double initialAnchor = span(anchor, recycler, horizontal).leading;
         int orientation = horizontal && recycler.getLayoutDirection() == View.LAYOUT_DIRECTION_RTL ? -1 : 1;
         double[] last = {metrics[0]};
@@ -1059,9 +1197,17 @@ public final class PinnedEpoxyPage implements AutoCloseable, View.OnAttachStateC
         };
         NativeScrollAxis nativeAxis = new NativeScrollAxis(actual, () -> metrics[1], requested -> {
             if (!focused.isFocused() || !anchor.isAttachedToWindow()) return;
-            int delta = orientation * (int) Math.round(requested - actual.getAsDouble());
-            if (horizontal && recycler.canScrollHorizontally(Integer.signum(delta))) recycler.scrollBy(delta, 0);
-            if (!horizontal && recycler.canScrollVertically(Integer.signum(delta))) recycler.scrollBy(0, delta);
+            double offset = actual.getAsDouble();
+            double allowed = bound == null ? requested : bound.applyAsDouble(offset, requested);
+            int delta = orientation * (int) Math.round(allowed - offset);
+            if (delta == 0) return;
+            if (horizontal) {
+                // RecyclerView applies the physical limit, independently of its estimated scrollbar metrics.
+                recycler.scrollBy(delta, 0);
+                clearDpadSnap(recycler);
+            } else if (recycler.canScrollVertically(Integer.signum(delta))) {
+                recycler.scrollBy(0, delta);
+            }
         });
         return new PositionController.Placement(nativeAxis, desired);
     }

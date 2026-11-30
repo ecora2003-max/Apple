@@ -13,6 +13,7 @@ import tv.applemusic.navigation.NavigationGraph.Node;
 import tv.applemusic.navigation.mode.ViewportReadingMode;
 import tv.applemusic.navigation.position.PositionController;
 import tv.applemusic.navigation.input.InputRouter;
+import tv.applemusic.navigation.library.LibraryLayout;
 
 /** Model-only integration of real adapter contracts; no Android-runtime claim. */
 public final class WindowRouteCoordinatorTest {
@@ -107,6 +108,7 @@ public final class WindowRouteCoordinatorTest {
             return;
         }
         topMainBottomRestoreExactOrigin();
+        fixedBottomReentryPreservesOtherScopes();
         selectedTabIsNotFocusAndSearchOverride();
         freshPressAcquiresRegisteredFocusWithoutPositioning();
         freshPressUsesLiveFocusAndRespectsNativeHandoff();
@@ -124,6 +126,7 @@ public final class WindowRouteCoordinatorTest {
         panelAcquisitionNeverResumesOldGraph();
         duplicateRegionCannotCorruptLiveOwner();
         nativeCombinedClickOnlyAtConfirmedKey();
+        libraryRecentUsesOriginalCombinedClick();
         nativeBoundaryOnlyWithoutRegisteredMoveOrHold();
         partialContentRequiresExactRememberedTopEntry();
         readingViewportKeepsOuterRegionsAndPressesIsolated();
@@ -240,6 +243,44 @@ public final class WindowRouteCoordinatorTest {
         w.session.close();
     }
 
+
+    private static void fixedBottomReentryPreservesOtherScopes() {
+        Window w = new Window();
+        Region main = new Region(w, "main", "tracks", "one", "two");
+        Region bottom = new Region(w, "bottom", "mini", "play", "item", "more");
+        WindowRouteCoordinator.Exits edges = new WindowRouteCoordinator.Exits(Collections.emptySet(),
+                Collections.emptySet(), Collections.singleton(main.key("two")), Collections.singleton(main.group));
+        WindowRouteCoordinator.Handle content = w.regions.registerContent(main.graph(Layout.VERTICAL, "one"),
+                main.adapter, main.key("one"), edges);
+        WindowRouteCoordinator.Handle low = w.regions.registerBottomWithFixedEntry(
+                bottom.graph(Layout.HORIZONTAL, "item"), bottom.adapter, bottom.key("item"));
+        main.nativeFocus("two", content);
+        NavigationHistory.Frame mainFrame = w.regions.capture();
+        move(w, Direction.DOWN, false, bottom.key("item"));
+        move(w, Direction.RIGHT, false, bottom.key("more"));
+        NavigationHistory.Frame menuOrigin = w.regions.capture();
+        check(menuOrigin.focus.key.equals(bottom.key("more")), "capture keeps real opener identity");
+        w.regions.reconcile();
+        check(w.session.focus().confirmedFocus().equals(bottom.key("more")), "refresh stays on transport or overflow");
+        move(w, Direction.UP, false, main.key("two"));
+        move(w, Direction.DOWN, true, bottom.key("item"));
+        move(w, Direction.LEFT, false, bottom.key("play"));
+        w.regions.restore(menuOrigin);
+        check(w.session.focus().confirmedFocus().equals(bottom.key("item")), "bottom modal returns to current item");
+        move(w, Direction.RIGHT, false, bottom.key("more"));
+        w.regions.setNativeInput(low, true);
+        Region full = new Region(w, "full", "controls", "play");
+        WindowRouteCoordinator.Handle panel = w.regions.registerPanel(full.graph(Layout.HORIZONTAL, "play"),
+                full.adapter, full.key("play"), null);
+        check(w.regions.requestEntry(panel), "native full player acquires input");
+        w.regions.remove(panel);
+        check(w.regions.setNativeInput(low, false), "native collapse");
+        check(w.session.focus().confirmedFocus().equals(bottom.key("item")), "lower bar reentered after panel");
+        w.regions.restore(mainFrame);
+        check(w.session.focus().confirmedFocus().equals(main.key("two")), "content modal keeps original item");
+        check(!w.session.focus().hasPendingFocus() && bottom.controls.get(bottom.key("item")).clicks == 0,
+                "entry is focus only");
+    }
 
     private static void topMainBottomRestoreExactOrigin() {
         Window w = new Window();
@@ -626,6 +667,26 @@ public final class WindowRouteCoordinatorTest {
                 invalidTop.key("one")); } catch (IllegalArgumentException expected) { rejected = true; }
         check(rejected && w.regions.isRegistered(t), "failed registration may not replace the live toolbar");
         move(w, Direction.UP, false, realTop.key("library"));
+    }
+
+    private static void libraryRecentUsesOriginalCombinedClick() {
+        Window w = new Window();
+        Region main = new Region(w, LibraryLayout.ROUTE, LibraryLayout.Section.RECENT.group, "album");
+        LibraryLayout.Item album = new LibraryLayout.Item(LibraryLayout.Section.RECENT, "album", 4);
+        LibraryLayout model = new LibraryLayout(Collections.emptyList(), 3, Collections.emptyList(),
+                Collections.singletonList(album), 3, false);
+        int[] captures = {0};
+        WindowRouteCoordinator.Handle handle = w.regions.registerContent(model.graph, main.adapter, album.key,
+                model.exits(key -> { captures[0]++; return key.equals(album.key); }));
+        main.nativeFocus("album", handle);
+        InputRouter keys = w.session.router();
+        check(!keys.handle(InputRouter.Key.OK, InputRouter.Phase.DOWN, 0), "album short down belongs to card");
+        check(!keys.handle(InputRouter.Key.OK, InputRouter.Phase.UP, 42), "album short up belongs to card");
+        check(!keys.handle(InputRouter.Key.OK, InputRouter.Phase.DOWN, 100), "album long down belongs to card");
+        check(!keys.handle(InputRouter.Key.OK, InputRouter.Phase.REPEAT, 800), "native handles long press");
+        check(!keys.handle(InputRouter.Key.OK, InputRouter.Phase.UP, 850), "native handles long release");
+        check(captures[0] == 2 && main.controls.get(album.key).clicks == 0,
+                "capture each sequence once and never invoke the context callback from the TV bridge");
     }
 
     private static void nativeCombinedClickOnlyAtConfirmedKey() {

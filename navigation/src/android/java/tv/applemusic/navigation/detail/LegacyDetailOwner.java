@@ -82,6 +82,7 @@ public final class LegacyDetailOwner {
         List<ContentSections.Block> extras = new ArrayList<>();
         DetailNavigation.Header header = new DetailNavigation.Header(null, null, new ArrayList<>(), null);
         Node fullAlbum = null;
+        int lastTrack = -1, lastPlaceholder = -1, fullAlbumRow = -1, followingShelf = -1;
         for (int index = 0; index < model.rows.size(); index++) {
             Object row = model.rows.get(index);
             String type = row.getClass().getName();
@@ -89,6 +90,7 @@ public final class LegacyDetailOwner {
                 model.waitForHeader(index);
                 header = header(model, index, UBER_HEADER.equals(type));
             } else if ((album ? ALBUM_TRACK : PLAYLIST_TRACK).equals(type)) {
+                lastTrack = index;
                 Object click = model.property(row, album ? "g0" : "h0");
                 if (click == null) continue;
                 String id = Long.toString(model.id(row));
@@ -98,13 +100,22 @@ public final class LegacyDetailOwner {
                         && model.property(row, "j0") != null;
                 Node options = hasMenu ? model.row("track-options", id, index, MENU, FocusStyle.Role.OPTION) : null;
                 tracks.add(new DetailNavigation.Track(track, options));
+            } else if ("q7.i".equals(type)) {
+                lastPlaceholder = index;
             } else if (album && (BASE + "i1").equals(type) && model.id(row) == model.hash("showCompleteAlbum")) {
+                fullAlbumRow = index;
                 fullAlbum = model.row("complete-album", "open", index, COMPLETE_ALBUM_TITLE, FocusStyle.Role.LINK);
             } else if (RELATED_CAROUSEL.equals(type)) {
                 ContentSections.Block shelf = relatedShelf(model, index);
-                if (shelf != null) extras.add(shelf);
+                if (shelf != null) {
+                    if (followingShelf < 0) followingShelf = index - 1;
+                    extras.add(shelf);
+                }
             }
         }
+        int end = DetailNavigation.committedTrackEnd(album, lastTrack, lastPlaceholder, fullAlbumRow, followingShelf);
+        model.trackSection(tracks.isEmpty() ? null : tracks.get(tracks.size() - 1).row.key,
+                fullAlbum == null ? null : fullAlbum.key, end);
         return DetailNavigation.register(graph, header, tracks, fullAlbum, extras, null, null, null);
     }
 
@@ -161,7 +172,7 @@ public final class LegacyDetailOwner {
         Node title = model.property(model.rows.get(list - 1), "W") == null ? null
                 : model.row(shelf + "/title", "open", list - 1, SHELF_TITLE, FocusStyle.Role.LINK);
         if (items.isEmpty() && title == null) return null;
-        model.visualUnit(shelf, list - 1, list, RELATED_GAP);
+        model.visualUnit(shelf, list, RELATED_GAP);
         return ContentSections.Block.shelf(shelf, title, NavigationGraph.Layout.HORIZONTAL, items);
     }
 }

@@ -12,7 +12,7 @@ import java.lang.reflect.Proxy;
 import java.util.ArrayList;
 import java.util.List;
 
-/** Adds an original-style Library overflow item to the pinned TV route. */
+/** Holds the original Library refresh callback and its native busy guard. */
 public final class LibraryRefreshAction {
     private static final String TAG = "AppleMusicTv";
     private static MenuBinding binding;
@@ -49,12 +49,28 @@ public final class LibraryRefreshAction {
         }
     }
 
+    /** The legacy fixture calls append; the current toolbar stage uses this same callback directly. */
+    public static Object click(Object fragment) throws ReflectiveOperationException {
+        if (binding == null) binding = new MenuBinding(fragment.getClass());
+        return binding.callback(fragment);
+    }
+
+    public static Object refreshingState(Object fragment) throws ReflectiveOperationException {
+        if (binding == null) binding = new MenuBinding(fragment.getClass());
+        return binding.getRefreshingState.invoke(binding.getViewModel.invoke(fragment));
+    }
+
     private static boolean isTelevision(Context context) {
         UiModeManager modes = context.getSystemService(UiModeManager.class);
         return modes != null && modes.getCurrentModeType() == Configuration.UI_MODE_TYPE_TELEVISION;
     }
 
-    private static String label(Context context) {
+    public static String busyLabel(Context context) {
+        String language = context.getResources().getConfiguration().getLocales().get(0).getLanguage();
+        return "de".equals(language) ? "Mediathek wird aktualisiert" : "Refreshing library";
+    }
+
+    public static String label(Context context) {
         String language = context.getResources().getConfiguration().getLocales().get(0).getLanguage();
         return "de".equals(language) ? "Neu laden" : "Reload";
     }
@@ -82,8 +98,12 @@ public final class LibraryRefreshAction {
         }
 
         Object create(Object fragment, String label, int icon) throws ReflectiveOperationException {
+            return itemConstructor.newInstance(label, icon, null, null, callback(fragment));
+        }
+
+        Object callback(Object fragment) throws ReflectiveOperationException {
             Object action = refreshConstructor.newInstance(fragment, 2);
-            Object callback = Proxy.newProxyInstance(callbackType.getClassLoader(), new Class<?>[]{callbackType},
+            return Proxy.newProxyInstance(callbackType.getClassLoader(), new Class<?>[]{callbackType},
                     (proxy, method, args) -> {
                         switch (method.getName()) {
                             case "equals":
@@ -98,7 +118,6 @@ public final class LibraryRefreshAction {
                                 throw new UnsupportedOperationException(method.getName());
                         }
                     });
-            return itemConstructor.newInstance(label, icon, null, null, callback);
         }
 
         private Object refresh(Object fragment, Object action) throws Throwable {
@@ -106,9 +125,8 @@ public final class LibraryRefreshAction {
                 Object model = getViewModel.invoke(fragment);
                 Object state = getRefreshingState.invoke(model);
                 if (!Boolean.TRUE.equals(getValue.invoke(state))) {
-                    invoke.invoke(action);
+                    return invoke.invoke(action);
                 }
-                // The original overflow dispatcher discards Function0.invoke's result.
                 return null;
             } catch (InvocationTargetException failure) {
                 throw failure.getCause();

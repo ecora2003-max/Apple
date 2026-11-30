@@ -104,8 +104,9 @@ public final class ContentSections {
         }
         graph.boundary(title.lastGroup, Direction.DOWN, children.enterFromAbove);
         graph.boundary(children.firstGroup, Direction.UP, title.enterFromAbove);
-        return new Section(title.first, title.firstGroup, children.lastGroup,
-                title.enterFromAbove, title.enterFromAbove);
+        // Both outer entries land on a real card. The heading still owns the upper boundary.
+        return new Section(children.first, title.firstGroup, children.lastGroup,
+                children.enterFromAbove, children.enterFromBelow);
     }
 
     public static Section action(Builder graph, Node action, Anchor anchor, String visualGroup,

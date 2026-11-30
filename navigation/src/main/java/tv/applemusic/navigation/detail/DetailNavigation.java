@@ -27,6 +27,7 @@ import tv.applemusic.navigation.content.ContentSections.Block;
 import tv.applemusic.navigation.content.ContentSections.Entry;
 import tv.applemusic.navigation.content.ContentSections.Positioning;
 import tv.applemusic.navigation.content.ContentSections.Section;
+import tv.applemusic.navigation.position.PositionPlanner;
 
 /** Assembles navigation from a collection detail screen's bound layout roles. */
 public final class DetailNavigation {
@@ -38,6 +39,13 @@ public final class DetailNavigation {
         public final List<Node> actions;
         public final Key play;
 
+        /** Minimum vertical correction for the focused header control in screen coordinates. */
+        public static double scrollDelta(PositionPlanner.Span viewport, PositionPlanner.Span control) {
+            double range = Math.max(Math.abs(control.leading - viewport.leading),
+                    Math.abs(control.trailing - viewport.trailing));
+            return PositionPlanner.ensureVisible(new PositionPlanner.AxisSnapshot(viewport, -range, range, 0), control);
+        }
+
         /** Real artist and description actions each have their own logical group. */
         public Header(Node artist, Node description, List<Node> actions, Key play) {
             this.artist = artist;
@@ -48,6 +56,18 @@ public final class DetailNavigation {
                 throw new IllegalArgumentException("Play must belong to the header action row");
             }
         }
+    }
+
+    /** A paged legacy playlist supplies an end only before a separately verified following section. */
+    public static int committedTrackEnd(boolean album, int lastTrack, int lastPlaceholder, int footer, int nextShelf) {
+        if (lastTrack < 0 || lastPlaceholder > lastTrack || (!album && nextShelf <= lastTrack)) return -1;
+        return footer > lastTrack ? footer : lastTrack;
+    }
+
+    /** Preserve the viewport for the two directed edges between the last track and its expansion row. */
+    public static boolean keepTrackFooterPosition(Key source, Key target, Key lastTrack, Key fullAlbum) {
+        if (source == null || target == null || lastTrack == null || fullAlbum == null) return false;
+        return lastTrack.equals(source) && fullAlbum.equals(target) || fullAlbum.equals(source) && lastTrack.equals(target);
     }
 
     public static final class Track {
@@ -99,7 +119,7 @@ public final class DetailNavigation {
                 lastTrack == null ? null : lastTrack.key, Entry.FIRST, Entry.REMEMBERED,
                 new Positioning(Anchor.ROW_BOTTOM, null, false), positions);
         add(sections, trackSection);
-        add(sections, action(graph, fullAlbum, Anchor.ROW_BOTTOM, null, positions));
+        add(sections, action(graph, fullAlbum, Anchor.ENSURE_VISIBLE, null, positions));
 
         for (Block block : remaining) {
             add(sections, block(graph, block, positions));
@@ -118,7 +138,9 @@ public final class DetailNavigation {
         if (actions != null) {
             graph.entryItem(preferredAction);
         } else if (!sections.isEmpty()) {
-            graph.entryItem(sections.get(0).first);
+            Key first = sections.get(0).first;
+            if (positions.get(first).shelfLeading) graph.entryGroup(first.group);
+            else graph.entryItem(first);
         }
         return Collections.unmodifiableMap(positions);
     }

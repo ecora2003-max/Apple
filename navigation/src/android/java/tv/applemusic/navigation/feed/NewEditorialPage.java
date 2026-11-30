@@ -57,6 +57,7 @@ final class NewEditorialPage extends NewEditorialShelfOwner.Lifecycle {
     private FocusController focus;
     private NavigableMap<Integer, Section> bound = new TreeMap<>();
     private Pending pending;
+    float gapDp = Float.NaN;
     private NativeFeedOrigin.Watch visibility;
 
     NewEditorialPage(Activity activity, View view, Object state, Method revealSection, NativeFeedOrigin origin) {
@@ -267,21 +268,20 @@ final class NewEditorialPage extends NewEditorialShelfOwner.Lifecycle {
         Shelf shelf = first.getValue();
         ListBinding list = shelf.current();
         if (list == null) return false;
-        if (shelf.model.heading != null) return shelf.heading(list) != null;
         Row row = list.mounted.get(shelf.model.entry());
         return row != null && row.usable();
     }
 
     private boolean knows(Key key) {
         for (Shelf shelf : shelves.values()) {
-            if (key.equals(shelf.model.heading) || shelf.model.cards.contains(key)) return true;
+            if (shelf.model.contains(key)) return true;
         }
         return false;
     }
 
     private boolean isInBoundSection(Key key) {
         for (Section section : bound.values()) {
-            if (key.equals(section.heading) || section.cards.contains(key)) return true;
+            if (section.contains(key)) return true;
         }
         return false;
     }
@@ -387,19 +387,84 @@ final class NewEditorialPage extends NewEditorialShelfOwner.Lifecycle {
 
         @Override public void position(RegisteredComponentAdapter.Control control, FocusController.Request request,
                 Consumer<RegisteredComponentAdapter.Plan> ready) {
-            ready.accept(new RegisteredComponentAdapter.Plan(null, null, false));
+            EditorialPagerPosition saved = savedPosition(current(), request);
+            if (saved != null && !request.isCancelled() && control.usable() && control.focused()) {
+                ListBinding list = current();
+                try {
+                    if (list != null && (list.pageIndex() != saved.index || list.pageFraction() != saved.fraction)) {
+                        list.reveal(saved.index, saved.fraction);
+                    }
+                } catch (ReflectiveOperationException | RuntimeException failure) {
+                    Log.w(LOG, "Native New editorial pager position unavailable", failure);
+                }
+            }
+            View surface = view.get();
+            if (surface == null) return;
+            // Wait for the focused native clickable's layout pass and recheck its model binding.
+            surface.postOnAnimation(() -> {
+                ListBinding list = current();
+                Activity window = activity.get();
+                NewEditorialPosition geometry = NewEditorialShelfOwner.position();
+                if (request.isCancelled() || !live || list == null || window == null) return;
+                Heading heading = heading(list);
+                Row row = list.mounted.get(request.target.key);
+                Object target;
+                if (heading != null && heading.control == control) target = heading.bounds.coordinates.get();
+                else if (row != null && row.control == control && row.usable()) target = row.bounds.coordinates.get();
+                else return;
+                boolean internal = request.direction != null && model.contains(request.source);
+                if (row != null) list.alignFocused(control, request, internal);
+                if (geometry == null) return;
+                boolean ensureOnly = EditorialPagerPosition.preserveOuterPosition(request, internal);
+                ready.accept(geometry.plan(window, surface, state, list.state, target, row != null,
+                        gapDp, ensureOnly, request));
+            });
         }
 
         @Override public int offset() {
             ListBinding list = current();
             return list == null ? 0 : list.offset();
         }
+
+        EditorialPagerPosition savedPosition(ListBinding list, FocusController.Request request) {
+            Frame frame = request.restoreFrame;
+            if (frame == null) return null;
+            Key key = request.target.key;
+            EditorialPagerPosition own = EditorialPagerPosition.restore(model, frame, key);
+            View surface = view.get();
+            if (own != null || list == null || surface == null) return own;
+            try {
+                String geometry = list.alignment().measuredLayout(surface.getLayoutDirection());
+                return EditorialPagerPosition.restore(model, frame, key, geometry);
+            } catch (ReflectiveOperationException | RuntimeException unavailable) {
+                return null;
+            }
+        }
+
+        @Override public void captureOffsets(String id, Map<String, Integer> offsets) {
+            ListBinding list = current();
+            if (list == null || !model.equals(bound.get(index))) return;
+            try {
+                int primary = list.pageIndex();
+                EditorialPagerPosition.capture(model, primary, list.pageFraction(), offsets);
+                Row row = list.mounted.get(focus.confirmedFocus());
+                View surface = view.get();
+                if (surface != null && row != null && row.index != primary && row.control != null && row.usable()
+                        && row.control.focused() && focus.hasConfirmedNativeFocus(row.key)
+                        && list.alignment().measuresBoth(primary, row.index)) {
+                    EditorialPagerPosition.capturePair(model, primary, row.key,
+                            list.alignment().measuredLayout(surface.getLayoutDirection()), offsets);
+                }
+            } catch (ReflectiveOperationException | RuntimeException failure) {
+                Log.w(LOG, "Native New editorial pager snapshot unavailable", failure);
+            }
+        }
     }
 
     private final class Pending {
         final Shelf shelf;
         final int cardIndex;
-        final boolean targetHeading;
+        final boolean targetHeading, sameSectionMove;
         final FocusController.Request request;
         final Consumer<Boolean> ready;
         final Runnable timeout = () -> finish(false);
@@ -410,6 +475,8 @@ final class NewEditorialPage extends NewEditorialShelfOwner.Lifecycle {
             this.shelf = shelf;
             this.cardIndex = cardIndex;
             this.targetHeading = targetHeading;
+            sameSectionMove = request.direction != null && request.restoreFrame == null
+                    && shelf.model.contains(request.source);
             this.request = request;
             this.ready = ready;
         }
@@ -423,7 +490,9 @@ final class NewEditorialPage extends NewEditorialShelfOwner.Lifecycle {
             try {
                 ListBinding list = shelf.current();
                 if (list == null) {
-                    if (!outerRequested) {
+                    // A same-shelf heading/card handoff may briefly recompose its pager. Do not
+                    // snap the entire outer slot back to offset zero while awaiting that binding.
+                    if (!sameSectionMove && !outerRequested) {
                         outerRequested = true;
                         revealSection.invoke(state, shelf.index, 0, true);
                     }
@@ -439,7 +508,9 @@ final class NewEditorialPage extends NewEditorialShelfOwner.Lifecycle {
                     finish(true);
                 } else if (!innerRequested) {
                     innerRequested = true;
-                    list.reveal(cardIndex);
+                    EditorialPagerPosition saved = shelf.savedPosition(list, request);
+                    if (saved == null) list.reveal(cardIndex);
+                    else list.reveal(saved.index, saved.fraction);
                 }
             } catch (ReflectiveOperationException | RuntimeException error) {
                 Log.w(LOG, "Native New editorial target unavailable", error);

@@ -48,7 +48,7 @@ import tv.applemusic.navigation.visual.AndroidViewFocusTint;
 import tv.applemusic.navigation.visual.FocusPresentationGroup;
 import tv.applemusic.navigation.visual.FocusStyle;
 
-/** Native TV owner of the standard, headerless ActionSheetDialogFragment Recycler action list. */
+/** Native TV owner of the ActionSheetDialogFragment Recycler command list, independently of its media header. */
 public final class PinnedActionSheetOwner implements AutoCloseable, DialogInterface.OnKeyListener,
         View.OnAttachStateChangeListener, ViewTreeObserver.OnWindowFocusChangeListener {
     private static final String TAG = "TVActionSheet";
@@ -88,7 +88,8 @@ public final class PinnedActionSheetOwner implements AutoCloseable, DialogInterf
     private NavigationGraph graph;
     private BoundNavigationSession.Scope scope;
     private NavigationHistory.Frame suspendedFrame;
-    private boolean owning;
+    private boolean owning, entered;
+    private RowBinding attemptedEntry;
     private boolean listenerInstalled;
     private boolean closed;
 
@@ -97,7 +98,7 @@ public final class PinnedActionSheetOwner implements AutoCloseable, DialogInterf
         if (!named(fragment, FRAGMENT) || !tv(activity)) return;
         try {
             AndroidWindowNavigation host = AndroidWindowNavigation.forActivity(activity);
-            NavigationHistory.Frame origin = host.session().regions().capture();
+            NavigationHistory.Frame origin = host.session().regions().captureFocusedOrigin();
             if (origin != null) ORIGINS.put(fragment, origin);
         } catch (RuntimeException failure) {
             Log.w(TAG, "Native action sheet origin unavailable");
@@ -121,7 +122,7 @@ public final class PinnedActionSheetOwner implements AutoCloseable, DialogInterf
                     || alternate.getVisibility() == View.VISIBLE) return;
             NativeList list = new NativeList(recycler, fragment);
             ActionSheetRows rows = list.readRows();
-            if (rows == null || rows.slots().isEmpty()) return;
+            if (rows == null) return;
             owner = new PinnedActionSheetOwner(fragment, activity, dialog, (ViewGroup) recycler, list);
             owner.start(rows, origin);
         } catch (ReflectiveOperationException | RuntimeException failure) {
@@ -142,7 +143,7 @@ public final class PinnedActionSheetOwner implements AutoCloseable, DialogInterf
         PinnedActionSheetOwner owner = ADAPTERS.get(adapter);
         if (owner == null || owner.closed) return;
         try {
-            Enum<?> command = owner.nativeList.commandAt(index);
+            Object command = owner.nativeList.commandAt(index);
             if (command != null) owner.evidence.put(holder, new Evidence(command, item, index));
             else owner.evidence.remove(holder);
             owner.scheduleRefresh();
@@ -179,7 +180,7 @@ public final class PinnedActionSheetOwner implements AutoCloseable, DialogInterf
     private void start(ActionSheetRows initial, NavigationHistory.Frame origin) {
         FRAGMENTS.put(fragment, this);
         ADAPTERS.put(nativeList.adapter, this);
-        token = origin == null ? host.pushModal() : host.pushModal(origin);
+        token = host.pushModal(origin != null ? origin : host.session().regions().captureFocusedOrigin());
         for (PinnedActionSheetOwner owner : new ArrayList<>(FRAGMENTS.values())) {
             if (owner != this && owner.host == host) owner.updateOwnership();
         }
@@ -199,8 +200,7 @@ public final class PinnedActionSheetOwner implements AutoCloseable, DialogInterf
 
     private void scheduleRefresh() {
         if (closed) return;
-        handler.removeCallbacks(update);
-        handler.post(update);
+        if (!handler.hasCallbacks(update)) handler.post(update);
     }
 
     private void refreshSafely() {
@@ -214,9 +214,28 @@ public final class PinnedActionSheetOwner implements AutoCloseable, DialogInterf
             if (!rows.matches(next)) installRows(next);
             syncHolders();
             updateOwnership();
+            confirmInitialEntry();
         } catch (ReflectiveOperationException | RuntimeException failure) {
             closeSafely();
             Log.w(TAG, "Native action sheet binding changed");
+        }
+    }
+
+    private void confirmInitialEntry() {
+        if (!owning || entered) return;
+        NavigationGraph.Node first = graph.entry(group -> null);
+        if (first == null) return;
+        RowBinding binding = bindings.get(first.key);
+        if (binding == null) return;
+        if (!first.key.equals(session.focus().confirmedFocus()) && !session.focus().hasPendingFocus()
+                && attemptedEntry != binding) {
+            // An initial realization may have expired before the native holder attached.
+            attemptedEntry = binding;
+            scope = session.enter(graph, adapter, null, null, null);
+        }
+        if (first.key.equals(session.focus().confirmedFocus()) && binding.view.isFocused()) {
+            entered = true;
+            attemptedEntry = null;
         }
     }
 
@@ -230,7 +249,8 @@ public final class PinnedActionSheetOwner implements AutoCloseable, DialogInterf
     }
 
     private void syncHolders() throws ReflectiveOperationException {
-        for (int index = 0; index < rows.slots().size(); index++) {
+        for (RegisteredComponentAdapter.Slot slot : rows.slots().values()) {
+            int index = slot.index;
             ActionSheetRows.Row row = rows.at(index);
             Object holder = nativeList.holderAt.invoke(recycler, index);
             Evidence bound = evidence.get(holder);
@@ -392,11 +412,11 @@ public final class PinnedActionSheetOwner implements AutoCloseable, DialogInterf
     }
 
     private static final class Evidence {
-        final Enum<?> command;
+        final Object command;
         final Object item;
         final int index;
 
-        Evidence(Enum<?> command, Object item, int index) {
+        Evidence(Object command, Object item, int index) {
             this.command = command;
             this.item = item;
             this.index = index;
@@ -410,7 +430,7 @@ public final class PinnedActionSheetOwner implements AutoCloseable, DialogInterf
         final View recycler;
         final Field adapterSource;
         final Field adapterController;
-        final Field ordered;
+        final Field ordered, mediaHeader;
         final Field handlerCommands;
         final Field rowBinding;
         final Field rowModel;
@@ -442,14 +462,17 @@ public final class PinnedActionSheetOwner implements AutoCloseable, DialogInterf
             adapterController = adapterClass.getField("k");
             source = adapterSource.get(adapter);
             controller = adapterController.get(adapter);
-            if (!named(adapterClass.getField("e").get(adapter), PACKAGE + "E")
-                    || !named(source, PACKAGE + "t") || !named(controller, PACKAGE + "e")
-                    || controller.getClass().getField("T").get(controller) != fragment
-                    || controller.getClass().getField("W").get(controller)
-                    != source.getClass().getField("b").get(source)) {
-                throw new IllegalArgumentException("Unsupported action sheet controller");
+            Object renderer = adapterClass.getField("e").get(adapter);
+            boolean standard = named(renderer, PACKAGE + "E") && named(source, PACKAGE + "t")
+                    && named(controller, PACKAGE + "e");
+            boolean recommendations = named(renderer, "M7.c") && named(source, "M7.b") && named(controller, "M7.a");
+            if (!standard && !recommendations) throw new IllegalArgumentException("Unsupported action sheet controller");
+            ordered = source.getClass().getField(standard ? "c" : "h");
+            mediaHeader = source.getClass().getField(standard ? "b" : "g");
+            if (controller.getClass().getField("T").get(controller) != fragment
+                    || controller.getClass().getField(standard ? "W" : "V").get(controller) != mediaHeader.get(source)) {
+                throw new IllegalArgumentException("Mismatched action sheet owner");
             }
-            ordered = source.getClass().getField("c");
             handlerCommands = controller.getClass().getField("U");
             itemCount = source.getClass().getMethod("getItemCount");
             itemAt = source.getClass().getMethod("getItemAtIndex", int.class);
@@ -470,25 +493,47 @@ public final class PinnedActionSheetOwner implements AutoCloseable, DialogInterf
             if (!isCurrent()) return null;
             List<?> commands = (List<?>) ordered.get(source);
             List<?> actions = (List<?>) handlerCommands.get(controller);
-            if (commands.size() != actions.size() || commands.size() != (int) itemCount.invoke(source)) {
-                return null;
-            }
+            int first = firstCommandIndex(commands.size());
+            if (commands.size() != actions.size() || first < 0) return null;
             List<ActionSheetRows.Row> rows = new ArrayList<>();
             for (int index = 0; index < commands.size(); index++) {
                 Object command = commands.get(index);
-                if (!named(command, PACKAGE + "A") || command != actions.get(index)) return null;
-                rows.add(new ActionSheetRows.Row((Enum<?>) command, enabledAt(index)));
+                if (command != actions.get(index)) return null;
+                String id = commandId(command);
+                if (id == null) return null;
+                rows.add(new ActionSheetRows.Row(command, id, enabledAt(first + index)));
             }
-            return new ActionSheetRows(rows);
+            return new ActionSheetRows(rows, first);
         }
 
-        Enum<?> commandAt(int index) throws ReflectiveOperationException {
+        private int firstCommandIndex(int count) throws ReflectiveOperationException {
+            int total = (int) itemCount.invoke(source);
+            if (total == count) return 0;
+            // In the header branch t.getItemAtIndex(0) returns the controller's original media object.
+            Object header = mediaHeader.get(source);
+            if (total == count + 1 && header != null && itemAt.invoke(source, 0) == header) return 1;
+            return -1;
+        }
+
+        private String commandId(Object command) throws ReflectiveOperationException {
+            if (named(command, PACKAGE + "A")) return ((Enum<?>) command).name();
+            if (!named(command, PACKAGE + "D")) return null;
+            Object concert = command.getClass().getField("a").get(command);
+            if (!named(concert, "com.apple.android.music.model.Concert")) return null;
+            Object id = concert.getClass().getMethod("getId").invoke(concert);
+            if (!(id instanceof String) || ((String) id).isEmpty()) return null;
+            return "ticket:" + id + ":" + command.getClass().getField("b").getInt(command);
+        }
+
+        Object commandAt(int index) throws ReflectiveOperationException {
             if (!isCurrent()) return null;
             List<?> commands = (List<?>) ordered.get(source);
             List<?> actions = (List<?>) handlerCommands.get(controller);
-            if (index < 0 || index >= commands.size() || index >= actions.size()) return null;
-            Object command = commands.get(index);
-            return named(command, PACKAGE + "A") && command == actions.get(index) ? (Enum<?>) command : null;
+            int first = firstCommandIndex(commands.size());
+            int ordinal = index - first;
+            if (first < 0 || ordinal < 0 || ordinal >= commands.size() || ordinal >= actions.size()) return null;
+            Object command = commands.get(ordinal);
+            return command == actions.get(ordinal) ? command : null;
         }
 
         boolean enabledAt(int index) throws ReflectiveOperationException {

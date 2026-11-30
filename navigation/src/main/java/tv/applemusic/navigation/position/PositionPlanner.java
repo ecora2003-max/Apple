@@ -29,6 +29,14 @@ public final class PositionPlanner {
         public double center() {
             return leading + length() / 2;
         }
+
+        /** Whether a component drawn with a center pivot fits at its final focus scale. */
+        private boolean containsAtScale(Span component, double scale) {
+            requireFinite(scale, "scale");
+            if (scale <= 0) throw new IllegalArgumentException("Non-positive scale");
+            double half = component.length() * scale / 2;
+            return component.center() - half >= leading && component.center() + half <= trailing;
+        }
     }
 
     public static final class AxisSnapshot {
@@ -79,6 +87,24 @@ public final class PositionPlanner {
         return aligned(axis, artwork.center(), axis.viewport.center(), focusedBounds);
     }
 
+    /** Keep the vertical offset when moving between visible columns of one media row. */
+    public static double gridArtworkCenter(AxisSnapshot axis, Span artwork, Span card,
+            boolean horizontalWithinRow, double focusScale) {
+        if (horizontalWithinRow && axis.viewport.containsAtScale(card, focusScale)) return axis.currentOffset;
+        return artworkCenter(axis, artwork, card);
+    }
+
+    /** Down within a bounded track list may advance only until its measured end reaches the player gap. */
+    public static double trackGroupDown(AxisSnapshot axis, double requestedOffset, Span groupEnd, double gap) {
+        requireFinite(requestedOffset, "requested offset");
+        requireGap(gap);
+        double current = axis.restrict(axis.currentOffset);
+        if (axis.viewport.length() == 0) return current;
+        double limit = groupEnd == null ? axis.maximumOffset
+                : current + Math.max(0, groupEnd.trailing - bottomAnchor(axis, gap));
+        return axis.restrict(Math.max(current, Math.min(limit, requestedOffset)));
+    }
+
     public static double rowBottom(AxisSnapshot axis, Span row, Span focusedBounds, double gap) {
         return aligned(axis, row.trailing, bottomAnchor(axis, gap), focusedBounds);
     }
@@ -94,6 +120,19 @@ public final class PositionPlanner {
             return ensureVisible(axis, focusedBounds);
         }
         return aligned(axis, group.trailing, anchor, focusedBounds);
+    }
+
+    /** The shelf body owns entry alignment. Internal moves only uncover the focused item. */
+    public static double shelfBodyBottom(AxisSnapshot axis, Span body, Span focusedBounds, double gap,
+            boolean sameShelf) {
+        return sameShelf || body == null ? ensureVisible(axis, focusedBounds)
+                : visualGroupBottom(axis, body, focusedBounds, gap);
+    }
+
+    /** Native adapter end in reading order, including the last holder's decoration and margin. */
+    public static int shelfMaximum(int currentOffset, int lastDecoratedEnd, int contentEnd) {
+        long remaining = Math.max(0L, (long) lastDecoratedEnd - contentEnd);
+        return (int) Math.min(Integer.MAX_VALUE, currentOffset + remaining);
     }
 
     public static double shelfLeading(AxisSnapshot axis, Span card, Span focusedBounds,
@@ -137,8 +176,10 @@ public final class PositionPlanner {
         return Math.max(axis.viewport.leading, axis.viewport.trailing - gap);
     }
 
-    private static double aligned(AxisSnapshot axis, double currentAnchor, double targetAnchor,
-                                  Span focusedBounds) {
+    /** Align a measured anchor while keeping the complete focus surface inside the native limits. */
+    public static double aligned(AxisSnapshot axis, double currentAnchor, double targetAnchor,
+                                 Span focusedBounds) {
+        requireFinite(currentAnchor, "current anchor");
         requireFinite(targetAnchor, "target anchor");
         double preferredOffset = axis.currentOffset + (currentAnchor - targetAnchor);
         return visibleAt(axis, focusedBounds, preferredOffset);

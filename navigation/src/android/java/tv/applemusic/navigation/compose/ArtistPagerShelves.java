@@ -169,6 +169,10 @@ final class ArtistPagerShelves {
 
     Target target(Key key) { return targets.get(key); }
 
+    boolean hasContentAfter(int outerIndex) {
+        return !shelves.isEmpty() && shelves.get(0).cards.get(0).outerIndex > outerIndex;
+    }
+
     Map<Key, Integer> append(Map<Key, Integer> indices, List<Block> blocks, List<Key> cards) {
         Map<Key, Integer> layout = new LinkedHashMap<>();
         for (Shelf shelf : shelves) {

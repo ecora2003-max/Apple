@@ -21,18 +21,22 @@ final class ComposeFocusDrawing implements NativeFocusBinding.Component {
     private static final Frame DEFAULT = new Frame(1f, 0f);
     private final Api api;
     private final BooleanSupplier usable, focused;
-    private final boolean scaled, round;
+    private final boolean scaled, round, shelfHeading;
+    private final float linkDensity;
     private final Object state, render;
     private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private Frame current = DEFAULT, target = DEFAULT;
     private ValueAnimator motion;
     private boolean failed;
 
-    ComposeFocusDrawing(Api api, FocusStyle.Role role, BooleanSupplier usable, BooleanSupplier focused)
+    ComposeFocusDrawing(Api api, FocusStyle.Role role, BooleanSupplier usable, BooleanSupplier focused,
+            float linkDensity, boolean shelfHeading)
             throws ReflectiveOperationException {
         this.api = api;
         this.usable = usable;
         this.focused = focused;
+        this.linkDensity = linkDensity;
+        this.shelfHeading = shelfHeading;
         scaled = role == FocusStyle.Role.MEDIA || role == FocusStyle.Role.PRIMARY_FILLED;
         round = role == FocusStyle.Role.ACTION;
         state = api.common.makeState(DEFAULT);
@@ -68,6 +72,10 @@ final class ComposeFocusDrawing implements NativeFocusBinding.Component {
             long size = api.common.size(scope);
             float width = Float.intBitsToFloat((int) (size >>> 32));
             float height = Float.intBitsToFloat((int) size);
+            if (linkDensity > 0) {
+                LinkedTextFocus.draw(canvas, paint, width, height, linkDensity, shelfHeading, frame.fill);
+                return;
+            }
             float radius = Math.min(width, height) * (round ? .5f : .18f);
             paint.setColor(0xffa7a7aa);
             paint.setAlpha(Math.round(168 * frame.fill));
@@ -204,7 +212,16 @@ final class ComposeFocusDrawing implements NativeFocusBinding.Component {
         }
 
         ComposeFocusDrawing create(FocusStyle.Role role, BooleanSupplier usable, BooleanSupplier focused) {
-            try { return new ComposeFocusDrawing(this, role, usable, focused); }
+            return create(role, usable, focused, 0f, false);
+        }
+
+        ComposeFocusDrawing createLink(View view, boolean shelfHeading, BooleanSupplier usable, BooleanSupplier focused) {
+            return create(FocusStyle.Role.LINK, usable, focused, view.getResources().getDisplayMetrics().density, shelfHeading);
+        }
+
+        private ComposeFocusDrawing create(FocusStyle.Role role, BooleanSupplier usable, BooleanSupplier focused,
+                float density, boolean shelfHeading) {
+            try { return new ComposeFocusDrawing(this, role, usable, focused, density, shelfHeading); }
             catch (ReflectiveOperationException | RuntimeException error) {
                 Log.w(TAG, "Could not initialize component focus drawing", error);
                 return null;

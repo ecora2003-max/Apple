@@ -128,6 +128,7 @@ public final class LibraryListOwner {
         final Map<Object, Row> rows = new IdentityHashMap<>();
         final Axis axis;
         final int gap;
+        boolean browseGrid;
         final Runnable refresh = this::refresh;
         final Runnable focused = this::regionsReconcile;
         final ViewTreeObserver.OnGlobalFocusChangeListener focusListener = (before, after) -> {
@@ -241,6 +242,7 @@ public final class LibraryListOwner {
                 Object newSource = value(original, "d");
                 Object newLayout = api.layoutManager.invoke(recycler);
                 int newColumns = api.columns(newLayout);
+                browseGrid = newColumns > 1 && upperBrowse();
                 boolean newRtl = recycler.getLayoutDirection() == View.LAYOUT_DIRECTION_RTL;
                 Object newData = scalarSource(newSource) ? api.currentData(newSource) : null;
                 int newCount = newData == null ? 0 : (Integer) api.count.invoke(newSource);
@@ -425,7 +427,8 @@ public final class LibraryListOwner {
             View target = ((NativeViewControl) control).view();
             recycler.postOnAnimation(() -> {
                 if (closed || request.isCancelled() || !target.isFocused() || !target.isShown()) return;
-                Span viewport = viewport();
+                boolean upper = upperBrowse();
+                Span viewport = viewport(upper);
                 if (viewport == null || viewport.length() <= 0 || target.getHeight() <= 0) return;
                 int[] targetLocation = new int[2];
                 target.getLocationInWindow(targetLocation);
@@ -433,22 +436,85 @@ public final class LibraryListOwner {
                 double offset = axis.currentOffset();
                 double extent = viewport.length() + bounds.length();
                 AxisSnapshot metrics = new AxisSnapshot(viewport, offset - extent, offset + extent, offset);
-                View image = columns > 1 ? artwork(target) : null;
+                View image = null;
+                if (columns > 1) image = upper ? browseArtwork(target, control) : artwork(target);
                 Span imageBounds = null;
                 if (image != null && image.isShown() && image.getHeight() > 0) {
                     int[] location = new int[2];
                     image.getLocationInWindow(location);
-                    imageBounds = new Span(location[1], location[1] + image.getHeight());
+                    float imageHeight = image.getHeight();
+                    if (upper) {
+                        imageHeight *= image.getScaleY();
+                        if (image != target) imageHeight *= target.getScaleY();
+                    }
+                    if (imageHeight > 0) imageBounds = new Span(location[1], location[1] + imageHeight);
                 }
-                double next = LibraryListPosition.target(metrics, bounds, imageBounds, columns > 1, gap,
-                        request.restoreFrame != null);
-                if (next == offset) return;
+                double next;
+                if (upper) {
+                    // Reserve the final visual extent of the complete native holder, including its captions.
+                    double pivot = target.getPivotY();
+                    double normalTop = bounds.leading + pivot * (target.getScaleY() - 1);
+                    double scale = FocusStyle.FOCUSED_SCALE;
+                    Span full = new Span(normalTop - pivot * (scale - 1),
+                            normalTop + target.getHeight() + (target.getHeight() - pivot) * (scale - 1));
+                    boolean insideList = model != null && request.source != null
+                            && model.group.equals(request.source.group);
+                    next = LibraryListPosition.browse(metrics, full, imageBounds,
+                            insideList ? request.direction : null, request.restoreFrame != null);
+                    if (next != offset && !recycler.canScrollVertically(next < offset ? -1 : 1)) next = offset;
+                } else {
+                    next = LibraryListPosition.target(metrics, bounds, imageBounds, columns > 1, gap,
+                            request.restoreFrame != null);
+                    if (next == offset) return;
+                }
                 ready.accept(new Plan(null, new PositionController.Placement(axis, next),
                         !ValueAnimator.areAnimatorsEnabled()));
             });
         }
 
-        private Span viewport() {
+        private View browseArtwork(View target, Control control) {
+            try {
+                Object holder = api.holderForRoot.invoke(recycler, target);
+                Row row = rows.get(holder);
+                if (row != null && row.control == control && row.item == target) {
+                    View primary = LibraryGridMedia.artwork(holder, target);
+                    if (primary != null) return primary;
+                }
+            } catch (ReflectiveOperationException unavailable) { /* Native holder is being rebound. */ }
+            return artwork(target);
+        }
+
+        boolean upperBrowse() {
+            if (!details) return false;
+            try {
+                boolean downloaded = Boolean.TRUE.equals(get(fragment, "isDownloadedMusicMode"));
+                Object model = value(fragment, "e0");
+                if (model == null) return false;
+                boolean topSection = Boolean.TRUE.equals(get(model, "isTopLibrarySection"));
+                Object type = get(model, "getDetailTypeSection");
+                return type instanceof Enum && named(type, "com.apple.android.music.library.model.LibrarySections")
+                        && LibraryListPosition.upperSection(((Enum<?>) type).name(), topSection, downloaded);
+            } catch (ReflectiveOperationException unavailable) {
+                return false;
+            }
+        }
+
+        private int detailHeaderBottom() {
+            try {
+                Object view = value(fragment, "h0");
+                if (!(view instanceof View)) return -1;
+                View appBar = (View) view;
+                Rect clip = new Rect();
+                if (!appBar.isAttachedToWindow() || !appBar.isShown() || appBar.getAlpha() <= 0
+                        || !recycler.getWindowToken().equals(appBar.getWindowToken())
+                        || !appBar.getLocalVisibleRect(clip)) return -1;
+                int[] position = new int[2];
+                appBar.getLocationInWindow(position);
+                return position[1] + clip.bottom;
+            } catch (ReflectiveOperationException unavailable) { return -1; }
+        }
+
+        private Span viewport(boolean upper) {
             Rect visible = new Rect();
             if (!recycler.getLocalVisibleRect(visible)) return null;
             int[] location = new int[2];
@@ -459,8 +525,9 @@ public final class LibraryListOwner {
             View decor = activity.getWindow().getDecorView();
             IBinder windowToken = recycler.getWindowToken();
             if (windowToken == null || !windowToken.equals(decor.getWindowToken())) return list;
-            return LibraryListPosition.viewport(list, PinnedTopComposeOwner.bottomInWindow(activity),
-                    MiniPlayerOwner.topInWindow(activity));
+            int header = PinnedTopComposeOwner.bottomInWindow(activity);
+            if (upper) header = Math.max(header, detailHeaderBottom());
+            return LibraryListPosition.viewport(list, header, MiniPlayerOwner.topInWindow(activity));
         }
 
         @Override public void cancel(FocusController.Request request) {
@@ -478,6 +545,8 @@ public final class LibraryListOwner {
         final Object holder;
         final View item;
         final long id;
+        final ImageView gridArtwork;
+        boolean enhancedGrid;
         NativeViewControl control;
         Key key;
         int originalFocusable;
@@ -487,6 +556,7 @@ public final class LibraryListOwner {
             this.holder = holder;
             this.item = item;
             this.id = id;
+            gridArtwork = LibraryGridMedia.artwork(holder, item);
         }
 
         void reconcile() throws ReflectiveOperationException {
@@ -497,8 +567,11 @@ public final class LibraryListOwner {
                 closeControl();
                 return;
             }
-            if (control == null || !binding.key.equals(key)) {
+            boolean grid = gridArtwork != null && owner.browseGrid && item.getParent() == owner.recycler
+                    && owner.spans[index] == 1;
+            if (control == null || !binding.key.equals(key) || grid != enhancedGrid) {
                 closeControl();
+                enhancedGrid = grid;
                 key = binding.key;
                 originalFocusable = item.getFocusable();
                 if (!item.isFocusable()) item.setFocusable(true);
@@ -506,7 +579,7 @@ public final class LibraryListOwner {
                         this::activate);
                 control.bindPresentation(owner.presentation, FocusStyle.Role.MEDIA, item,
                         () -> new AndroidViewFocusBinding.Flags(item.isSelected(), item.isActivated(), false, false),
-                        new MediaDrawing(artwork(item)));
+                        grid ? new LibraryGridDrawing(item, gridArtwork) : new MediaDrawing(artwork(item)));
             }
             owner.container.onItemBound(key, index);
         }

@@ -114,7 +114,7 @@ public final class WindowRouteCoordinator {
         private Exits exits;
         private Handle origin;
         private NavigationHistory.Frame originFrame;
-        private boolean explicitEntry;
+        private boolean explicitEntry, returnToBottomEntry;
         private InputRouter.Target panelMode;
         private Handle previousHandoff;
         private Handle(Zone zone, NavigationGraph graph, RegisteredComponentAdapter adapter,
@@ -161,6 +161,12 @@ public final class WindowRouteCoordinator {
     public Handle registerBottom(NavigationGraph graph, RegisteredComponentAdapter adapter, Key entry) {
         return register(Zone.BOTTOM, graph, adapter, entry, Exits.none());
     }
+    /** Collapsed player returns to its primary media action when re-entered from a different scope. */
+    public Handle registerBottomWithFixedEntry(NavigationGraph graph, RegisteredComponentAdapter adapter, Key entry) {
+        Handle next = new Handle(Zone.BOTTOM, graph, adapter, entry, Exits.none());
+        next.returnToBottomEntry = true;
+        return register(next);
+    }
     public Handle registerContent(NavigationGraph graph, RegisteredComponentAdapter adapter,
             Key entry, Exits exits) {
         return register(Zone.CONTENT, graph, adapter, entry, exits);
@@ -202,9 +208,13 @@ public final class WindowRouteCoordinator {
 
     private Handle register(Zone zone, NavigationGraph graph, RegisteredComponentAdapter localAdapter,
             Key entry, Exits exits) {
+        return register(new Handle(zone, graph, localAdapter, entry, exits));
+    }
+
+    private Handle register(Handle handle) {
         if (closed) throw new IllegalStateException("Window closed");
-        Handle handle = new Handle(zone, graph, localAdapter, entry, exits);
-        validateComposition(zone, graph);
+        Zone zone = handle.zone;
+        validateComposition(zone, handle.graph);
         Handle replaced = zone == Zone.TOP ? top : zone == Zone.BOTTOM ? bottom : null;
         boolean pendingPanelReturn = replaced != null && replaced == handoff && panelReturn != null;
         if (replaced == handoff && replaced != null) clearHandoff();
@@ -324,7 +334,7 @@ public final class WindowRouteCoordinator {
         if (restoreOrigin && content() == handle.origin && composed != null
                 && handle.originFrame.matches(composed)
                 && (!session.hasActiveScope() || session.isActive(scope)) && handoff == null) {
-            scope = session.enter(composed, adapter, null, inputMode(), handle.originFrame);
+            scope = session.enter(composed, adapter, null, inputMode(), returnFrame(composed, handle.originFrame));
         }
     }
 
@@ -354,7 +364,7 @@ public final class WindowRouteCoordinator {
         adapter.replace(regions);
         composed = graph;
         scope = session.enter(graph, adapter, null, inputMode(),
-                restore != null && restore.matches(graph) ? restore : null);
+                restore != null && restore.matches(graph) ? returnFrame(graph, restore) : null);
         return true;
     }
 
@@ -411,7 +421,14 @@ public final class WindowRouteCoordinator {
         panelReturn = null;
         if (frame == null || composed == null || !frame.matches(composed)
                 || session.hasActiveScope() && !session.isActive(scope)) return;
-        scope = session.enter(composed, adapter, null, inputMode(), frame);
+        scope = session.enter(composed, adapter, null, inputMode(), returnFrame(composed, frame));
+    }
+
+    private NavigationHistory.Frame returnFrame(NavigationGraph graph, NavigationHistory.Frame frame) {
+        if (bottom == null || !bottom.returnToBottomEntry || frame.focus == null || bottom.entry == null
+                || !bottom.graph.regionGroups().contains(frame.focus.key.group) || frame.focus.key.equals(bottom.entry)
+                || graph.available(bottom.entry) == null) return frame;
+        return new NavigationHistory.Frame(graph, frame.activeTab, bottom.entry, frame.scrollOffsets);
     }
 
     private void clearHandoff() {
@@ -442,7 +459,7 @@ public final class WindowRouteCoordinator {
     public void restore(NavigationHistory.Frame frame) {
         if (frame == null || composed == null || !frame.matches(composed)
                 || session.hasActiveScope() && !session.isActive(scope)) return;
-        scope = session.enter(composed, adapter, null, inputMode(), frame);
+        scope = session.enter(composed, adapter, null, inputMode(), returnFrame(composed, frame));
         if (handoff != null) session.setNativeInput(scope, true);
     }
 

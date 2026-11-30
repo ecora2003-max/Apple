@@ -122,11 +122,15 @@ public final class MainContentNavigationTest {
         GraphModel feed = feed(Tab.HOME, null, blocks);
         Function<String, Key> storedShelf = group -> last.key.group.equals(group) ? last.key : null;
         target(feature, feed.graph.entry(NO_HISTORY));
-        move(title, feed.graph, feature, DOWN, false, NO_HISTORY);
+        move(first, feed.graph, feature, DOWN, false, NO_HISTORY);
+        move(last, feed.graph, feature, DOWN, false, storedShelf);
+        move(title, feed.graph, last, UP, false, NO_HISTORY);
+        move(feature, feed.graph, title, UP, false, NO_HISTORY);
         move(last, feed.graph, title, DOWN, false, storedShelf);
         move(first, feed.graph, last, LEFT, false, NO_HISTORY);
         move(latest, feed.graph, last, DOWN, false, NO_HISTORY);
-        move(title, feed.graph, latest, UP, false, NO_HISTORY);
+        move(first, feed.graph, latest, UP, false, NO_HISTORY);
+        move(last, feed.graph, latest, UP, false, storedShelf);
         move(node("top", "home", "tab"), feed.graph, latest, UP, true, NO_HISTORY);
         check(feed.assembly.positions.get(title.key).sharesShelf(feed.assembly.positions.get(last.key)));
         check(feed.assembly.positions.get(last.key).shelfLeading);

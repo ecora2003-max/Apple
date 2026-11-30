@@ -44,6 +44,7 @@ final class MiniPlayerNavigation {
         }
 
         NavigationGraph.Key entry(Set<Action> available) {
+            if (available.contains(Action.CURRENT_ITEM)) return Action.CURRENT_ITEM.key;
             if (available.contains(Action.PLAY_PAUSE)) return Action.PLAY_PAUSE.key;
             for (Action action : actions) {
                 if (available.contains(action)) return action.key;
@@ -58,7 +59,7 @@ final class MiniPlayerNavigation {
                 nodes.add(new NavigationGraph.Node(action.key, "player-action", available.contains(action)));
             }
             return new NavigationGraph.Builder(ROUTE, SCOPE)
-                    .group(GROUP, NavigationGraph.Layout.HORIZONTAL, nodes, Action.PLAY_PAUSE.key)
+                    .group(GROUP, NavigationGraph.Layout.HORIZONTAL, nodes, entry(available))
                     .build();
         }
     }

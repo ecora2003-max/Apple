@@ -28,6 +28,8 @@ import tv.applemusic.navigation.FocusController;
 import tv.applemusic.navigation.NavigationGraph;
 import tv.applemusic.navigation.RegisteredComponentAdapter;
 import tv.applemusic.navigation.WindowRouteCoordinator;
+import tv.applemusic.navigation.compose.LinkedTextFocus;
+import tv.applemusic.navigation.compose.ComposePagerAlignment;
 import tv.applemusic.navigation.host.AndroidWindowNavigation;
 import tv.applemusic.navigation.host.NativeComposeControl;
 import tv.applemusic.navigation.host.PinnedComposeRequester;
@@ -87,6 +89,7 @@ public final class NewEditorialShelfOwner {
                     api.remember.invoke(composer, page.observer);
                 }
                 page.update((List<?>) rows, prefix, accountAvailable && notificationHidden);
+                if (api.position != null) page.gapDp = api.position.gapDp(composer, api.consume);
                 PAGES.put(activity, page);
             } finally {
                 api.end.invoke(composer);
@@ -144,8 +147,9 @@ public final class NewEditorialShelfOwner {
                 source.heading = new WeakReference<>(heading);
                 Object requested = api.requesterModifier.invoke(null, modifier, heading.requester);
                 Object observed = api.focusModifier.invoke(null, requested, heading.focus);
+                observed = heading.bounds.observe(observed);
                 if (Boolean.TRUE.equals(api.getState.invoke(heading.tint)) && !view.isInTouchMode()) {
-                    return api.headingBackground.invoke(null, observed, 0x90a7a7aa00000000L, api.headingShape);
+                    return LinkedTextFocus.shelfModifier(observed, view, api.unit);
                 }
                 return observed;
             } finally {
@@ -232,7 +236,7 @@ public final class NewEditorialShelfOwner {
                 }
                 Object requested = api.requesterModifier.invoke(null, modifier, row.requester);
                 Object observed = api.focusModifier.invoke(null, requested, row.focus);
-                return api.graphics.invoke(null, observed, row.layer);
+                return api.graphics.invoke(null, row.bounds.observe(observed), row.layer);
             } finally {
                 api.end.invoke(composer);
             }
@@ -325,6 +329,7 @@ public final class NewEditorialShelfOwner {
         final WeakReference<View> view;
         final NavigationGraph.Key key;
         final Object requester, focus, tint;
+        final Bounds bounds = new Bounds();
         Object click;
         NativeComposeControl control;
         boolean focused;
@@ -384,6 +389,7 @@ public final class NewEditorialShelfOwner {
         final Handler handler = new Handler(Looper.getMainLooper());
         final Source source;
         final Object state;
+        private ComposePagerAlignment horizontal;
         final WeakReference<View> view;
         final NewEditorialPage page;
         final int sectionIndex;
@@ -498,7 +504,35 @@ public final class NewEditorialShelfOwner {
         }
 
         void reveal(int index) throws ReflectiveOperationException {
-            api.directIndex.invoke(state, 0f, index, true);
+            alignment().materialize(index);
+        }
+
+        ComposePagerAlignment alignment() throws ReflectiveOperationException {
+            if (horizontal == null) horizontal = new ComposePagerAlignment(state);
+            return horizontal;
+        }
+
+        void alignFocused(RegisteredComponentAdapter.Control target, FocusController.Request request,
+                boolean sameSectionMove) {
+            Row row = mounted.get(request.target.key);
+            if (request.isCancelled() || !EditorialPagerPosition.alignCard(request, sameSectionMove) || row == null
+                    || row.control != target || !row.usable() || !row.focused) return;
+            try { alignment().align(row.index); }
+            catch (ReflectiveOperationException | RuntimeException unavailable) {
+                Log.w(LOG, "Native New pager alignment unavailable", unavailable);
+            }
+        }
+
+        void reveal(int index, float fraction) throws ReflectiveOperationException {
+            api.directIndex.invoke(state, fraction, index, true);
+        }
+
+        int pageIndex() throws ReflectiveOperationException {
+            return (Integer) api.currentPage.invoke(state);
+        }
+
+        float pageFraction() throws ReflectiveOperationException {
+            return (Float) api.pageFraction.invoke(state);
         }
 
         @Override public PositionController.Motion scheduleRealizationTimeout(Runnable timeout) {
@@ -509,12 +543,12 @@ public final class NewEditorialShelfOwner {
 
         @Override public void plan(RegisteredComponentAdapter.Control target, FocusController.Request request,
                 Consumer<RegisteredComponentAdapter.Plan> ready) {
-            // The original pager places the materialized page at its own snap origin.
+            alignFocused(target, request, false);
             ready.accept(new RegisteredComponentAdapter.Plan(null, null, false));
         }
 
         @Override public int offset() {
-            try { return (Integer) api.firstOffset.invoke(state); }
+            try { return pageIndex(); }
             catch (ReflectiveOperationException error) { return 0; }
         }
     }
@@ -524,6 +558,7 @@ public final class NewEditorialShelfOwner {
         final NavigationGraph.Key key;
         final int index;
         final Object requester, focus, layer, scale;
+        final Bounds bounds = new Bounds();
         Object action;
         NativeComposeControl control;
         boolean focused;
@@ -590,6 +625,21 @@ public final class NewEditorialShelfOwner {
         }
     }
 
+    /** Observe the real, unscaled clickable before its focus-only drawing transforms. */
+    static final class Bounds {
+        WeakReference<Object> coordinates = new WeakReference<>(null);
+        private final Object placed = api.callback((proxy, method, args) -> {
+            coordinates = new WeakReference<>(args[0]);
+            return api.unit;
+        });
+
+        Object observe(Object modifier) throws ReflectiveOperationException {
+            return api.position == null ? modifier : api.position.onPlaced.invoke(null, modifier, placed);
+        }
+    }
+
+    static NewEditorialPosition position() { return api.position; }
+
     abstract static class Lifecycle implements InvocationHandler {
         final Object observer = Proxy.newProxyInstance(api.observer.getClassLoader(), new Class<?>[]{api.observer}, this);
         boolean live;
@@ -610,19 +660,18 @@ public final class NewEditorialShelfOwner {
     }
 
     private static final class Api extends FeedRetryOwner.Api {
-        final Method directIndex, firstOffset, outerReveal, headingBackground;
-        final Object localActivity, headingShape;
+        final Method directIndex, currentPage, pageFraction, outerReveal;
+        final Object localActivity;
+        final NewEditorialPosition position;
         Api(ClassLoader loader) throws ReflectiveOperationException {
             super(loader);
             Class<?> pager = Class.forName("X.S", false, loader);
             directIndex = pager.getMethod("v", float.class, int.class, boolean.class);
-            firstOffset = pager.getMethod("l");
+            currentPage = pager.getMethod("l");
+            pageFraction = pager.getMethod("m");
             Class<?> outer = Class.forName("U.P", false, loader);
             outerReveal = outer.getMethod("l", int.class, int.class, boolean.class);
-            Class<?> modifier = Class.forName("O0.i", false, loader);
-            headingBackground = Class.forName("K.v", false, loader).getMethod("b",
-                    modifier, long.class, Class.forName("V0.g0", false, loader));
-            headingShape = Class.forName("a0.h", false, loader).getMethod("a", float.class).invoke(null, 8f);
+            position = NewEditorialPosition.optional(loader);
             localActivity = Class.forName("f.h", false, loader).getField("a").get(null);
         }
     }

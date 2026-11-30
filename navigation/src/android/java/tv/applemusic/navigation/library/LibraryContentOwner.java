@@ -43,6 +43,7 @@ import java.util.function.Consumer;
 
 import tv.applemusic.navigation.FocusController;
 import tv.applemusic.navigation.NavigationGraph.Key;
+import tv.applemusic.navigation.NavigationHistory.Frame;
 import tv.applemusic.navigation.RegisteredComponentAdapter;
 import tv.applemusic.navigation.RegisteredComponentAdapter.Control;
 import tv.applemusic.navigation.RegisteredComponentAdapter.Plan;
@@ -72,8 +73,11 @@ public final class LibraryContentOwner {
     private static final long GRAY_RGB = 0x0057575700000000L;
     private static final Handler MAIN = new Handler(Looper.getMainLooper());
     private static final Map<Object, Owner> OWNERS = new WeakHashMap<>();
+    private static final Map<Object, LibraryMediaOrigin> ORIGINS = new WeakHashMap<>();
     private static PinnedLibraryApi api;
     private static ArtworkDrawApi artworkDrawApi;
+    private static LibraryMediaModifiers mediaModifiers;
+    private static final float PEER_ARTWORK_BRIGHTNESS = 0.65f;
 
     private LibraryContentOwner() {}
 
@@ -88,6 +92,10 @@ public final class LibraryContentOwner {
             if (api == null) {
                 api = new PinnedLibraryApi(composer.getClass().getClassLoader());
                 artworkDrawApi = ArtworkDrawApi.optional();
+                try { mediaModifiers = new LibraryMediaModifiers(api); }
+                catch (ReflectiveOperationException | RuntimeException failure) {
+                    Log.w(LOG, "Native Library stacking and click indication unavailable", failure);
+                }
             }
             owner = OWNERS.get(fragment);
             if (owner == null || owner.disposed || owner.grid != grid) {
@@ -131,13 +139,26 @@ public final class LibraryContentOwner {
         Owner owner = owner(fragment);
         if (owner == null) return;
         owner.hidden = hidden;
-        if (hidden) owner.removeHandle();
+        if (hidden) {
+            owner.markDeparture(fragment);
+            owner.removeHandle();
+        }
         owner.schedule();
     }
 
     public static void detach(Object fragment) {
         if (!onMain()) return;
         Owner owner = OWNERS.remove(fragment);
+        LibraryMediaOrigin origin = ORIGINS.get(fragment);
+        if (owner != null) {
+            owner.markDeparture(fragment);
+        } else if (origin != null) {
+            try {
+                Object host = call(fragment, "getActivity");
+                if (host instanceof Activity) origin.point.obscured(fragment, ((Activity) host).getWindow());
+            }
+            catch (ReflectiveOperationException failure) { Log.w(LOG, "Library view departure unavailable", failure); }
+        }
         if (owner != null) owner.close();
     }
 
@@ -163,9 +184,43 @@ public final class LibraryContentOwner {
         try {
             if (!named(action, STOCK + "H")) return modifier;
             owner = owner(field(field(action, "a"), "b"));
-            return decorate(modifier, composer, owner, Section.RECENT, field(action, "b"), action);
+            // H identifies the origin but is the native long-click. Never publish it as a TV click.
+            return decorate(modifier, composer, owner, Section.RECENT, field(action, "b"), null);
         } catch (ReflectiveOperationException | RuntimeException failure) {
             fail(owner, "Native library recent binding", failure);
+            return modifier;
+        }
+    }
+
+    /** Stock K.S.e has already built the exact native clickable from the empty modifier. */
+    public static Object recentCard(Object stockClick, Object menuAction, Object primaryAction, Object composer) {
+        if (!onMain() || api == null || !named(menuAction, STOCK + "H")) return stockClick;
+        Owner owner = null;
+        try {
+            owner = owner(field(field(menuAction, "a"), "b"));
+            if (owner == null) return stockClick;
+            return decorate(api.empty, composer, owner, Section.RECENT, field(menuAction, "b"), menuAction,
+                    stockClick, primaryAction);
+        } catch (ReflectiveOperationException | RuntimeException failure) {
+            Log.w(LOG, "Native recent card presentation unavailable", failure);
+            return stockClick;
+        }
+    }
+
+    /** The padded Dk.Z pin item is the direct grid child. The card itself is nested inside it. */
+    public static Object pinStack(Object modifier, Object renderer, Object model) {
+        if (!onMain() || mediaModifiers == null || !named(renderer, STOCK + "o")) return modifier;
+        try {
+            Owner owner = owner(field(renderer, "c"));
+            Item item = owner == null ? null : owner.find(Section.PINS, model);
+            if (item == null) return modifier;
+            ArtworkDrawing drawing = owner.mediaDrawing(item.key);
+            // The outer item can compose before its child. Reading the snapshot retains the
+            // Boolean state, but does not keep its ArtworkDrawing alive between those calls.
+            owner.pinLayers.put(item.key, drawing);
+            return mediaModifiers.raise(modifier, drawing.raised, api);
+        } catch (ReflectiveOperationException | RuntimeException failure) {
+            Log.w(LOG, "Native pinned item stacking unavailable", failure);
             return modifier;
         }
     }
@@ -227,8 +282,13 @@ public final class LibraryContentOwner {
 
     private static Object decorate(Object modifier, Object composer, Owner owner, Section section,
             Object nativeModel, Object action) throws ReflectiveOperationException {
+        return decorate(modifier, composer, owner, section, nativeModel, action, null, null);
+    }
+
+    private static Object decorate(Object modifier, Object composer, Owner owner, Section section,
+            Object nativeModel, Object action, Object stockClick, Object primaryAction) throws ReflectiveOperationException {
         Item item = owner == null ? null : owner.find(section, nativeModel);
-        if (item == null) return modifier;
+        if (item == null) return stockClick == null ? modifier : stockClick;
         Entry entry = remember(composer, ITEM_GROUP, Entry.class, current -> {
             if (current == null || current.owner != owner || !current.key.equals(item.key)) {
                 Entry created = new Entry(owner, item.key, section);
@@ -239,9 +299,11 @@ public final class LibraryContentOwner {
         });
         entry.item = item;
         entry.model = nativeModel;
-        entry.action = action;
+        entry.action = section == Section.RECENT ? null : action;
         if (entry.attached && owner.live.get(entry.key) != entry) owner.add(entry);
-        Object result = api.position(modifier, entry.onPosition);
+        Object outer = stockClick != null && mediaModifiers != null
+                ? mediaModifiers.raise(modifier, entry.artworkDrawing.raised, api) : modifier;
+        Object result = api.position(outer, entry.onPosition);
         if (section == Section.CATEGORIES) {
             Appearance style = (Appearance) api.value.invoke(entry.presentation);
             if (style.fill > 0) {
@@ -252,7 +314,11 @@ public final class LibraryContentOwner {
             result = api.graphics.invoke(null, result, entry.layer);
         }
         result = api.requesterHook.invoke(null, result, entry.requester);
-        return api.focusEvent.invoke(null, result, entry.onFocus);
+        result = api.focusEvent.invoke(null, result, entry.onFocus);
+        if (stockClick == null) return result;
+        Object click = mediaModifiers == null || entry.interactions == null ? stockClick
+                : mediaModifiers.click(stockClick, entry.interactions, primaryAction, action);
+        return api.then.invoke(result, click);
     }
 
     private interface Remembered<T> {
@@ -303,10 +369,12 @@ public final class LibraryContentOwner {
         final Map<Section, Map<Object, Item>> byItem = new EnumMap<>(Section.class);
         final LibraryLayout layout;
         final int pins, recent;
-        final boolean rtl;
+        final boolean rtl, recentPublished;
 
         Snapshot(Object builder, Object scope, boolean rtl) throws ReflectiveOperationException {
             this.rtl = rtl;
+            // The stock builder substitutes an empty interval while its Recent list is null.
+            recentPublished = api.value.invoke(field(builder, "U")) instanceof List<?>;
             Object intervals = field(scope, "b");
             Object vector = field(intervals, "a");
             Object[] data = (Object[]) field(vector, "a");
@@ -358,6 +426,10 @@ public final class LibraryContentOwner {
 
     private static final class Owner implements InvocationHandler, IndexedContainer.NativeLayout {
         final Activity activity;
+        final WeakReference<Object> fragment;
+        final LibraryMediaOrigin origin;
+        Frame requestedReturn, restoredViewport;
+        Entry requestedMount;
         final View decor;
         final Object grid, observer;
         final WindowRouteCoordinator regions;
@@ -366,10 +438,14 @@ public final class LibraryContentOwner {
         final Map<Key, Entry> live = new HashMap<>();
         final Map<Key, Object> artwork = new HashMap<>();
         final Map<Key, WeakReference<ArtworkDrawing>> mediaDrawing = new HashMap<>();
+        final Map<Key, ArtworkDrawing> pinLayers = new HashMap<>();
         final Map<Section, FocusPresentationGroup> presentation = new EnumMap<>(Section.class);
         final Axis axis = new Axis(this);
         final Runnable visualRefresh = this::refreshPresentation;
-        final ViewTreeObserver.OnWindowFocusChangeListener windowFocus = focused -> scheduleVisualRefresh();
+        final ViewTreeObserver.OnWindowFocusChangeListener windowFocus = focused -> {
+            scheduleVisualRefresh();
+            if (focused) schedule();
+        };
         final ViewTreeObserver.OnTouchModeChangeListener touchMode = touch -> scheduleVisualRefresh();
         ViewTreeObserver visualObserver;
         Object coordinates;
@@ -380,6 +456,11 @@ public final class LibraryContentOwner {
 
         Owner(Object fragment, Activity activity, Object grid) {
             this.activity = activity;
+            this.fragment = new WeakReference<>(fragment);
+            LibraryMediaOrigin previous = ORIGINS.get(fragment);
+            origin = previous != null && previous.point.owns(fragment, activity.getWindow())
+                    ? previous : new LibraryMediaOrigin(fragment, activity.getWindow());
+            ORIGINS.put(fragment, origin);
             decor = activity.getWindow().getDecorView();
             this.grid = grid;
             observer = observer(this);
@@ -438,19 +519,97 @@ public final class LibraryContentOwner {
                 }
             }
             artwork.keySet().retainAll(next.layout.slots.keySet());
+            pinLayers.keySet().retainAll(next.layout.slots.keySet());
             // A keyed Compose node may survive a temporarily absent model. Keep its shared
             // draw state until both the modifier and the corresponding remembered entry let go.
             mediaDrawing.values().removeIf(reference -> reference.get() == null);
             if (!regions.isRegistered(handle)) handle = null;
-            WindowRouteCoordinator.Exits exits = new WindowRouteCoordinator.Exits(next.layout.shortUp,
-                    next.layout.groups, Collections.emptyList(), next.layout.groups);
             if (handle == null) {
-                handle = regions.registerContent(next.layout.graph, adapter, next.layout.entry, exits);
+                handle = regions.registerContent(next.layout.graph, adapter, next.layout.entry,
+                        next.layout.exits(this::beforeNativeOk));
             } else if (changed) {
-                regions.updateContent(handle, next.layout.graph, next.layout.entry, exits);
+                regions.updateContent(handle, next.layout.graph, next.layout.entry, next.layout.exits(this::beforeNativeOk));
             }
             regions.reconcile();
+            restoreOpener(next);
             refreshPresentation();
+        }
+
+        boolean beforeNativeOk(Key key) {
+            Entry entry = live.get(key);
+            if (entry == null || !entry.focused || !entry.usable() || entry.control == null
+                    || installed != model || !key.equals(find(entry.section, entry.model).key)
+                    || !entry.positioned() || !regions.ownsInput(handle)) return false;
+            Frame frame = regions.captureFocusedOrigin();
+            if (frame == null || frame.focus == null || !key.equals(frame.focus.key)) return false;
+            try {
+                if (entry.section == Section.RECENT && call(entry.model, "getPersistentId") == null) return true;
+                int index = (Integer) api.firstIndex.invoke(grid);
+                int offset = (Integer) api.firstOffset.invoke(grid);
+                origin.capture(fragment.get(), activity.getWindow(), key, frame, installed.layout, index, offset,
+                        columns(entry.section), decor.getWidth(), decor.getHeight());
+            } catch (ReflectiveOperationException failure) {
+                Log.w(LOG, "Library opener snapshot unavailable", failure);
+            }
+            return true;
+        }
+
+        private int columns(Section section) {
+            if (section == Section.PINS) return installed.pins;
+            return section == Section.RECENT ? installed.recent : 1;
+        }
+
+        private void markDeparture(Object source) {
+            Frame current = regions.captureFocusedOrigin();
+            if (current != null && ROUTE.equals(current.route) && current.focus != null) {
+                origin.point.focusedWithinOrigin(current.focus.key);
+            }
+            origin.point.obscured(source, activity.getWindow());
+        }
+
+        private void restoreOpener(Snapshot next) {
+            if (!decor.hasWindowFocus() || decor.isInTouchMode() || !decor.isAttachedToWindow()) return;
+            Frame frame = origin.point.ready(fragment.get(), activity.getWindow(), key ->
+                    next.layout.graph.available(key) != null || next.layout.groups.contains(key.group)
+                            || Section.RECENT.group.equals(key.group) && next.recentPublished);
+            if (frame == null) return;
+            try {
+                Object source = fragment.get();
+                if (source == null || call(source, "getActivity") != activity) return;
+                View root = (View) call(source, "getView");
+                if (root == null || !root.isAttachedToWindow() || !root.isShown()) return;
+            } catch (ReflectiveOperationException unavailable) { return; }
+            Key expected = next.layout.graph.restore(frame.focus, group -> null).key;
+            Entry mounted = live.get(expected);
+            if (requestedReturn != frame || requestedMount != mounted) {
+                // A late first mount is also a retry after a prior materialization timed out.
+                requestedMount = mounted;
+                if (regions.requestEntry(handle, frame)) {
+                    requestedReturn = frame;
+                    requestedMount = live.get(expected);
+                }
+            }
+            Frame confirmed = regions.captureFocusedOrigin();
+            if (requestedReturn == frame && confirmed != null && confirmed.focus != null
+                    && expected.equals(confirmed.focus.key)) origin.point.restored(frame);
+        }
+
+        private boolean restoreViewport(FocusController.Request request) throws ReflectiveOperationException {
+            Frame frame = request.restoreFrame;
+            if (frame == null || installed == null) return false;
+            Key target = request.target.key;
+            Section section = Section.RECENT.group.equals(target.group) ? Section.RECENT
+                    : Section.PINS.group.equals(target.group) ? Section.PINS : Section.CATEGORIES;
+            int index = origin.viewportIndex(frame, target, installed.layout, columns(section),
+                    decor.getWidth(), decor.getHeight());
+            if (index < 0) return false;
+            if (restoredViewport != frame) {
+                int offset = origin.viewportOffset();
+                if ((Integer) api.firstIndex.invoke(grid) != index || (Integer) api.firstOffset.invoke(grid) != offset)
+                    api.directIndex.invoke(grid, index, offset, true);
+                restoredViewport = frame;
+            }
+            return true;
         }
 
         ArtworkDrawing mediaDrawing(Key key) throws ReflectiveOperationException {
@@ -533,6 +692,8 @@ public final class LibraryContentOwner {
         void removeHandle() {
             WindowRouteCoordinator.Handle old = handle;
             handle = null;
+            requestedReturn = null;
+            requestedMount = null;
             refreshPresentation();
             if (old != null) regions.remove(old);
         }
@@ -546,6 +707,7 @@ public final class LibraryContentOwner {
             live.clear();
             artwork.clear();
             mediaDrawing.clear();
+            pinLayers.clear();
             model = installed = null;
         }
 
@@ -555,7 +717,9 @@ public final class LibraryContentOwner {
                 container.onItemBound(entry.key, index);
                 return;
             }
-            try { api.directIndex.invoke(grid, index, 0, true); }
+            try {
+                if (!restoreViewport(request)) api.directIndex.invoke(grid, index, 0, true);
+            }
             catch (ReflectiveOperationException | RuntimeException failure) {
                 Log.w(LOG, "Native Library index unavailable", failure);
                 throw new IndexedContainer.NativeUnavailable();
@@ -573,7 +737,7 @@ public final class LibraryContentOwner {
                 Entry entry = live.get(request.target.key);
                 if (disposed || hidden || request.isCancelled() || entry == null
                         || entry.control != control || !control.focused()) return;
-                try { ready.accept(placement(entry, request)); }
+                try { ready.accept(restoreViewport(request) ? null : placement(entry, request)); }
                 catch (ReflectiveOperationException | RuntimeException failure) {
                     Log.w(LOG, "Native Library position unavailable", failure);
                 }
@@ -614,7 +778,8 @@ public final class LibraryContentOwner {
             } else {
                 RectF image = api.bounds(artwork.get(entry.key));
                 if (image == null) return null;
-                offset = PositionPlanner.artworkCenter(metrics, new Span(image.top, image.bottom), target);
+                offset = PositionPlanner.gridArtworkCenter(metrics, new Span(image.top, image.bottom), target,
+                        request.horizontalWithinRow, FocusStyle.FOCUSED_SCALE);
             }
             return new Plan(null, new PositionController.Placement(axis, offset), reduced);
         }
@@ -683,7 +848,7 @@ public final class LibraryContentOwner {
 
     /** Same Compose state drives full-card scale and the isolated native artwork draw. */
     private static final class ArtworkDrawing {
-        final Object presentation;
+        final Object presentation, raised;
         private final Object drawing;
         private Paint paint;
         private float filteredBrightness = 1;
@@ -691,6 +856,7 @@ public final class LibraryContentOwner {
 
         ArtworkDrawing() throws ReflectiveOperationException {
             presentation = api.makeState.invoke(null, Appearance.DEFAULT);
+            raised = api.makeState.invoke(null, false);
             drawing = api.proxy(api.function, (proxy, method, args) -> {
                 artworkDrawApi.draw(this, args[0]);
                 return api.unit;
@@ -785,6 +951,7 @@ public final class LibraryContentOwner {
         final Section section;
         final Object observer, requester, onFocus, layer, presentation;
         final ArtworkDrawing artworkDrawing;
+        final Object interactions;
         final NativeFocusBinding visual = new NativeFocusBinding(this);
         final InvocationHandler onPosition;
         Object action, model, coordinates;
@@ -802,12 +969,16 @@ public final class LibraryContentOwner {
             this.section = section;
             observer = observer(this);
             requester = api.requester.getConstructor().newInstance();
+            interactions = section == Section.RECENT && mediaModifiers != null ? mediaModifiers.source(api) : null;
             artworkDrawing = section == Section.CATEGORIES ? null : owner.mediaDrawing(key);
             presentation = artworkDrawing == null ? api.makeState.invoke(null, appearance) : artworkDrawing.presentation;
             onFocus = api.proxy(api.function, (proxy, method, args) -> {
                 focused = args[0] == api.active || args[0] == api.captured;
                 if (control != null) control.onFocusChanged(focused);
-                if (focused) owner.regions.focused(owner.handle, key);
+                if (focused) {
+                    owner.origin.point.focusedWithinOrigin(key);
+                    owner.regions.focused(owner.handle, key);
+                }
                 owner.schedule();
                 return api.unit;
             });
@@ -874,7 +1045,9 @@ public final class LibraryContentOwner {
         }
 
         boolean activate() {
-            if (!usable() || !focused) return false;
+            // Recently Added has a native combined clickable. The captured H is its long-click.
+            if (section == Section.RECENT || !usable() || !focused) return false;
+            owner.beforeNativeOk(key);
             try {
                 api.action.invoke(action);
                 return true;
@@ -892,7 +1065,10 @@ public final class LibraryContentOwner {
         }
 
         @Override public void present(FocusStyle.Presentation style) {
-            Appearance next = new Appearance((float) style.visualScale, (float) style.contentBrightness,
+            setRaised(style.visualScale > 1);
+            float brightness = artworkDrawing != null && style.contentBrightness < 1
+                    ? PEER_ARTWORK_BRIGHTNESS : (float) style.contentBrightness;
+            Appearance next = new Appearance((float) style.visualScale, brightness,
                     style.highlight == FocusStyle.Highlight.NATIVE_GRAY_FILL ? 1f : 0f);
             int duration = section == Section.CATEGORIES ? style.fillDurationMs : style.scaleDurationMs;
             if (target.same(next) && (duration > 0 || appearance.same(next))) return;
@@ -909,7 +1085,14 @@ public final class LibraryContentOwner {
             drawMotion.start();
         }
 
+        private void setRaised(boolean raised) {
+            if (artworkDrawing == null) return;
+            try { api.setValue.invoke(artworkDrawing.raised, raised); }
+            catch (ReflectiveOperationException failure) { Log.w(LOG, "Library card drawing order", failure); }
+        }
+
         @Override public void clearPresentation() {
+            setRaised(false);
             cancelDrawMotion();
             target = Appearance.DEFAULT;
             draw(target);

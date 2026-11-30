@@ -25,7 +25,7 @@ final class PinnedTopDraw {
     private ValueAnimator animation;
     private TopTabBubble.Frame current = new TopTabBubble.Frame(0, 0, 0);
     private TopTabBubble.Frame target = current;
-    private float top, bottom;
+    private int color = 0xffa7a7aa;
     private boolean drawFailed;
 
     PinnedTopDraw(Api api, boolean row) throws ReflectiveOperationException {
@@ -39,18 +39,32 @@ final class PinnedTopDraw {
         return api.drawBehind(modifier, drawBlock);
     }
 
+    void palette(int argb) {
+        if (color == argb) return;
+        color = argb;
+        update(new TopTabBubble.Frame(current.x, current.width, current.top, current.height, current.opacity));
+    }
+
     void target(RectF bounds, boolean focused, boolean visible) {
-        if (!row) {
-            retarget(new TopTabBubble.Frame(0, 0, focused && visible ? 0.66 : 0), 150);
-        } else if (bounds == null || !visible) {
-            retarget(new TopTabBubble.Frame(target.x, target.width, 0), TopTabBubble.DURATION_MS);
-        } else {
-            top = bounds.top;
-            bottom = bounds.bottom;
-            TopTabBubble.Frame next = new TopTabBubble.Frame(bounds.left, bounds.width(), focused ? 0.68 : 0.25);
-            if (current.width == 0) update(new TopTabBubble.Frame(next.x, next.width, 0));
-            retarget(next, TopTabBubble.DURATION_MS);
+        if (!visible || (row ? bounds == null : !focused)) {
+            // Different Compose roots draw their own native side buttons. Release the old layer
+            // synchronously so that even an interrupted transition never shows two fills.
+            if (animation != null) animation.cancel();
+            animation = null;
+            if (current.opacity != 0 || target.opacity != 0) {
+                target = new TopTabBubble.Frame(current.x, current.width, current.top, current.height, 0);
+                update(target);
+            }
+            return;
         }
+        if (!row) {
+            retarget(new TopTabBubble.Frame(0, 0, 0.66), 150);
+            return;
+        }
+        TopTabBubble.Frame next = new TopTabBubble.Frame(bounds.left, bounds.width(),
+                bounds.top, bounds.height(), focused ? 1 : 0.55);
+        if (current.opacity == 0) update(new TopTabBubble.Frame(next.x, next.width, next.top, next.height, 0));
+        retarget(next, TopTabBubble.DURATION_MS);
     }
 
     private void retarget(TopTabBubble.Frame next, int durationMs) {
@@ -71,7 +85,8 @@ final class PinnedTopDraw {
     }
 
     private static boolean same(TopTabBubble.Frame first, TopTabBubble.Frame second) {
-        return first.x == second.x && first.width == second.width && first.opacity == second.opacity;
+        return first.x == second.x && first.width == second.width && first.top == second.top
+                && first.height == second.height && first.opacity == second.opacity;
     }
 
     private void update(TopTabBubble.Frame frame) {
@@ -86,11 +101,12 @@ final class PinnedTopDraw {
             TopTabBubble.Frame frame = (TopTabBubble.Frame) api.readState(state);
             if (frame.opacity <= 0) return;
             Canvas canvas = api.canvas(scope);
-            paint.setColor(0xffa7a7aa);
-            paint.setAlpha((int) Math.round(255 * frame.opacity));
+            paint.setColor(color);
+            paint.setAlpha((int) Math.round((color >>> 24) * frame.opacity));
             if (row) {
-                float radius = (bottom - top) / 2;
-                canvas.drawRoundRect((float) frame.x, top, (float) (frame.x + frame.width), bottom,
+                float radius = (float) (Math.min(frame.width, frame.height) / 2);
+                canvas.drawRoundRect((float) frame.x, (float) frame.top,
+                        (float) (frame.x + frame.width), (float) (frame.top + frame.height),
                         radius, radius, paint);
             } else {
                 long size = api.size(scope);

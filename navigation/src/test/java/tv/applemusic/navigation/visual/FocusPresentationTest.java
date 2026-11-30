@@ -141,8 +141,11 @@ public final class FocusPresentationTest {
 
         focused.state = IDLE;
         bubble = TopTabBubble.resolve(library, backItem, true, true, false);
-        equal(library, bubble.tab);
-        equal(TopTabBubble.Emphasis.RESTING, bubble.emphasis);
+        equal(null, bubble.tab);
+        equal(TopTabBubble.Emphasis.HIDDEN, bubble.emphasis);
+        bubble = TopTabBubble.resolve(library, null, true, true, false);
+        equal(null, bubble.tab);
+        equal(TopTabBubble.Emphasis.HIDDEN, bubble.emphasis);
         equal(Highlight.NATIVE_GRAY_FILL, back.update(backItem, null).highlight);
 
         bubble = TopTabBubble.resolve(library, search, false, true, true);
@@ -163,16 +166,20 @@ public final class FocusPresentationTest {
     }
 
     private static void retargetsBubbleFromItsCurrentFrame() {
-        TopTabBubble.Frame origin = new TopTabBubble.Frame(0, 52, 0.25);
-        TopTabBubble.Frame toward = new TopTabBubble.Frame(122, 100, 0.75);
+        TopTabBubble.Frame origin = new TopTabBubble.Frame(0, 52, 12, 32, 0.25);
+        TopTabBubble.Frame toward = new TopTabBubble.Frame(122, 100, 8, 40, 0.75);
         TopTabBubble.Frame midway = origin.interpolate(toward, 0.5);
         equal(61.0, midway.x);
         equal(76.0, midway.width);
+        equal(10.0, midway.top);
+        equal(36.0, midway.height);
         equal(0.5, midway.opacity);
 
         TopTabBubble.Frame result = midway.interpolate(origin, 0.5);
         equal(30.5, result.x);
         equal(64.0, result.width);
+        equal(11.0, result.top);
+        equal(34.0, result.height);
         equal(0.375, result.opacity);
         equal(origin, midway.interpolate(origin, 1));
     }

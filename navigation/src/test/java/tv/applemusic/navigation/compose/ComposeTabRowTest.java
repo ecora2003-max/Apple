@@ -4,6 +4,7 @@ import static tv.applemusic.navigation.NavigationGraph.Direction.LEFT;
 import static tv.applemusic.navigation.NavigationGraph.Direction.RIGHT;
 import static tv.applemusic.navigation.compose.ComposeTabRow.LEADING;
 import static tv.applemusic.navigation.compose.ComposeTabRow.LIBRARY_EDIT_DONE;
+import static tv.applemusic.navigation.compose.ComposeTabRow.LIBRARY_REFRESH;
 import static tv.applemusic.navigation.compose.ComposeTabRow.MENU;
 import static tv.applemusic.navigation.compose.ComposeTabRow.NEW_PLAYLIST;
 import static tv.applemusic.navigation.compose.ComposeTabRow.OVERFLOW;
@@ -56,7 +57,40 @@ public final class ComposeTabRowTest {
         check(centers.get(OVERFLOW) == 898);
         check(ComposeTabRow.sideCenters(370, 880, 400, 800, 16, 44,
                 LEADING, Arrays.asList(NEW_PLAYLIST, OVERFLOW)).isEmpty());
-        System.out.println("Compose native toolbar: 20 assertions passed");
+        List<String> left = ComposeTabRow.leadingActions(true, false);
+        List<String> refreshed = ComposeTabRow.order(left, nativeCenter, Collections.singletonList(NEW_PLAYLIST), true);
+        NavigationGraph refreshedGraph = new ComposeTabRow(refreshed, new HashSet<>(refreshed), library).graph();
+        check(move(refreshedGraph, MENU, LEFT).equals(LIBRARY_REFRESH));
+        check(move(refreshedGraph, LIBRARY_REFRESH, RIGHT).equals(MENU));
+        check(refreshedGraph.move(ComposeTabRow.key(LIBRARY_REFRESH), LEFT, false, group -> null) == null);
+        check(Collections.frequency(refreshed, LIBRARY_REFRESH) == 1);
+        check(refreshedGraph.entry(group -> null).key.equals(ComposeTabRow.key(library)));
+        Map<String, Double> mirrored = ComposeTabRow.sideCentersForActions(0, 1200, 400, 800, 16, 44,
+                left, Arrays.asList(NEW_PLAYLIST, OVERFLOW));
+        check(400 - mirrored.get(LIBRARY_REFRESH) == mirrored.get(NEW_PLAYLIST) - 800);
+        List<String> withBack = ComposeTabRow.leadingActions(true, true);
+        check(withBack.equals(Arrays.asList(LIBRARY_REFRESH, LEADING)));
+        Map<String, Double> both = ComposeTabRow.sideCentersForActions(0, 1200, 400, 800, 16, 44,
+                withBack, Arrays.asList(NEW_PLAYLIST, OVERFLOW));
+        check(400 - both.get(LIBRARY_REFRESH) == both.get(OVERFLOW) - 800);
+        check(ComposeTabRow.sideCentersForActions(300, 1200, 400, 800, 16, 44,
+                withBack, Collections.emptyList()).isEmpty());
+        Map<String, Double> widths = new java.util.HashMap<>();
+        widths.put("back", 48d);
+        widths.put("add", 58d);
+        widths.put("more", 44d);
+        Map<String, Double> mixed = ComposeTabRow.sideCenters(0, 1200, 400, 800, 16,
+                widths, "back", Arrays.asList("add", "more"));
+        check(mixed.get("back") == 360 && mixed.get("add") == 845 && mixed.get("more") == 912);
+        check(ComposeTabRow.sideCenters(0, 933, 400, 800, 16, widths, "back", Arrays.asList("add", "more")).isEmpty());
+        widths.put("refresh", 50d);
+        Map<String, Double> twoLeading = ComposeTabRow.sideCentersForActions(0, 1200, 400, 800, 16,
+                widths, Arrays.asList("refresh", "back"), Arrays.asList("add", "more"));
+        check(twoLeading.get("back") == 360 && twoLeading.get("refresh") == 295
+                && twoLeading.get("add") == 845 && twoLeading.get("more") == 912);
+        check(ComposeTabRow.sideCentersForActions(271, 1200, 400, 800, 16, widths,
+                Arrays.asList("refresh", "back"), Arrays.asList("add", "more")).isEmpty());
+        System.out.println("Compose native toolbar layout and mixed-size multi-side placement passed");
     }
 
     private static String move(NavigationGraph graph, String id, NavigationGraph.Direction direction) {
