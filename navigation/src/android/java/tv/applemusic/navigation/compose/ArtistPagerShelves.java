@@ -117,6 +117,18 @@ final class ArtistPagerShelves {
 
     Object gridHeadingAction() { return gridTitleAction; }
 
+    int firstStackedItem(int tracks) {
+        return gridTitleAction == null && gridTitleIndex >= 0 && gridTitleIndex == tracks - 1
+                ? gridTitleIndex : tracks;
+    }
+
+    boolean hasUnregisteredInterval(int start, int end) {
+        for (int index = start; index < end; index++) {
+            if (!decorative.contains(index)) return true;
+        }
+        return false;
+    }
+
     private static boolean headingIsClickable(Object renderer, Object relationship, String title, int shown)
             throws ReflectiveOperationException {
         ClassLoader loader = renderer.getClass().getClassLoader();

@@ -75,11 +75,15 @@ from verify_library_category_reorder import verify_library_category_reorder
 from verify_library_reorder_arity import verify_library_reorder_arity
 from verify_library_pin_reorder import verify_library_pin_reorder
 from verify_linked_apps_settings_owner import verify_linked_apps_settings_owner
+from verify_linked_apps_toolbar_owner import verify_linked_apps_toolbar_owner
 from verify_diagnostics_reading_owner import verify_diagnostics_reading_owner
 from verify_top_leading_action import verify_top_leading_action
 from verify_video_track_sheet import verify_video_track_sheet
 from verify_video_subtitle_settings import verify_video_subtitle_settings
 from verify_audio_quality_flow_order import verify_audio_quality_flow_order
+from verify_compose_artist_alternate_header import verify as verify_artist_alt, HOOKS as ARTIST_ALT_HOOKS
+from verify_cast_chooser_owner import verify_cast_chooser_owner
+from verify_playlist_description_owner import verify_playlist_description_owner
 from verify_audio_quality_confirmation_owner import verify_audio_quality_confirmation_window, verify_audio_quality_confirmation_button
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -483,8 +487,11 @@ def patch_fixture(fixture, output, apkeditor, build_tools, android_jar, java, wo
     linked_three, diag_three = work / "linked-apps.dex", work / "diagnostics.dex"
     execute_patcher("PatchLinkedAppsSettingsOwner", grid_three, linked_three)
     verify_linked_apps_settings_owner(build_tools, grid_three, linked_three)
-    execute_patcher("PatchDiagnosticsReadingOwner", linked_three, diag_three)
-    verify_diagnostics_reading_owner(build_tools, linked_three, diag_three)
+    toolbar_three = work / "linked-apps-toolbar.dex"
+    execute_patcher("PatchLinkedAppsToolbarOwner", linked_three, toolbar_three)
+    verify_linked_apps_toolbar_owner(build_tools, linked_three, toolbar_three)
+    execute_patcher("PatchDiagnosticsReadingOwner", toolbar_three, diag_three)
+    verify_diagnostics_reading_owner(build_tools, toolbar_three, diag_three)
     flow_one, sheet_one, sheet_two, sheet_three = (work / "quality-flow.dex", work / "video-dialog.dex",
                                                         work / "video-sheet-row.dex", work / "video-sheet-layout.dex")
     execute_patcher("PatchAudioQualityFlowOrder", quality_one, flow_one)
@@ -498,11 +505,18 @@ def patch_fixture(fixture, output, apkeditor, build_tools, android_jar, java, wo
     subtitle_two = work / "video-subtitle-settings.dex"
     execute_patcher("PatchVideoSubtitleSettings", sheet_two, subtitle_two)
     verify_video_subtitle_settings(build_tools, sheet_two, subtitle_two)
-    verify_library_category_reorder(build_tools, sheet_one, subtitle_two, material_four)
-    verify_library_pin_reorder(build_tools, subtitle_two)
+    alt_two, chooser_two, description_two = work / "artist-alt.dex", work / "cast-chooser.dex", work / "playlist-description.dex"
+    execute_patcher("PatchComposeArtistAlternateHeader", subtitle_two, alt_two)
+    verify_artist_alt(build_tools, subtitle_two, alt_two, ARTIST_ALT_HOOKS)
+    execute_patcher("PatchCastChooserOwner", alt_two, chooser_two)
+    verify_cast_chooser_owner(build_tools, alt_two, chooser_two)
+    execute_patcher("PatchPlaylistDescriptionOwner", chooser_two, description_two)
+    verify_playlist_description_owner(build_tools, chooser_two, description_two)
+    verify_library_category_reorder(build_tools, sheet_one, description_two, material_four)
+    verify_library_pin_reorder(build_tools, description_two)
     verify_atmos_preserved(build_tools, original_search, sheet_three)
-    verify_modal_window_contract(build_tools, sheet_one, subtitle_two, material_four)
-    replacements = {"classes.dex": sheet_one.read_bytes(), "classes2.dex": subtitle_two.read_bytes(),
+    verify_modal_window_contract(build_tools, sheet_one, description_two, material_four)
+    replacements = {"classes.dex": sheet_one.read_bytes(), "classes2.dex": description_two.read_bytes(),
                     "classes3.dex": sheet_three.read_bytes()}
     references = set()
     for payload in replacements.values():

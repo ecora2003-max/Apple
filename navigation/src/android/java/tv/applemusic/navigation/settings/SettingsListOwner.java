@@ -39,6 +39,7 @@ import tv.applemusic.navigation.mode.NativeEditMode;
 import tv.applemusic.navigation.position.IndexedContainer;
 import tv.applemusic.navigation.position.PositionController;
 import tv.applemusic.navigation.position.PositionPlanner;
+import tv.applemusic.navigation.toolbar.ToolbarRegistration;
 
 /** Native settings list rows, independent of localized labels and checked state. */
 public final class SettingsListOwner implements InvocationHandler {
@@ -55,12 +56,15 @@ public final class SettingsListOwner implements InvocationHandler {
     private static final Map<Object, SettingsListOwner> OWNERS = new WeakHashMap<>();
     private static WeakReference<Object> sourcePage = new WeakReference<>(null);
     private static WeakReference<List<?>> sourceModel = new WeakReference<>(null);
+    private static WeakReference<List<?>> toolbarList = new WeakReference<>(null);
+    private static WeakReference<List<?>> toolbarSource = new WeakReference<>(null);
     private static long nextRoute;
     private static Api api;
 
     private final WeakReference<Object> page;
     private final View view;
     private final String route = "settings-list/" + ++nextRoute;
+    private final String toolbar = route + "/actions";
     private final WindowRouteCoordinator regions;
     private final RegisteredComponentAdapter adapter;
     private final IndexedContainer indexed;
@@ -68,11 +72,13 @@ public final class SettingsListOwner implements InvocationHandler {
     private final Object observer;
     private final Map<Object, Key> keys = new IdentityHashMap<>();
     private final Map<Key, Object> nativeRows = new LinkedHashMap<>();
+    private final Map<Key, Object> toolbarActions = new LinkedHashMap<>();
     private final Map<Key, Entry> live = new LinkedHashMap<>();
     private Map<Key, Integer> indices = Collections.emptyMap();
     private Map<Key, Integer> published = Collections.emptyMap();
     private Map<Key, Integer> barriers = Collections.emptyMap();
     private Map<Key, Integer> publishedBarriers = Collections.emptyMap();
+    private List<Key> publishedToolbar = Collections.emptyList();
     private WindowRouteCoordinator.Handle handle;
     private boolean remembered, entryRequested, queued;
     private List<?> lastModel;
@@ -101,6 +107,19 @@ public final class SettingsListOwner implements InvocationHandler {
             @Override public void cancel(FocusController.Request request) {}
         });
         adapter.registerContainer(route, indexed);
+        if (SDK_LINKED_APPS_PAGE.equals(page.getClass().getName())) {
+            adapter.registerContainer(toolbar, new RegisteredComponentAdapter.Container() {
+                @Override public void materialize(int index, FocusController.Request request, Consumer<Boolean> ready) {
+                    ready.accept(false);
+                }
+                @Override public void cancel(FocusController.Request request) {}
+                @Override public void position(RegisteredComponentAdapter.Control control, FocusController.Request request,
+                        Consumer<RegisteredComponentAdapter.Plan> ready) {
+                    ready.accept(new RegisteredComponentAdapter.Plan(null, null, !ValueAnimator.areAnimatorsEnabled()));
+                }
+                @Override public int offset() { return 0; }
+            });
+        }
         observer = api.observer(this);
     }
 
@@ -110,6 +129,15 @@ public final class SettingsListOwner implements InvocationHandler {
         if (Looper.myLooper() != Looper.getMainLooper() || !(items instanceof List)) return;
         sourcePage = new WeakReference<>(fragment);
         sourceModel = new WeakReference<>((List<?>) items);
+    }
+
+    /** The exact SDK Linked Apps model and its native ordered list of toolbar actions. */
+    public static void linkedAppsToolbar(Object fragment, Object items, Object actions) {
+        if (Looper.myLooper() != Looper.getMainLooper() || fragment == null
+                || !SDK_LINKED_APPS_PAGE.equals(fragment.getClass().getName()) || sourcePage.get() != fragment
+                || sourceModel.get() != items || !(items instanceof List) || !(actions instanceof List)) return;
+        toolbarSource = new WeakReference<>((List<?>) items);
+        toolbarList = new WeakReference<>((List<?>) actions);
     }
 
     /** Connect the actual remembered LazyListState to the unchanged native LazyColumn DSL. */
@@ -134,6 +162,9 @@ public final class SettingsListOwner implements InvocationHandler {
                     api.remember.invoke(composer, owner.observer);
                 }
                 owner.read(builder, (List<?>) value);
+                if (toolbarSource.get() == value && SDK_LINKED_APPS_PAGE.equals(fragment.getClass().getName())) {
+                    owner.readToolbar(fragment, toolbarList.get());
+                }
             } finally { api.end.invoke(composer); }
         } catch (ReflectiveOperationException | RuntimeException error) {
             Log.w(TAG, "Native settings model unavailable", error);
@@ -152,6 +183,23 @@ public final class SettingsListOwner implements InvocationHandler {
             }
         } catch (ReflectiveOperationException | RuntimeException error) {
             Log.w(TAG, "Native settings row unavailable", error);
+        }
+        return modifier;
+    }
+
+    /** Extend the actual local toolbar component only when its producer supplied this exact callback. */
+    public static Object decorateToolbar(Object modifier, Object action, Object composer) {
+        if (api == null || action == null || Looper.myLooper() != Looper.getMainLooper()) return modifier;
+        try {
+            for (SettingsListOwner owner : OWNERS.values()) {
+                for (Map.Entry<Key, Object> button : owner.toolbarActions.entrySet()) {
+                    if (button.getValue() == action && owner.view == api.consume.invoke(composer, api.localView)) {
+                        return owner.decorateRow(modifier, action, composer, button.getKey());
+                    }
+                }
+            }
+        } catch (ReflectiveOperationException | RuntimeException error) {
+            Log.w(TAG, "Native settings action unavailable", error);
         }
         return modifier;
     }
@@ -239,6 +287,35 @@ public final class SettingsListOwner implements InvocationHandler {
         barriers = gaps;
         lastModel = items;
         post();
+    }
+
+    private void readToolbar(Object fragment, List<?> items) throws ReflectiveOperationException {
+        Map<Key, Object> next = new LinkedHashMap<>();
+        if (items != null) for (Object item : items) {
+            Object callback = item != null && "Aa.C$d".equals(item.getClass().getName()) ? field(item, "e") : null;
+            String action = linkedToolbarRole(fragment, callback);
+            if (action == null || next.putIfAbsent(new Key(toolbar, action), callback) != null) {
+                next.clear();
+                break;
+            }
+        }
+        toolbarActions.clear();
+        List<String> order = new ArrayList<>();
+        for (Key key : next.keySet()) order.add(key.item);
+        if (order.equals(Collections.singletonList("edit")) || order.equals(Collections.singletonList("cancel"))
+                || order.equals(java.util.Arrays.asList("revoke", "cancel"))) toolbarActions.putAll(next);
+        post();
+    }
+
+    private static String linkedToolbarRole(Object fragment, Object callback) throws ReflectiveOperationException {
+        if (callback == null) return null;
+        String type = callback.getClass().getName();
+        if ("F7.o".equals(type) && Integer.valueOf(9).equals(field(callback, "a"))
+                && field(callback, "b") == fragment) return "edit";
+        if ("F7.p".equals(type) && Integer.valueOf(6).equals(field(callback, "a"))
+                && field(callback, "b") == fragment) return "cancel";
+        if ("com.apple.android.music.settings2.fragment.D".equals(type)) return "revoke";
+        return null;
     }
 
     private static String role(Object row, String pageType) throws ReflectiveOperationException {
@@ -331,22 +408,39 @@ public final class SettingsListOwner implements InvocationHandler {
         if (!remembered || fragment == null || !view.isAttachedToWindow() || !view.isShown()
                 || Boolean.TRUE.equals(fragment.getClass().getMethod("isHidden").invoke(fragment))
                 || !Boolean.TRUE.equals(fragment.getClass().getMethod("isResumed").invoke(fragment))) return;
-        if (indices.isEmpty()) {
+        List<Key> localActions = new ArrayList<>();
+        for (Key key : toolbarActions.keySet()) {
+            Entry entry = live.get(key);
+            if (entry == null || !entry.usable()) break;
+            localActions.add(key);
+        }
+        if (localActions.size() != toolbarActions.size()) localActions.clear();
+        if (indices.isEmpty() && localActions.isEmpty()) {
             if (handle != null) {
                 entryRequested = false;
                 release();
             }
             return;
         }
-        boolean changed = !published.equals(indices) || !publishedBarriers.equals(barriers) || !regions.isRegistered(handle);
+        if (view.getLayoutDirection() == View.LAYOUT_DIRECTION_RTL) Collections.reverse(localActions);
+        boolean changed = !published.equals(indices) || !publishedBarriers.equals(barriers)
+                || !publishedToolbar.equals(localActions) || !regions.isRegistered(handle);
         if (changed) {
             Map<Key, RegisteredComponentAdapter.Slot> slots = new LinkedHashMap<>();
             indices.forEach((key, index) -> slots.put(key, new RegisteredComponentAdapter.Slot(route, index)));
+            for (int i = 0; i < localActions.size(); i++) {
+                slots.put(localActions.get(i), new RegisteredComponentAdapter.Slot(toolbar, i));
+            }
             adapter.setModel(slots);
             published = indices;
             publishedBarriers = barriers;
+            publishedToolbar = localActions;
         }
         for (Entry entry : live.values()) {
+            if (localActions.contains(entry.key)) {
+                entry.bind();
+                continue;
+            }
             Integer index = indices.get(entry.key);
             if (index == null || !entry.usable() || !lazy.isLaidOut(index)) {
                 entry.close();
@@ -365,13 +459,24 @@ public final class SettingsListOwner implements InvocationHandler {
                 nodes.add(new NavigationGraph.Node(key, slider ? "RANGE" : "PREFERENCE", true));
                 if (!slider) nativeOk.add(key);
             }
-            Key first = nodes.get(0).key;
-            Key last = nodes.get(nodes.size() - 1).key;
-            NavigationGraph.Builder graph = new NavigationGraph.Builder(route, route)
-                    .group(route, NavigationGraph.Layout.EXPLICIT, nodes, first).entryItem(first);
-            boolean firstBeforeBarrier = barriers.get(first) == 0;
-            if (!firstBeforeBarrier) addNativeDirection(nativeBoundaries, first, Direction.UP);
-            addNativeDirection(nativeBoundaries, last, Direction.DOWN);
+            Key first = nodes.isEmpty() ? null : nodes.get(0).key;
+            Key preferredAction = toolbarEntry(localActions);
+            Key routeEntry = first == null ? preferredAction : first;
+            NavigationGraph.Builder graph = new NavigationGraph.Builder(route, route).entryItem(routeEntry);
+            boolean firstBeforeBarrier = first != null && barriers.get(first) == 0;
+            if (first != null) {
+                graph.group(route, NavigationGraph.Layout.EXPLICIT, nodes, first);
+                if (!firstBeforeBarrier) addNativeDirection(nativeBoundaries, first, Direction.UP);
+                addNativeDirection(nativeBoundaries, nodes.get(nodes.size() - 1).key, Direction.DOWN);
+            }
+            if (preferredAction != null) {
+                List<NavigationGraph.Node> actions = new ArrayList<>();
+                for (Key key : localActions) actions.add(new NavigationGraph.Node(key, "LOCAL_ACTION", true));
+                ToolbarRegistration.registerLocal(graph, toolbar, actions, preferredAction,
+                        firstBeforeBarrier ? NavigationGraph.Edge.to(first) : NavigationGraph.Edge.stop());
+                nativeOk.addAll(localActions);
+                if (firstBeforeBarrier) graph.edge(first, Direction.UP, NavigationGraph.Edge.to(preferredAction));
+            }
             for (int i = 1; i < nodes.size(); i++) {
                 Key upper = nodes.get(i - 1).key;
                 Key lower = nodes.get(i).key;
@@ -384,12 +489,12 @@ public final class SettingsListOwner implements InvocationHandler {
                 }
             }
             WindowRouteCoordinator.Exits exits = new WindowRouteCoordinator.Exits(
-                    firstBeforeBarrier ? Collections.singleton(first) : Collections.emptySet(),
+                    preferredAction == null && firstBeforeBarrier ? Collections.singleton(first) : localActions,
                     Collections.emptySet(), Collections.emptySet(), Collections.emptySet(), null,
-                    nativeOk, nativeBoundaries);
+                    nativeOk, nativeBoundaries, this::allowNativeOk);
             NavigationGraph layout = graph.build();
-            if (!regions.updateContent(handle, layout, first, exits))
-                handle = regions.registerContent(layout, adapter, first, exits);
+            if (!regions.updateContent(handle, layout, routeEntry, exits))
+                handle = regions.registerContent(layout, adapter, routeEntry, exits);
         }
         Key focused = adapter.nativeFocusedKey();
         if (focused != null) {
@@ -398,6 +503,22 @@ public final class SettingsListOwner implements InvocationHandler {
         } else if (!entryRequested && !live.isEmpty()) {
             entryRequested = regions.requestEntry(handle);
         }
+    }
+
+    private Key toolbarEntry(List<Key> actions) {
+        for (Key action : actions) if ("cancel".equals(action.item)) return action;
+        return actions.isEmpty() ? null : actions.get(0);
+    }
+
+    private boolean allowNativeOk(Key key) {
+        if (!toolbar.equals(key.group)) return true;
+        Entry entry = live.get(key);
+        Object fragment = page.get();
+        if (fragment == null || entry == null || !entry.focused || !entry.usable() || !view.hasWindowFocus()) return false;
+        try {
+            return Boolean.TRUE.equals(fragment.getClass().getMethod("isResumed").invoke(fragment))
+                    && !Boolean.TRUE.equals(fragment.getClass().getMethod("isHidden").invoke(fragment));
+        } catch (ReflectiveOperationException mismatch) { return false; }
     }
 
     private static void addNativeDirection(Map<Key, EnumSet<Direction>> boundaries, Key key, Direction direction) {
@@ -409,6 +530,7 @@ public final class SettingsListOwner implements InvocationHandler {
         handle = null;
         published = Collections.emptyMap();
         publishedBarriers = Collections.emptyMap();
+        publishedToolbar = Collections.emptyList();
         for (Entry entry : live.values()) entry.close();
     }
 
@@ -494,7 +616,10 @@ public final class SettingsListOwner implements InvocationHandler {
         }
 
         boolean usable() {
-            if (!attached || !Objects.equals(owner.nativeRows.get(key), model) || coordinates == null) return false;
+            if (!attached || coordinates == null) return false;
+            if (owner.toolbar.equals(key.group)) {
+                if (owner.toolbarActions.get(key) != model) return false;
+            } else if (!Objects.equals(owner.nativeRows.get(key), model)) return false;
             try { return Boolean.TRUE.equals(api.coordinatesAttached.invoke(coordinates)); }
             catch (ReflectiveOperationException error) { return false; }
         }
