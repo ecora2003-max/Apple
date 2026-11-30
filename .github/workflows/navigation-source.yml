@@ -1,0 +1,56 @@
+name: Navigation source regression
+
+on:
+  push:
+    paths:
+      - '.github/workflows/navigation-source.yml'
+      - 'navigation/src/**'
+      - 'tools/check_navigation_companion.py'
+      - 'tools/test-navigation.sh'
+      - 'tools/test-top-leading-action.sh'
+      - 'tools/build_navigation_fixture.py'
+      - 'tools/verify_*.py'
+  pull_request:
+    paths:
+      - '.github/workflows/navigation-source.yml'
+      - 'navigation/src/**'
+      - 'tools/check_navigation_companion.py'
+      - 'tools/test-navigation.sh'
+      - 'tools/test-top-leading-action.sh'
+      - 'tools/build_navigation_fixture.py'
+      - 'tools/verify_*.py'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: navigation-source-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  source:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Set up JDK 17
+        uses: actions/setup-java@b843ebf9b913146b38da2eaa7aeddf76074ae1ad # v6.1.0
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Navigation model regression tests
+        run: bash tools/test-navigation.sh
+      - name: Set up SDK for own companion only
+        uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd # v4.0.4
+        with:
+          packages: 'platforms;android-35 build-tools;35.0.0'
+      - name: Compile own companion and check reflection arity
+        run: |
+          python3 -B tools/check_navigation_companion.py \
+            --build-tools "$ANDROID_HOME/build-tools/35.0.0" \
+            --android-jar "$ANDROID_HOME/platforms/android-35/android.jar"
+      - name: Check native owner registry on a synchronous host fixture
+        run: bash tools/test-top-leading-action.sh "$ANDROID_HOME/platforms/android-35/android.jar"
