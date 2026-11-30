@@ -2,6 +2,10 @@
 
 **Stand 30.11.2026 – kombinierte fünfzehnte Integrationswelle: statisch geprüft, Laufzeitabnahme der echten App offen.** Die TV-/ARMv7-Laufzeitsonde auf GitHub ist erfolgreich. Die neu integrierten Teilowner sind nicht mit vollständiger Routenabdeckung oder Freigabe gleichzusetzen.
 
+## Private Testvorbereitung
+
+[NAV-090](../DECISIONS.md): Der neue explizite `--reuse-installed`-Modus des Harness prüft eine bytegleiche installierte private Basis-APK, aktuellen Benutzer, tatsächlichen Ausgangsguard und ABI. Die laufende App wird weder neu gestartet noch deinstalliert. Alle 37 Python-Hosttests bestanden; die tatsächlichen ADB-/Gerätepfade sind noch nicht ausgeführt. Der ursprüngliche frische Installationsmodus bleibt Standard. Die vollständige fachliche [52-Punkte-Matrix](decision-notes/acceptance-next.md) ist deklariert, echte Abnahme 0/52.
+
 ## Fünfzehnte Integrationswelle (P3–P8)
 
 - [NAV-084–088](../DECISIONS.md): Home-Lücken stoppen kurze Kanten ohne alte Geometrie-Navigation; einspaltige native Künstlerabschnitte; tatsächliche Video-Sprachauswahl- und Subtitle-Dialogmodelle mit exaktem Decor-Besitz; Pin-/Kategorie-Verschiebeaktionen ausschließlich bei gültiger Fensterzuständigkeit; native AudioQuality-Layoutgruppen und Download-Warnung.

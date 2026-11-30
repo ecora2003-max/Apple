@@ -194,6 +194,8 @@ Die Anhänge erfassen die Änderungen nach `4a8b3f8`. Ihr Prüfstand bezieht sic
 
 | NAV-089 | Für alle 52 Abnahmekriterien fachliche Szenarien und konkrete Oracles priorisieren; tatsächliche Guard-/Video-Kalibrierung erst an autorisierter echter UI. | [Abnahmematrix](docs/decision-notes/acceptance-next.md); 52 eindeutige IDs und 25 Links geprüft; keine Abnahme-Pässe. |
 
+| NAV-090 | Private, bereits vorbereitete App-Sitzung nur explizit mit bytegleicher installierter monolithischer Basis-APK, passendem Android-User, ABI und bestätigtem Startguard wiederverwenden; keine Neuinstallation, Anmeldeautomation oder Upgrade-/Launch-Behauptung. | [Abnahmematrix/Fortsetzen](docs/decision-notes/acceptance-next.md#privat-vorbereitete-app-sitzung-fortsetzen); 37 Python-Hosttests, negative SHA/Split/User/Guard-Fälle, echter ADB-Weg offen. |
+
 ## Pflege
 
 Die [Arbeitsanweisung](AGENTS.md#5-entscheidungsregister-und-parallele-änderungen) regelt die Integration. Ein neuer Eintrag erhält eine fortlaufende `NAV-xxx`-ID und einen Indexeintrag. Status, Bezugsstand, Codepfade und Methoden, Begründung und verworfene Optionen, Abhängigkeiten, Sonderfälle sowie konkrete Nachweise sind Pflicht. Bei Ablösung bleiben beide IDs auffindbar und verweisen aufeinander. Für Änderungen am selben Beschluss werden der bestehende Eintrag und sein Bezugsstand aktualisiert, solange die Entscheidung weitergilt.

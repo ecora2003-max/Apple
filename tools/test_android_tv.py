@@ -16,7 +16,7 @@ import struct
 import sys
 import time
 import xml.etree.ElementTree as ET
-from zipfile import ZipFile
+from zipfile import BadZipFile, ZipFile
 
 import android_tv_visual as visual
 
@@ -56,6 +56,12 @@ def command(argv, timeout=15, check=True):
     return result
 
 
+def error_detail(error, reuse_installed):
+    if reuse_installed and not isinstance(error, CheckError):
+        return f"{type(error).__name__} while preparing private test evidence"
+    return str(error)
+
+
 def decoded(payload):
     return payload.decode("utf-8", errors="replace").strip()
 
@@ -70,6 +76,15 @@ def leanback_component(badging, package):
     match = re.search(r"^leanback-launchable-activity: name='([A-Za-z0-9_.$]+)'", badging, re.M)
     require(match, "Fixture does not declare a Leanback launchable activity")
     return f"{package}/{match[1]}"
+
+
+def installed_base_path(output):
+    lines = output.splitlines()
+    require(len(lines) == 1, "Expected one installed monolithic base APK for the private fixture")
+    match = re.fullmatch(r"package:(/data/app/(?:[A-Za-z0-9_.=+~@-]+/)+base\.apk)", lines[0])
+    require(match and not {".", ".."}.intersection(match[1].split("/")),
+            "Package manager did not report a valid installed base APK")
+    return match[1]
 
 
 def file_hash(path):
@@ -232,10 +247,12 @@ class Tv:
     def __init__(self, args, out, report):
         self.args = args
         self.out = out
+        self.reuse_installed = getattr(args, "reuse_installed", False)
         self.report = report
         self.owned = None
         self.installed_probe = False
         self.installed_app = None
+        self.app_under_test = None
         self.started = None
         self.launch_time = time.monotonic()
 
@@ -312,9 +329,11 @@ class Tv:
                 f"{package} is already installed; use a clean test AVD")
         self.record("install.start", package=package)
         result = self.adb("install", "--no-streaming", str(apk), timeout=120, check=False)
-        (self.out / f"{package}-install.log").write_bytes(result.stdout + result.stderr)
+        if not self.reuse_installed:
+            (self.out / f"{package}-install.log").write_bytes(result.stdout + result.stderr)
+        detail = "" if self.reuse_installed else "; see the private install log"
         require(not result.returncode and decoded(result.stdout).splitlines()[-1:] == ["Success"],
-                f"Installation rejected for {package}; see the private install log")
+                f"Installation rejected for {package}{detail}")
         self.record("install.ready", package=package)
 
     def run_probe(self):
@@ -323,12 +342,14 @@ class Tv:
         result = self.adb("shell", "am", "instrument", "-w", "-r", f"{PROBE}/.ArmProbe",
                           timeout=90, check=False)
         evidence = decoded(result.stdout + result.stderr)
-        (self.out / "armv7-instrumentation.txt").write_text(evidence + "\n", encoding="utf-8")
+        if not self.reuse_installed:
+            (self.out / "armv7-instrumentation.txt").write_text(evidence + "\n", encoding="utf-8")
         lines = evidence.splitlines()
         ok = not result.returncode and "INSTRUMENTATION_RESULT: armv7=137" in lines \
             and "INSTRUMENTATION_CODE: -1" in lines
         self.report["armv7_jni"] = "passed" if ok else "failed"
-        require(ok, "ARMv7 JNI probe did not execute successfully; see instrumentation evidence")
+        detail = "" if self.reuse_installed else "; see instrumentation evidence"
+        require(ok, f"ARMv7 JNI probe did not execute successfully{detail}")
         self.record("armv7.executed")
 
     def ui(self):
@@ -376,7 +397,8 @@ class Tv:
         self.record("case.start", case=case_id)
         ok, initial = self.wait_ui(case["preconditions"], 8)
         if not ok:
-            self.capture(f"{case_id}-precondition", initial)
+            if not self.reuse_installed:
+                self.capture(f"{case_id}-precondition", initial)
             return {"id": case_id, "status": "skipped", "reason": "starting UI was not verified"}
         full_video = getattr(self.args, "full_case_video", False)
         self.capture(f"{case_id}-start", initial, screenshot=full_video)
@@ -389,7 +411,7 @@ class Tv:
         except (CheckError, OSError, ValueError) as exc:
             recording = {"status": "inconclusive", "scope": "continuous-context", "file": video.name,
                          "case_start_elapsed_ns": start_ns, "case_end_elapsed_ns": end_ns, "inputs": events,
-                         "error": str(exc)}
+                         "error": error_detail(exc, self.reuse_installed)}
         outcome["full_case_video"] = recording
         outcome["functional_status"] = outcome["status"]
         outcome["visual_assertions"] = "not-run"
@@ -421,9 +443,9 @@ class Tv:
                             long_press=bool(long_press))
                 if isolated:
                     require(before_size and all(before_size), "Before screenshot missing for recorded step")
-                    reset = self.adb("shell", "dumpsys", "gfxinfo", self.installed_app, "reset", check=False)
+                    reset = self.adb("shell", "dumpsys", "gfxinfo", self.app_under_test, "reset", check=False)
                     video, brackets = visual.record_video(self, label, keys, bool(long_press), spec)
-                    gfx = self.adb("shell", "dumpsys", "gfxinfo", self.installed_app, "framestats", check=False)
+                    gfx = self.adb("shell", "dumpsys", "gfxinfo", self.app_under_test, "framestats", check=False)
                     (self.out / f"{label}-gfxinfo.txt").write_bytes(gfx.stdout)
                 elif full_capture is not None:
                     pauses = spec.get("inter_key_ms", []) if spec is not None else [0] * (len(keys) - 1)
@@ -444,7 +466,7 @@ class Tv:
                     require(after_size == before_size, "After screenshot missing or display changed during recording")
                     result = visual.analyze_video(video, spec, brackets, before_size, command)
                 except (CheckError, ImportError, OSError, ValueError) as exc:
-                    result = {"status": "inconclusive", "coverage_errors": [str(exc)], "checks": []}
+                    result = {"status": "inconclusive", "coverage_errors": [error_detail(exc, self.reuse_installed)], "checks": []}
                 if not reset.returncode and not gfx.returncode:
                     result["hwui_diagnostic"] = visual.hardware_frames(decoded(gfx.stdout))
                 actual_failures = {check["id"] for check in result["checks"] if check["status"] == "failed"}
@@ -462,16 +484,21 @@ class Tv:
                         "visual": visual_results}
         return {"id": case_id, "status": "passed", "steps": len(case["steps"]), "visual": visual_results}
 
-    def run_app(self, cases, apk, package):
-        require(self.report.get("armv7_jni") == "passed", "Prove the ARMv7 runtime before app testing")
-        self.report["apk_sha256"] = file_hash(apk)
-        badging = decoded(command([self.args.aapt, "dump", "badging", str(apk)]).stdout)
-        require(re.search(rf"^package: name='{re.escape(package)}' ", badging, re.M),
-                "Fixture package does not match the chosen runtime test mode")
-        component = leanback_component(badging, package)
-        self.report["apk_version_code"] = re.search(r"versionCode='(\d+)'", badging)[1]
+    def require_installed_fixture(self, package, expected_sha256, previous_user=None):
+        user = self.shell("am", "get-current-user")
+        require(re.fullmatch(r"[0-9]+", user) and (previous_user is None or user == previous_user),
+                "Android user changed or could not be verified")
+        path = installed_base_path(self.shell("pm", "path", "--user", user, package))
+        result = self.shell("toybox", "sha256sum", shlex.quote(path), timeout=45)
+        digest = re.fullmatch(r"([a-f0-9]{64}) +" + re.escape(path), result)
+        require(digest and digest[1] == expected_sha256,
+                "Installed base APK SHA-256 differs from the authorized fixture")
+        return user
+
+    def launch_fresh_app(self, apk, package, component):
         self.install(apk, package)
         self.installed_app = package
+        self.app_under_test = package
         self.started = int(self.shell("date", "+%s"))
         self.record("app.launch")
         # The TV launcher opens a component explicitly. A launcher filter need not declare DEFAULT.
@@ -487,16 +514,45 @@ class Tv:
         require(bool(poll(15, lambda: self.shell("pidof", package, check=False))),
                 "Fixture process did not stay up after launch")
         self.report["app_launch"] = "passed"
+
+    def run_app(self, cases, apk, package):
+        require(self.report.get("armv7_jni") == "passed", "Prove the ARMv7 runtime before app testing")
+        apk_sha256 = file_hash(apk)
+        self.report["apk_sha256"] = apk_sha256
+        badging = decoded(command([self.args.aapt, "dump", "badging", str(apk)]).stdout)
+        package_line = re.search(rf"^package: name='{re.escape(package)}' versionCode='([0-9]+)'", badging, re.M)
+        require(package_line, "Fixture package or version does not match the chosen runtime test mode")
+        component = leanback_component(badging, package)
+        self.report["apk_version_code"] = package_line[1]
+        installed_user = None
+        if self.reuse_installed:
+            require(package == PACKAGE and cases, "Reuse requires private Apple Music scenarios")
+            require(abi_set(apk) == {"armeabi-v7a"}, "APK native libraries do not match the expected ABI set")
+            require(file_hash(apk) == apk_sha256, "Authorized fixture changed during identity validation")
+            installed_user = self.require_installed_fixture(package, apk_sha256)
+            require(bool(self.shell("pidof", package, check=False)),
+                    "Prepare the real app and its starting screen before resuming")
+            self.app_under_test = package
+            self.started = int(self.shell("date", "+%s"))
+            self.report["installed_apk_sha256"] = apk_sha256
+            self.record("app.resume.verified")
+        else:
+            self.launch_fresh_app(apk, package, component)
         synthetic = package == SYNTHETIC_VISUAL
         if synthetic:
             visual.warm_up_synthetic(self)
         for case in cases:
             result = self.run_case(case, SYNTHETIC_VIOLATIONS if synthetic else None)
             self.report["cases"].append(result)
+            if self.reuse_installed and result["status"] == "skipped":
+                raise CheckError("A resumed scenario precondition remained unverified")
             # The synthetic cases share a TV session. New guards remain mandatory, but a
             # recording defect alone does not invalidate a verified semantic end state.
             if result["status"] == "failed" and not (synthetic and result.get("reason") == "visual evidence failed"):
                 break
+        if installed_user is not None:
+            self.require_installed_fixture(package, apk_sha256, previous_user=installed_user)
+            self.report["app_resume"] = "verified"
         self.capture("app-final", self.ui())
         require(bool(self.shell("pidof", package, check=False)), "Fixture process exited")
         require(not any(result["status"] == "failed" for result in self.report["cases"]),
@@ -509,10 +565,11 @@ class Tv:
             return
         full = self.adb("logcat", "-d", "-v", "epoch", "-b", "main", "-b", "system",
                         "-b", "crash", "-b", "events", timeout=20)
-        (self.out / "logcat.txt").write_bytes(full.stdout)
-        self.report["crash_signals"] = crash_signals(decoded(full.stdout), self.started, self.installed_app)
+        if not self.reuse_installed:
+            (self.out / "logcat.txt").write_bytes(full.stdout)
+        self.report["crash_signals"] = crash_signals(decoded(full.stdout), self.started, self.app_under_test)
         require(not self.report["crash_signals"], "App crash or ANR detected")
-        if self.report["app_launch"] == "passed":
+        if self.report["app_launch"] == "passed" or self.report.get("app_resume") == "verified":
             require((self.out / "app-final.png").is_file(), "Final app screenshot missing")
 
     def close(self):
@@ -525,7 +582,7 @@ class Tv:
                     self.owned.kill()
                     self.owned.wait(timeout=5)
         else:
-            # The preflight check requires a fresh package. Only remove this run's installs.
+            # Remove only this run's installs. In reuse mode the Apple Music fixture is prepared externally.
             if self.installed_app:
                 self.adb("uninstall", self.installed_app, timeout=20)
             if self.installed_probe:
@@ -551,6 +608,8 @@ def main():
     parser.add_argument("--apk", type=Path, help="Authorized signed private Apple Music fixture")
     parser.add_argument("--synthetic-visual-apk", type=Path, help="Signed repository-owned visual fixture for public CI")
     parser.add_argument("--scenario", type=Path, help="Private declarative scenario JSON")
+    parser.add_argument("--reuse-installed", action="store_true",
+                        help="Resume a privately prepared app with the identical --apk on an already running emulator")
     parser.add_argument("--full-case-video", action="store_true",
                         help="Record each complete private multi-step case in a separate contextual pass")
     parser.add_argument("--avd", help="Launch and wipe a dedicated, disposable test AVD")
@@ -570,6 +629,9 @@ def main():
             return 0
         require(args.out and args.probe_apk, "--out and --probe-apk are required")
         require(args.scenario is None or args.apk is not None, "--scenario requires --apk")
+        require(not args.reuse_installed or (args.apk is not None and args.scenario is not None and not args.avd
+                                             and args.synthetic_visual_apk is None),
+                "--reuse-installed requires --apk and --scenario on an already running private emulator")
         require(not (args.apk and args.synthetic_visual_apk), "Select one app fixture per runtime test")
         require(not args.full_case_video or (args.apk is not None and args.scenario is not None),
                 "--full-case-video requires --apk and --scenario")
@@ -581,16 +643,22 @@ def main():
         require(repo != out and repo not in out.parents, "Evidence directory must be outside the repository")
         scenario = SYNTHETIC_SCENARIO if args.synthetic_visual_apk else args.scenario
         cases = load_scenarios(scenario) if scenario else []
+        if args.reuse_installed:
+            require(any(check["node"].get("package") == PACKAGE
+                        and set(check["node"]) & {"resource-id", "content-desc", "text"}
+                        for check in cases[0]["preconditions"]),
+                    "First resumed case needs a concrete Apple Music starting-screen guard")
         recording = args.full_case_video or any("visual" in step for case in cases for step in case["steps"])
         out.mkdir(mode=0o700)
     except (CheckError, OSError, ValueError) as exc:
-        print(f"TV harness configuration error: {exc}", file=sys.stderr)
+        print(f"TV harness configuration error: {error_detail(exc, args.reuse_installed)}", file=sys.stderr)
         return 2
 
     report = {
         "started_utc": datetime.now(timezone.utc).isoformat(), "serial": args.serial,
         "status": "failed", "armv7_jni": "not-run", "app_launch": "not-run", "cases": [],
         "app_kind": "synthetic-visual" if args.synthetic_visual_apk else "private-apple-music" if args.apk else "none",
+        "app_mode": "reuse-installed" if args.reuse_installed else "fresh" if args.apk or args.synthetic_visual_apk else "none",
         "evidence_mode": "full-case-video" if args.full_case_video else "isolated-steps" if recording else "functional",
         "requested_cases": [case["id"] for case in cases],
     }
@@ -609,25 +677,30 @@ def main():
                         tv.run_app(cases, args.apk, PACKAGE)
                 elif args.apk:
                     tv.run_app(cases, args.apk, PACKAGE)
-            except (CheckError, ImportError, OSError, ValueError, subprocess.TimeoutExpired) as exc:
-                failures.append(str(exc))
+            except (CheckError, ImportError, OSError, ValueError, BadZipFile, subprocess.TimeoutExpired) as exc:
+                failures.append(error_detail(exc, args.reuse_installed))
             finally:
                 try:
                     tv.diagnostics()
                 except (CheckError, OSError) as exc:
-                    failures.append(str(exc))
+                    failures.append(error_detail(exc, args.reuse_installed))
                 try:
                     tv.close()
                 except (CheckError, OSError, subprocess.TimeoutExpired) as exc:
-                    failures.append(f"Emulator cleanup failed: {exc}")
+                    failures.append(f"Emulator cleanup failed: {error_detail(exc, args.reuse_installed)}")
     except (CheckError, OSError) as exc:
-        failures.append(str(exc))
+        failures.append(error_detail(exc, args.reuse_installed))
     if failures:
         report["errors"] = failures
     else:
         report["status"] = "passed"
-    (out / "result.json").write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
-    print(f"Android TV harness {report['status']}. Evidence: {out / 'result.json'}")
+    try:
+        (out / "result.json").write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
+    except OSError as exc:
+        print(f"TV harness could not record results: {error_detail(exc, args.reuse_installed)}", file=sys.stderr)
+        return 1
+    evidence = "result.json in the private output directory" if args.reuse_installed else out / "result.json"
+    print(f"Android TV harness {report['status']}. Evidence: {evidence}")
     return 1 if failures else 0
 
 
