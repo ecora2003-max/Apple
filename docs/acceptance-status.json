@@ -607,12 +607,31 @@
       "requirement": "Installation/Update mit vorgesehenem Signaturzertifikat",
       "acceptance": "Upgrade kompatibel, keine unnötige Deinstallation; Signatur und Version verifiziert",
       "packages": "P10",
-      "evidence_level": "static-only",
-      "evidence_note": "decision-notes/integration.md",
+      "evidence_level": "real-install-and-signature-partial-upgrade-pending",
+      "evidence_note": "decision-notes/drive-oidc-runtime.md",
       "actual_app_runtime": "pending",
       "visual_runtime": "not-primary",
       "philips": "pending",
-      "runs": []
+      "runs": [
+        {
+          "kind": "real-app",
+          "status": "partial",
+          "verifies": [],
+          "apk_sha256": "1d847db46ee8268d7a9efb1990ff27b70c0ae09279f8e6697b34ab80655b9644",
+          "device": "Google TV API 34 / x86 KVM with confirmed ARMv7 JNI",
+          "evidence": "https://github.com/ecora2003-max/Apple-TV-Tests/actions/runs/46334513512",
+          "observed": "Fresh W17 install, signature, version, Leanback launch. No actual predecessor upgrade."
+        },
+        {
+          "kind": "real-app",
+          "status": "partial",
+          "verifies": [],
+          "apk_sha256": "5fa7a520805bebc2ef51762958baf87644c84cebaef0d5f1c07f024410eae044",
+          "device": "Google TV API 34 / x86 KVM with confirmed ARMv7 JNI",
+          "evidence": "https://github.com/ecora2003-max/Apple-TV-Tests/actions/runs/46337515094",
+          "observed": "Fresh W18 installation with installed base-byte SHA and signature; no actual predecessor upgrade or Philips."
+        }
+      ]
     },
     {
       "id": "R02",
