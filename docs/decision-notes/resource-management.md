@@ -1,0 +1,32 @@
+# Ressourcensteuerung und überprüfbare Artefaktablage
+
+Stand 30.11.2026 nach Welle 14. Bezug [AGENTS.md § 5.4](../../AGENTS.md#54-ressourcen-und-ablage) und [Wiederaufnahmestand](../RESUME.md).
+
+## Betrieb und Exklusivzugriff
+
+- Bei der Messung vor W15 waren auf dem 20-GiB-Workspace rund 1,6 GiB und unter `/tmp` rund 1,6 GiB frei. Der Prozess hatte Zugriff auf neun logische CPUs. Die Hostlast lag bei 24,61 / 14,60 / 8,91, von 10,2 GB RAM waren 3,51 GB verfügbar. Es gab keinen Swap und kein `/dev/kvm`. `/dev/shm` belegt RAM. Die Prozessliste war je Ausführung isoliert und erlaubte keine globale Aussage über Leerlauf. Offene Build- und Geräteaufträge deshalb zusätzlich mit den verantwortlichen Agenten abgleichen.
+- Zum Zeitpunkt der Messung belegten der Referenz-/Ausgangsbaum etwa 4.666 MiB, die privaten Build-Arbeitsdateien 3.959 MiB (davon der aktive W14-Arbeitsordner 287 MiB) und die gemeinsam verwendete Toolchain 331 MiB. Der zusammengeführte W14-Build ist inzwischen auf `86351738f98cef4019d08d4e5794c2aeef631167` veröffentlicht. Freien Platz vor dem nächsten Build erneut messen. Der W14-Owner verwaltet seine Zwischenprodukte. Diese Prüfung entfernte keine Projektdatei.
+- Führe im gemeinsamen privaten Arbeitsbereich eine Liste der ausstehenden und aktiven schweren Aufträge mit Owner, Eingabe-Commit oder Fixture-Hash, Arbeitsbereich, benötigter Ressource und geplantem Freigabepunkt. Verwende einen gemeinsamen Build-Lock, wenn mehrere Agenten den Integrationsbuild starten können. `flock -n -E 75 "$PRIVATE_LEASE_DIR/integration.lock" <build-befehl>` beendet einen konkurrierenden Start mit Status 75. Behalte den Lock bis zum geprüften Output oder dokumentierten Fehler. Derselbe Lock war im Test aus einer unabhängigen Ausführung belegt und sofort nach Freigabe wieder nutzbar. Den ADB-Lock des [Harness](../ANDROID_TV_TESTING.md) je Emulator zusätzlich beachten. Für private CI gilt das vorhandene Workflow-Concurrency-Limit.
+- GitHub bietet eine nachgewiesene KVM-Umgebung für die öffentliche synthetische TV-Sonde. Die acht geprüften Branch-Läufe waren abgeschlossen, zuletzt [46325438095](https://github.com/ecora2003-max/Apple/actions/runs/46325438095). Daraus folgt keine Aussage über private CI-Kapazität. Für den privaten App-Lauf den [autorisierten CI-Ablauf](../../tools/private-tv-ci/README.md) mit einem privaten Release-Asset oder einen dedizierten lokalen KVM-Emulator verwenden. Planung und statische Prüfungen können bis dahin weiterlaufen. [Lokale Emulator-Diagnose](runtime-next.md)
+
+## Ablage und Transfer
+
+| Inhalt | Ziel und Prüfung |
+| --- | --- |
+| Eigener Quellcode, Harness, freigegebene synthetische Fixtures und kleine unbedenkliche Ergebnisse | GitHub, nach Prüfung von Herkunft und Inhalt. Bei öffentlichen Videos nur unbedenkliche synthetische Frames und Zeitreihen verwenden. |
+| App-nahe Video-/Bildnachweise, Messdaten und Diagnosen oder umfangreiche Build-Zwischenstände mit Wiederaufnahmewert | Autorisierter privater Apple-Music-Ordner. Die Unterordner `Testvideos`, `Messdaten` und `Diagnosen und Build-Archiv` wurden mit erwarteter Elternzuordnung und Eigentümerzugriff bestätigt. |
+| Signierte TV-APK | Separat nach Abschnitt 4 in den autorisierten privaten Apple-Music-Ordner. Einen Build erst bei erfüllter Abnahme als Release bezeichnen. |
+| Schlüssel, Zugangsdaten und konto- oder personenbezogene Inhalte | Geschützt am jeweils autorisierten Ort halten. Für veröffentlichungsfähige Ergebnisse unbedenkliche Daten verwenden. |
+
+Erfasse lokal vor dem Upload `stat`-Dateigröße, `sha256sum`, Name, Eingabefassung oder Git-Commit, Testart und erwarteten Inhalt. Prüfe Metadaten des Zielordners und der neu hochgeladenen Datei. Lade die Originalbytes über die authentifizierte Dateireferenz in eine frische private Datei, kontrolliere erneut Größe und SHA-256 und nutze bei zwei verfügbaren Dateien zusätzlich `cmp`. Trage Transferstatus und Nachweis ins Manifest ein. Erst bei erfolgreichem Rückabruf ist die Ablage als Wiederherstellung belegt. Befehls- und Testausgaben prüfen, ohne Bearer-Links, private Pfade oder personenbezogene Rohdaten zu protokollieren.
+
+## Synthetischer Transfer- und Frame-Nachweis
+
+Ein eigens erzeugter FFmpeg-Clip hat 160 × 90 Pixel bei 24 Bildern/s. FFmpeg dekodierte 36 Bilder. Eine weiße 24 × 24-Markierung lag je zwölf Frames bei X = 16, 64 und 112. Der erwartete Zeitstempel `Frame / 24` stimmte für jedes Bild. Die größte beobachtete Bildlücke betrug 41,667 ms. `ffprobe` gab nach dem Rückabruf dieselben Zeitstempel aus. Clip und Messmanifest wurden privat jeweils neu hinzugefügt, der Elternordner, Eigentümerzugriff und die erwartete Größe wurden zurückgelesen. Der authentifizierte Rohabruf beider Dateien war bytegleich.
+
+| Datei | Bytes | SHA-256 |
+| --- | ---: | --- |
+| `Synthetischer Transfer-Pruefclip.mp4` | 2.692 | `3ed3e3e0b05e035ff3fb2327892f6bc9d78589c6d88b5737f7d5dce9c90e5a93` |
+| `Synthetischer Transfer-Messnachweis.json` | 6.808 | `8d30dfdef4dd22c311d0ae3071cb29407c690b105d58426583b7d2a8af606759` |
+
+Die Transfer- und Messprüfung enthält ausschließlich synthetische Testdaten. Apple-Music-App-, Video- und Philips-Abnahmen wurden dadurch nicht ausgeführt.

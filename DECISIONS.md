@@ -184,6 +184,8 @@ Die Anhänge erfassen die Änderungen nach `4a8b3f8`. Ihr Prüfstand bezieht sic
 | NAV-081 | Kategorien in explizitem TV-Verschiebemodus über die tatsächlichen Lazy-Slots und den nativen Drag-Callback; originale Checkbox und Fertig-Aktion behalten. | [P7 Kategorien](docs/decision-notes/p7-next.md#p7--kategorien-umordnen); SDK, Original-DEX-Vertrag; tatsächlicher Entwurf und Bewegung offen. |
 | NAV-082 | Diagnose-Lesemodus an den tatsächlichen nativen ScrollState, SDK-Linked-App-ID nur im Original-Editzustand binden; nativen Widerruf nicht automatisieren. | [P8 Diagnose/SDK](docs/decision-notes/p8-diagnostics-linked-apps.md); JVM/SDK/DEX, Account-/Geräteabnahme offen. |
 
+| NAV-083 | Ressourcen-Leases für gemeinsamen Integrationsbuild und ADB; GitHub für eigene unbedenkliche Dateien, private Drive-Ablage für geschützte und große Artefakte, Integritäts- und Rückabrufprüfung vor lokaler Bereinigung. | [Ressourcen und Transfer](docs/decision-notes/resource-management.md); nachgewiesene flock-Konkurrenz/Reacquire, 2 private byteidentische Transfers und 36 synthetische FFmpeg-Frames; keine App-Abnahme. |
+
 ## Pflege
 
 Die [Arbeitsanweisung](AGENTS.md#5-entscheidungsregister-und-parallele-änderungen) regelt die Integration. Ein neuer Eintrag erhält eine fortlaufende `NAV-xxx`-ID und einen Indexeintrag. Status, Bezugsstand, Codepfade und Methoden, Begründung und verworfene Optionen, Abhängigkeiten, Sonderfälle sowie konkrete Nachweise sind Pflicht. Bei Ablösung bleiben beide IDs auffindbar und verweisen aufeinander. Für Änderungen am selben Beschluss werden der bestehende Eintrag und sein Bezugsstand aktualisiert, solange die Entscheidung weitergilt.
