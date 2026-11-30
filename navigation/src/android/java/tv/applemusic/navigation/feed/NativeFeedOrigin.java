@@ -135,8 +135,12 @@ final class NativeFeedOrigin {
     void restored(Frame frame) { point.restored(frame); }
 
     Watch watch(View view, Runnable changed) {
+        return watch(view, changed, null);
+    }
+
+    Watch watch(View view, Runnable changed, Runnable windowFocusLost) {
         if (view == null) return null;
-        Watch watch = new Watch(view, changed);
+        Watch watch = new Watch(view, changed, windowFocusLost);
         watchers.add(watch);
         view.addOnAttachStateChangeListener(watch);
         if (view.isAttachedToWindow()) watch.onViewAttachedToWindow(view);
@@ -151,10 +155,14 @@ final class NativeFeedOrigin {
         ViewTreeObserver observer;
         boolean known, shown;
 
-        Watch(View view, Runnable changed) {
+        Watch(View view, Runnable changed, Runnable windowFocusLost) {
             this.view = view;
             this.changed = changed;
-            windowFocus = focused -> { check(); if (focused) changed.run(); };
+            windowFocus = focused -> {
+                if (!focused && windowFocusLost != null) windowFocusLost.run();
+                check();
+                if (focused) changed.run();
+            };
         }
 
         void check() {

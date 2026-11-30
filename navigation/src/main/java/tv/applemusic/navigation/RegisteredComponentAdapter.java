@@ -162,6 +162,12 @@ public final class RegisteredComponentAdapter implements FocusController.Adapter
         return binding != null && bindings.get(binding.key) == binding;
     }
 
+    /** Read-only native identity check for a diagnostic observation. */
+    boolean hasCurrentControl(NavigationGraph.Key key, Control expected) {
+        Binding actual = bindings.get(key);
+        return actual != null && actual.control == expected && expected.usable();
+    }
+
     /** Called by the actual holder/View/Compose focus callback (not on simulated focus). */
     public void nativeFocused(Binding binding, String route, String scope) {
         if (!focus.ownsAdapter(this) || !isCurrent(binding)

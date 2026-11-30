@@ -288,6 +288,19 @@ public final class WindowRouteCoordinator {
                 && handle.graph.available(session.focus().logicalFocus()) != null;
     }
 
+    public enum ContentEntryState { ABSENT, READY, FOCUSED }
+
+    /** Read-only inspection of the exact declared initial content entry and its current native binding. */
+    public ContentEntryState inspectContentEntry(Handle handle, Key key, RegisteredComponentAdapter.Control control) {
+        if (!isVisibleRegion(handle) || handle.zone != Zone.CONTENT || handoff != null
+                || !handle.exits.initialTopEntry || !handle.entry.equals(key)
+                || !handle.adapter.hasCurrentControl(key, control)) return ContentEntryState.ABSENT;
+        FocusController focus = session.focus();
+        boolean focused = ownsInput(handle) && !focus.hasPendingFocus()
+                && key.equals(focus.confirmedFocus()) && key.equals(nativeKey());
+        return focused ? ContentEntryState.FOCUSED : ContentEntryState.READY;
+    }
+
     /** Read-only inspection for the private toolbar diagnostic build. */
     public static final class TopInputSnapshot {
         public enum Edge { NOT_APPLICABLE, STOP, TOP, OTHER_REGION }

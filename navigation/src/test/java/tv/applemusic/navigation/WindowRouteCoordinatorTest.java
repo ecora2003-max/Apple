@@ -11,6 +11,7 @@ import tv.applemusic.navigation.NavigationGraph.Direction;
 import tv.applemusic.navigation.NavigationGraph.Key;
 import tv.applemusic.navigation.NavigationGraph.Layout;
 import tv.applemusic.navigation.NavigationGraph.Node;
+import tv.applemusic.navigation.WindowRouteCoordinator.ContentEntryState;
 import tv.applemusic.navigation.WindowRouteCoordinator.TopInputSnapshot;
 import tv.applemusic.navigation.compose.ComposeTabRow;
 import tv.applemusic.navigation.mode.ViewportReadingMode;
@@ -115,6 +116,7 @@ public final class WindowRouteCoordinatorTest {
         freshPressUsesLiveFocusAndRespectsNativeHandoff();
         focusAmbiguityInOneRegionPreventsAnotherFromAcquiring();
         observesDeclaredTopOrdinalAndActualNativeConfirmation();
+        observesOnlyCurrentNativeContentEntry();
         staleHandlesAndNativeHandoff();
         suspendedWindowCannotRunPendingNativeAction();
         explicitDetailEntryAndModalRestore();
@@ -437,6 +439,46 @@ public final class WindowRouteCoordinatorTest {
         w.regions.remove(orig);
         check(w.regions.setNativeInput(h, false) && w.regions.ownsInput(h), "exact handoff owner resumes");
         move(w, Direction.UP, false, replacement.key("new-tab"));
+    }
+
+    private static void observesOnlyCurrentNativeContentEntry() {
+        Window w = new Window();
+        Region top = new Region(w, "top", "tabs", "new");
+        Region main = new Region(w, "new", "shelf", "first", "later");
+        WindowRouteCoordinator.Handle toolbar = w.regions.registerTop(
+                top.graph(Layout.HORIZONTAL, "new"), top.adapter, top.key("new"));
+        top.nativeFocus("new", toolbar);
+        Key first = main.key("first");
+        Control control = main.controls.get(first);
+        WindowRouteCoordinator.Handle content = w.regions.registerContent(main.graph(Layout.HORIZONTAL, "first"),
+                main.adapter, first, WindowRouteCoordinator.Exits.none());
+        check(w.regions.inspectContentEntry(content, first, control) == ContentEntryState.READY,
+                "bound native first action is ready before any request");
+        check(control.requests == 0 && main.positioned == null, "observing the entry performs no work");
+        check(w.regions.inspectContentEntry(content, first, new Control(w)) == ContentEntryState.ABSENT,
+                "the stable key cannot certify a different native control");
+        check(w.regions.inspectContentEntry(content, main.key("later"), main.controls.get(main.key("later")))
+                == ContentEntryState.ABSENT, "a mounted later item cannot certify the starting entry");
+
+        control.pending = true;
+        check(w.session.focus().move(Direction.DOWN, false), "request the registered first action");
+        check(w.regions.inspectContentEntry(content, first, control) == ContentEntryState.READY,
+                "an outstanding request is not native focus confirmation");
+        w.focus(control);
+        main.adapter.completeFocus(main.bindings.get(first), control.lastRequest, true);
+        w.regions.focused(content, first);
+        check(w.regions.inspectContentEntry(content, first, control) == ContentEntryState.FOCUSED,
+                "the exact live binding uniquely confirms native focus");
+        top.controls.get(top.key("new")).alsoFocused = true;
+        check(w.regions.inspectContentEntry(content, first, control) == ContentEntryState.READY,
+                "conflicting native focus never confirms the entry");
+        top.controls.get(top.key("new")).alsoFocused = false;
+        main.adapter.unbind(main.bindings.get(first));
+        check(w.regions.inspectContentEntry(content, first, control) == ContentEntryState.ABSENT,
+                "recycling invalidates the diagnostic entry even before model replacement");
+        w.regions.remove(content);
+        check(w.regions.inspectContentEntry(content, first, control) == ContentEntryState.ABSENT,
+                "removed navigation owner is no longer eligible");
     }
 
     private static void suspendedWindowCannotRunPendingNativeAction() {

@@ -30,11 +30,15 @@ import tv.applemusic.navigation.NavigationGraph.Key;
 import tv.applemusic.navigation.NavigationHistory.Frame;
 import tv.applemusic.navigation.RegisteredComponentAdapter;
 import tv.applemusic.navigation.WindowRouteCoordinator;
+import tv.applemusic.navigation.diagnostics.NewEntryTrace;
+import tv.applemusic.navigation.diagnostics.NewEntryTrace.Kind;
+import tv.applemusic.navigation.diagnostics.TopNavigationTrace;
 import tv.applemusic.navigation.feed.EditorialShelfOrder.Section;
 import tv.applemusic.navigation.feed.NewEditorialShelfOwner.Heading;
 import tv.applemusic.navigation.feed.NewEditorialShelfOwner.ListBinding;
 import tv.applemusic.navigation.feed.NewEditorialShelfOwner.Row;
 import tv.applemusic.navigation.host.AndroidWindowNavigation;
+import tv.applemusic.navigation.host.NativeComposeControl;
 import tv.applemusic.navigation.position.PositionController;
 
 /** Coordinates consecutive proven shelves in the same original New lazy list. */
@@ -46,6 +50,7 @@ final class NewEditorialPage extends NewEditorialShelfOwner.Lifecycle {
     private final Object state;
     private final Method revealSection;
     private final NativeFeedOrigin origin;
+    private final NewEntryTrace entryTrace = TopNavigationTrace.enabled() ? new NewEntryTrace() : null;
     private final NavigableMap<Integer, Shelf> shelves = new TreeMap<>();
     private final Map<String, Shelf> registered = new LinkedHashMap<>();
     private Map<Object, Integer> indexes = Collections.emptyMap();
@@ -134,7 +139,8 @@ final class NewEditorialPage extends NewEditorialShelfOwner.Lifecycle {
     }
 
     @Override void attached() {
-        if (origin != null) visibility = origin.watch(view.get(), this::post);
+        if (origin != null) visibility = origin.watch(view.get(), this::post,
+                entryTrace == null ? null : entryTrace::clear);
         post();
     }
 
@@ -155,7 +161,11 @@ final class NewEditorialPage extends NewEditorialShelfOwner.Lifecycle {
         posted = true;
         handler.post(() -> {
             posted = false;
-            reconcile();
+            try {
+                reconcile();
+            } finally {
+                if (entryTrace != null) inspectEntryTrace();
+            }
         });
     }
 
@@ -272,6 +282,30 @@ final class NewEditorialPage extends NewEditorialShelfOwner.Lifecycle {
         return row != null && row.usable();
     }
 
+    private void inspectEntryTrace() {
+        try {
+            Activity window = activity.get();
+            View surface = view.get();
+            if (!live || regions == null || handle == null || window == null || !window.hasWindowFocus()
+                    || surface == null || !surface.isShown() || !surface.isAttachedToWindow()
+                    || !hasInitialEntry(surface)) {
+                entryTrace.clear();
+                return;
+            }
+            Shelf shelf = shelves.firstEntry().getValue();
+            ListBinding list = shelf.current();
+            Key key = shelf.model.entry();
+            Heading heading = shelf.heading(list);
+            Row row = list.mounted.get(key);
+            NativeComposeControl control = heading != null ? heading.control : row == null ? null : row.control;
+            Kind kind = heading != null ? Kind.HEADING : Kind.CARD;
+            entryTrace.update(regions.inspectContentEntry(handle, key, control), kind, control);
+        } catch (RuntimeException staleBinding) {
+            // Observation never interrupts the native lifecycle or changes input state.
+            entryTrace.clear();
+        }
+    }
+
     private boolean knows(Key key) {
         for (Shelf shelf : shelves.values()) {
             if (key.equals(shelf.model.heading) || shelf.model.cards.contains(key)) return true;
@@ -326,6 +360,7 @@ final class NewEditorialPage extends NewEditorialShelfOwner.Lifecycle {
     }
 
     private void closeGraph() {
+        if (entryTrace != null) entryTrace.clear();
         if (pending != null) pending.finish(false);
         if (handle != null) regions.remove(handle);
         for (Shelf shelf : shelves.values()) {
