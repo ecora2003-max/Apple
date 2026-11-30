@@ -1,6 +1,6 @@
 # Implementierungsstand
 
-**Stand 30.11.2026 – kombinierte neunzehnte Integrationswelle statisch geprüft, tatsächliche W17-Installation/Start und Kontextvideos ausgeführt, vollständige Laufzeitabnahme offen.** Die TV-/ARMv7-Laufzeitsonde auf GitHub ist erfolgreich. Die neu integrierten Teilowner sind nicht mit vollständiger Routenabdeckung oder Freigabe gleichzusetzen.
+**Stand 30.11.2026 – kombinierte neunzehnte Integrationswelle statisch geprüft, tatsächliche W17/W18/W19-Installation/Start und Kontextvideos ausgeführt, vollständige Laufzeitabnahme offen.** Die TV-/ARMv7-Laufzeitsonde auf GitHub ist erfolgreich. Die neu integrierten Teilowner sind nicht mit vollständiger Routenabdeckung oder Freigabe gleichzusetzen.
 
 ## W17-Laufzeitfortsetzung (NAV-102)
 
@@ -12,6 +12,8 @@
 - P5 Live-Provider-/Karten-Emit-Originalbedingungen und P7 native Crop-/Save-/Profilpfade geprüft. Keine ungenutzten Scheinziele oder ungeprüften Crop-Key-Handler in die Produktion übernommen. P6 Press-/Provenienz-Modell bleibt Test-only. NAV-111–113.
 - NAV-114: separate U19-Emulator-Upgradefixture von W19 mit ausschließlich Manifest-Code 1622 statt 1614 und unverändertem Versionsnamen. Signed SHA `2dc8fef669c7f8b7db5aa6e5c0a709028fd33ce56c6d75b9c0a0c670d3780beb`, 94.958.056 Bytes; exakter TV.7-Signer und alle W19-Nutzdaten/ZIP-Kompression außer Manifest/Signatur, Android-XML- und Alignment-Prüfung. Bytegleicher unsigned Neuaufbau und authentifizierter privater Rückabruf bestanden. Keine Upgrade- oder Release-Abnahme.
 - W19-Realtest [46338921251](https://github.com/ecora2003-max/Apple-TV-Tests/actions/runs/46338921251) bestanden für tatsächliche Installation/Start/KVM/JNI/Hash, kein Crash/ANR; 218 Frames, native Beobachtung Source19/Guard18, 0 Eingaben. 19 Java- und 8 Python-Vorabgruppen grün. U19 bleibt separat nur Eigentümer, konkreter Upgrade-Workflow in Arbeit. Keine fachliche Navigation nachgewiesen.
+
+- NAV-115: nativer paginierter Künstlerraum mit geladenen Stationszeilen, bedingtem Retry, stabiler Originalmodell-ID und fragmentseitigem Epoxy-Lifecycle. 27 vollständige Methoden in W18 und beiden W19-APKs geprüft, zwei Negativkontrollen. Kein neuer Owner oder realer Rückkehrnachweis.
 
 ## Neunzehnte Integrationswelle (P5–P7)
 

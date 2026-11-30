@@ -1,6 +1,6 @@
 # Wiederaufnahmestand
 
-**Stand 30.11.2026 mit Integrationswelle 17.** Der Gesamtplan P0–P10 ist in Arbeit. Die Abnahme der tatsächlichen App und des Philips steht bei **0/52**. Arbeitsregeln, fachliche Anforderungen, Architekturentscheidungen und Nachweise stehen in den verlinkten Quellen. [AGENTS.md](../AGENTS.md) · [Spezifikation](APPLE-MUSIC-TV-SPEZIFIKATION.md) · [Entscheidungsregister](../DECISIONS.md) · [Implementierungsstand](IMPLEMENTATION_STATUS.md) · [Abnahmematrix](acceptance-status.json)
+**Stand 30.11.2026 mit Integrationswelle 19 und separater U19-Upgradefixture.** Der Gesamtplan P0–P10 ist in Arbeit. Die Abnahme der tatsächlichen App und des Philips steht bei **0/52**. Arbeitsregeln, fachliche Anforderungen, Architekturentscheidungen und Nachweise stehen in den verlinkten Quellen. [AGENTS.md](../AGENTS.md) · [Spezifikation](APPLE-MUSIC-TV-SPEZIFIKATION.md) · [Entscheidungsregister](../DECISIONS.md) · [Implementierungsstand](IMPLEMENTATION_STATUS.md) · [Abnahmematrix](acceptance-status.json)
 
 ## Verifizierter Stand
 
@@ -60,4 +60,8 @@ R01: Lokale vorherige TV.7-APK erneut unverändert statisch verifiziert: Package
 ## P10 und parallele Originalverträge
 
 P5 aktiver nativer Provider-/Requester-/Emit-Vertrag ergänzend statisch geprüft, passiver Positionsmapper (lokal `8c4f3a2`) bewusst nicht in Produktion: sichtbare Karte kann bei fehlender Startzeit/Typ ausbleiben. Crop-/Save-Originalpfad mit unverändertem W19 verglichen. P6 Press-Modell test-only. U19 separate private signierte Emulator-Upgradefixture (Code1622, VersionName7.0.0, SHA `2dc8fef669c7f8b7db5aa6e5c0a709028fd33ce56c6d75b9c0a0c670d3780beb`), nur Manifest-Code und Signatur verschieden; bytegleiche unsigned Reproduktion sowie vollständiger privater SHA-Rückabruf bestätigt. Keine Freigabe, kein Update. Lokale TV.7 als Ausgangspunkt und U19 separat geschützt, Prüfgate [P10](decision-notes/p10-tv7-upgrade.md).
-W19 echte Prüfung 46338921251 erfolgreich: keine Abstürze, 218 Frames/12,654 s, der ursprüngliche zweite XML-Blocker überwunden, aktuelle native Beobachtung Source19 (positives Sicherheitsveto, Subtyp noch offen), 0 Eingaben. Keine Wiederholung zum Umgehen. Runtime-Owner implementiert separaten R01-Upgrade-Fall und Safe-Evidence-Owner konkreten passiven Subtypnachweis. TV.7/U19 getrennte ACL nur vor geprüftem Lauf. Noch kein neuer Abnahmepass.
+W19 echte Prüfung 46338921251 (APK-Start, keine Routenabnahme) erfolgreich: keine Abstürze, 218 Frames/12,654 s, der ursprüngliche zweite XML-Blocker überwunden, aktuelle native Beobachtung Source19 (positives Sicherheitsveto, Subtyp noch offen), 0 Eingaben. Keine Wiederholung zum Umgehen. Runtime-Owner implementiert separaten R01-Upgrade-Fall und Safe-Evidence-Owner konkreten passiven Subtypnachweis. TV.7/U19 getrennte ACL nur vor geprüftem Lauf. Noch kein neuer Abnahmepass.
+
+TV.7 separat privat als `Apple Music TV.7.apk` gespeichert (97.950.913 Bytes, vollständiger authentifizierter Rückabruf SHA-256 wie oben). U19 und TV.7 zunächst nur Eigentümer-ACL; keine Freigabe vor geprüftem Szenario. Source-CI 46339351499 und Abnahmeinventar 46339351540 für U19-Quellprüfer bestanden; W19-Evidenzstand `ca72ede` mit Inventar 46339688208 publiziert.
+
+NAV-115: Paginierter Künstlerraum, 27 native Methoden in W18 und beiden W19-Paketen separat bestätigt. Nur real gebundene Stationsaktionen sowie sichtbarer Original-Retry; Ursprungshandoff noch offen. [P5](decision-notes/p5-paginated-station.md).
