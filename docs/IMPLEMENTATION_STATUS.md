@@ -1,11 +1,18 @@
 # Implementierungsstand
 
-**Stand 30.11.2026 – kombinierte siebzehnte Integrationswelle: statisch geprüft, Laufzeitabnahme der echten App offen.** Die TV-/ARMv7-Laufzeitsonde auf GitHub ist erfolgreich. Die neu integrierten Teilowner sind nicht mit vollständiger Routenabdeckung oder Freigabe gleichzusetzen.
+**Stand 30.11.2026 – kombinierte achtzehnte Integrationswelle: statisch geprüft, tatsächliche W17-Installation/Start und Kontextvideos ausgeführt, vollständige Laufzeitabnahme offen.** Die TV-/ARMv7-Laufzeitsonde auf GitHub ist erfolgreich. Die neu integrierten Teilowner sind nicht mit vollständiger Routenabdeckung oder Freigabe gleichzusetzen.
 
 ## W17-Laufzeitfortsetzung (NAV-102)
 
 - [Technische Übergabe in Issue #1](https://github.com/ecora2003-max/Apple/issues/1): synthetischer 50-Byte-Transfer per OIDC, Integrität, KVM-Device und Connector-Dispatcher nachweislich bestanden. Konkrete W17-Datei für das vorhandene Dienstkonto nur lesend freigegeben, keine öffentliche Bereitstellung; kein separates privates GitHub-Repository mehr erforderlich für diesen beschränkten Transportpfad.
 - [NAV-102](decision-notes/drive-oidc-runtime.md) trennt ephemere geschützte Verarbeitung und öffentliche numerische/abgeleitete Prüfergebnisse. Der [tatsächliche erste W17-Installations-/Startlauf 46334513512](https://github.com/ecora2003-max/Apple-TV-Tests/actions/runs/46334513512) bestand; KVM/API-34-Boot, ARMv7-JNI, APK-Installation, Leanback-Start, lebender Prozess und Crash-/ANR-Suche unabhängig im Job-Log bestätigt. Der [reale Kontextvideolauf 46334919790](https://github.com/ecora2003-max/Apple-TV-Tests/actions/runs/46334919790) bestätigte installierten SHA, echte Gast-KVM, App-Vordergrund, 1× und 93 Frames in 9,96 s (maximale Lücke 2,055 s), aber 0 Richtungstasten wegen unbestätigtem Guard. Kein dynamischer Navigationstest, 52 vollständige Abnahme-IDs unverändert; Upgrade offen.
+
+## Achtzehnte Integrationswelle (P5–P7)
+
+- [Quellstand `b1367bf`](https://github.com/ecora2003-max/Apple/commit/b1367bf622721c60b0e1d46697c32d594640f290), Tree `1b8cb4fe3b8e527fbfcb3a93cf680227a5f23baf`: drei neue native Modellbindungen, echte Fensterbesitz-/Restore-Gates und Schutz vor Fokusmehrdeutigkeit. NAV-103–106. 57 lokale JVM-Suiten, 14 synthetische ZIP-/Preflight-Tests und sechs Owner-Registry-Assertions bestanden. Alle drei Kandidaten unabhängig auf Quell-/Modell-Ebene geprüft.
+- W18 aus exakt gepinnter W17-Fixture in 88,845 s gebaut. Drei native DEX-Stufen, 202 Bridge-Deskriptoren, Kategorie/Pin/Modal-/Reflection-Vertrag, SDK/D8, vollständiger Payload-/CRC-/DEX-Integritätsvergleich, 25 unveränderte ARMv7-Libs und unverändertes Atmos-relevantes `classes3.dex`, 16-KiB-Alignment und kanonische Companion-Metadaten bestätigt. Unsigned SHA-256 `d8ec6df9de3ffff4f0889d9334e307976174dc193dd3b8c1c80f011e76cee3b8`.
+- W18-Testfixture mit demselben v3-Zertifikat signiert, 94.958.056 Bytes, SHA-256 `5fa7a520805bebc2ef51762958baf87644c84cebaef0d5f1c07f024410eae044`. Separate private Datei Apple Music TV W18.apk angelegt, Eigentümer-ACL sowie vollständigen authentifizierten Rückabruf (94.958.056 Bytes, exakt gleicher SHA-256) bestätigt. Noch keine reale W18-Prüfung oder Release.
+- [W17-Guard- und Crashdiagnose](decision-notes/drive-oidc-runtime.md#zweiter-realer-videolauf-guard--und-fehlerdiagnose) im Lauf 46335673320: echtes Java-/Prozess-Crashsignal bei später lebendem Prozess, keine Einordnung der Ursache, 109 Frames/13,088 s, 0 Richtungseingaben. Diagnose wird priorisiert. 52 vollständige Kriterien unverändert.
 
 ## Siebzehnte Integrationswelle (P5/P7/Infrastruktur)
 
