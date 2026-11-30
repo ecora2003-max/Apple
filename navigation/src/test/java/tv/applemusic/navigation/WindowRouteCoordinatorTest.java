@@ -102,6 +102,10 @@ public final class WindowRouteCoordinatorTest {
     }
 
     public static void main(String[] args) {
+        if (args.length == 1 && "--probe-classic-retry".equals(args[0])) {
+            probeClassicRetryRegistration();
+            return;
+        }
         topMainBottomRestoreExactOrigin();
         selectedTabIsNotFocusAndSearchOverride();
         staleHandlesAndNativeHandoff();
@@ -121,6 +125,36 @@ public final class WindowRouteCoordinatorTest {
         readingViewportKeepsOuterRegionsAndPressesIsolated();
         absentRegionBoundaryRequiresConfirmedNativeTarget();
         System.out.println("WindowRouteCoordinatorTest: cross-region model scenarios passed");
+    }
+
+    /** Characterizes W20 for a proposed asynchronous error overlay. Run only on explicit request. */
+    private static void probeClassicRetryRegistration() {
+        Window w = new Window();
+        Region room = new Region(w, "room", "room-items", "one");
+        WindowRouteCoordinator.Handle origin = w.regions.registerContent(room.graph(Layout.VERTICAL, "one"),
+                room.adapter, room.key("one"), exits(room, null));
+        room.nativeFocus("one", origin);
+        check(w.regions.setNativeInput(origin, true) && w.regions.ownsNativeInput(origin),
+                "setup: the original room holds an exact native handoff");
+        Region retry = new Region(w, "room-error", "retry-actions", "one");
+        w.regions.registerContent(retry.graph(Layout.VERTICAL, "one"), retry.adapter,
+                retry.key("one"), exits(retry, null));
+        check(w.regions.isRegistered(origin) && !w.regions.ownsNativeInput(origin)
+                        && !w.regions.setNativeInput(origin, false),
+                "W20 content publication displaced the original native handoff");
+        System.out.println("W20: registering a second content region displaces the original native handoff");
+
+        Window suspended = new Window();
+        Region toolbar = new Region(suspended, "toolbar", "tabs", "one");
+        WindowRouteCoordinator.Handle top = suspended.regions.registerTop(toolbar.graph(Layout.HORIZONTAL, "one"),
+                toolbar.adapter, toolbar.key("one"));
+        toolbar.nativeFocus("one", top);
+        check(suspended.regions.ownsInput(top) && suspended.regions.captureFocusedOrigin() != null,
+                "setup: the focused toolbar owns input");
+        suspended.session.suspend();
+        check(!suspended.regions.ownsInput(top) && suspended.regions.captureFocusedOrigin() != null,
+                "W20 still captures a focused origin in a suspended window");
+        System.out.println("W20: a suspended window can retain a confirmed, natively focused origin");
     }
 
     private static WindowRouteCoordinator.Exits exits(Region main, Key fixedDown) {

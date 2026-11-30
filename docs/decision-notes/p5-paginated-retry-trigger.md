@@ -22,3 +22,26 @@ Ein Companion-DEX allein erhält das native Tripel nicht. Der erforderliche Orig
 **Rückkehr zur Künstlerseite.** Die Error-View enthält keine Referenz auf die auslösende Künstler-Überschrift. Beim Ablösen seiner View entfernt `ArtistContentOwner` seinen Handle. Der Coordinator kann nur einen weiterhin registrierten Ursprung direkt wiederherstellen. Für eine verlässliche Rückkehr müssen bei der tatsächlichen See-All-Aktivierung der bestätigte Artist-Key, das konkrete Navigationsziel und der zugehörige Back-Stack-Eintrag zusammen erfasst werden. Nach Back braucht es die aktive, gegebenenfalls neu erzeugte Artist-View und denselben wieder gebundenen Key. Die wiederhergestellte Recyclerposition des Raums belegt diese Zuordnung nicht.
 
 Lesende Reproduktion mit `tools/verify_artist_paginated_room.py BUILD_TOOLS classes2.dex classes3.dex` und `tools/verify_classic_room_retry_trigger.py BUILD_TOOLS classes.dex classes2.dex classes3.dex`.
+
+## W20 · Diagnose der Registrierung
+
+Am Stand `c0b602f` hat die optionale JVM-Gegenprobe zwei voneinander unabhängige Fälle reproduziert.
+
+1. Ein realer Coordinator-Handle des modellierten Raums besitzt die Übergabe an die native Eingabe. Registriert sich das zeitversetzte Fehleroverlay über `registerContent`, bleibt der alte Handle registriert, verliert aber die Übergabe. Sein anschließender Freigabeversuch liefert `false`. Die Registrierung fügt vor `refresh()` den Inhalt hinzu und kann den bisherigen Handoff über `clearHandoff()` räumen.
+2. Ein Toolbar-Control behält den einzigen bestätigten nativen Fokus. Nach `session.suspend()` ist `ownsInput(toolbar)` falsch, während `captureFocusedOrigin()` weiterhin einen Frame liefert. Ein solcher Frame belegt den Fokus, erteilt dem Overlay aber keine Freigabe zur Änderung des Eingabeeigentümers.
+
+Eine sichere Veröffentlichung müsste auf demselben UI-Thread im Coordinator atomar prüfen, ob das Fenster die Navigation zulässt und ob ein fremder Handoff, ein Panel oder ein anderer aktiver Scope die Übernahme ausschließt. Bei Ablehnung müssten Handle, Fokus, Modell und ursprünglicher Handoff erhalten bleiben. Der Receipt besitzt den fremden Handle nicht. Seine Fenster-, Fragment-, Datenbindungs- und Sichtbarkeitsprüfungen beantworten die Eingabefrage nicht.
+
+Für einen späteren Positivtest ist auch die vollständige sichtbare Elternkette Button → Frame → Fehlerseite → Fragment-View zu bestätigen. Der ursprüngliche PagedList-Slot muss noch zu derselben Fehlergeneration gehören. Geeignete Einstiege sind ein tatsächliches D-Pad vom bestätigten Toolbar-Control und ein bereits nativ auf dem Button liegender Fokus. Registrierung allein belegt keinen erfolgreichen Einstieg. Im laufenden W20 wurde kein Retry-Hook aufgenommen.
+
+Reproduktion im Snapshot mit JDK 17 oder neuer unter Bash:
+
+```sh
+out=$(mktemp -d)
+mapfile -d '' files < <(find navigation/src/main/java -name '*.java' -print0)
+java -m jdk.compiler/com.sun.tools.javac.Main -source 8 -target 8 -Xlint:all,-options -Werror \
+    -d "$out" "${files[@]}" navigation/src/test/java/tv/applemusic/navigation/WindowRouteCoordinatorTest.java
+java -ea -cp "$out" tv.applemusic.navigation.WindowRouteCoordinatorTest --probe-classic-retry
+```
+
+Die beiden Fälle sind nur über dieses Argument aufrufbar. Der übliche Testlauf prüft die regulären Szenarien des Coordinators.
