@@ -42,7 +42,9 @@ class PatchPlaylistDescriptionOwner {
             for (Iterator<DexInstruction> it = description.getInstructions(); it.hasNext();) {
                 DexInstruction instruction = it.next();
                 if (instruction.getAddress() <= renderer.getAddress()) continue;
-                for (int register : instruction.getRegisters()) {
+                int[] registers = instruction.getRegisters();
+                if (registers == null) continue;
+                for (int register : registers) {
                     if (register >= 19 && register <= 23)
                         throw new IllegalStateException("Playlist description scratch register is live");
                 }
