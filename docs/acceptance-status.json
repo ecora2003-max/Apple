@@ -630,6 +630,15 @@
           "device": "Google TV API 34 / x86 KVM with confirmed ARMv7 JNI",
           "evidence": "https://github.com/ecora2003-max/Apple-TV-Tests/actions/runs/46337515094",
           "observed": "Fresh W18 installation with installed base-byte SHA and signature; no actual predecessor upgrade or Philips."
+        },
+        {
+          "kind": "real-app",
+          "status": "partial",
+          "verifies": [],
+          "apk_sha256": "1f55b791c258b0f1fbf2c76bfb206963305d5b835097204df2a072de5096bab6",
+          "device": "Google TV API 34 / x86 KVM with confirmed ARMv7 JNI",
+          "evidence": "https://github.com/ecora2003-max/Apple-TV-Tests/actions/runs/46338921251",
+          "observed": "Fresh W19 installation with installed APK hash, Leanback and no crash/ANR. No predecessor upgrade."
         }
       ]
     },
