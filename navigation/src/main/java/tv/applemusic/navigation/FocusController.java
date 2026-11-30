@@ -208,6 +208,11 @@ public final class FocusController {
                 zone -> history.exactlyRemembered(graph, zone));
     }
 
+    NavigationGraph.Key diagnosticShortTarget(NavigationGraph.Direction direction) {
+        NavigationGraph.Destination move = graph == null ? null : destination(direction, false);
+        return move == null ? null : move.node.key;
+    }
+
     public boolean move(NavigationGraph.Direction direction, boolean held) {
         if (graph == null) {
             return false;

@@ -2,6 +2,7 @@ package tv.applemusic.navigation;
 
 import java.util.Arrays;
 import java.util.Collections;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.function.Consumer;
@@ -10,6 +11,8 @@ import tv.applemusic.navigation.NavigationGraph.Direction;
 import tv.applemusic.navigation.NavigationGraph.Key;
 import tv.applemusic.navigation.NavigationGraph.Layout;
 import tv.applemusic.navigation.NavigationGraph.Node;
+import tv.applemusic.navigation.WindowRouteCoordinator.TopInputSnapshot;
+import tv.applemusic.navigation.compose.ComposeTabRow;
 import tv.applemusic.navigation.mode.ViewportReadingMode;
 import tv.applemusic.navigation.position.PositionController;
 import tv.applemusic.navigation.input.InputRouter;
@@ -111,6 +114,7 @@ public final class WindowRouteCoordinatorTest {
         freshPressAcquiresRegisteredFocusWithoutPositioning();
         freshPressUsesLiveFocusAndRespectsNativeHandoff();
         focusAmbiguityInOneRegionPreventsAnotherFromAcquiring();
+        observesDeclaredTopOrdinalAndActualNativeConfirmation();
         staleHandlesAndNativeHandoff();
         suspendedWindowCannotRunPendingNativeAction();
         explicitDetailEntryAndModalRestore();
@@ -370,6 +374,50 @@ public final class WindowRouteCoordinatorTest {
         check(w.session.router().handle(InputRouter.Key.DOWN, InputRouter.Phase.DOWN, 30),
                 "unique native focus owns the next press");
         check(main.key("two").equals(w.session.focus().confirmedFocus()), "known graph order resumes");
+        w.session.close();
+    }
+
+    private static void observesDeclaredTopOrdinalAndActualNativeConfirmation() {
+        Window w = new Window();
+        Region toolbar = new Region(w, ComposeTabRow.ROUTE, ComposeTabRow.GROUP,
+                "menu", "tab:HOME", "tab:NEW", "tab:RADIO");
+        Key news = toolbar.key("tab:NEW");
+        Key radio = toolbar.key("tab:RADIO");
+        ComposeTabRow tabs = new ComposeTabRow(Arrays.asList("menu", "tab:HOME", "tab:NEW", "tab:RADIO"),
+                new HashSet<>(Arrays.asList("menu", "tab:NEW", "tab:RADIO")), "tab:NEW");
+        WindowRouteCoordinator.Handle handle = w.regions.registerTop(tabs.graph(), toolbar.adapter, news);
+        TopInputSnapshot beforeFocus = w.regions.inspectTopInput(InputRouter.Key.RIGHT);
+        check(beforeFocus.topRegistered && !beforeFocus.topOwnsInput
+                        && beforeFocus.shortEdge == TopInputSnapshot.Edge.NOT_APPLICABLE,
+                "registration and focus ownership are distinct observations");
+        toolbar.nativeFocus("tab:NEW", handle);
+        InputRouter input = w.session.router();
+        TopInputSnapshot down = w.regions.inspectTopInput(InputRouter.Key.DOWN);
+        check(down.shortEdge == TopInputSnapshot.Edge.STOP
+                        && !input.handle(InputRouter.Key.DOWN, InputRouter.Phase.DOWN, 10)
+                        && !input.handle(InputRouter.Key.DOWN, InputRouter.Phase.UP, 11),
+                "the graph observation does not prevent the normal native Down delegate");
+        TopInputSnapshot before = w.regions.inspectTopInput(InputRouter.Key.RIGHT);
+        check(before.topOwnsInput && before.nativeConfirmed && news.equals(before.logical)
+                        && before.logicalTabIndex == 1 && before.targetTabIndex == 2 && radio.equals(before.shortTarget)
+                        && before.shortEdge == TopInputSnapshot.Edge.TOP && toolbar.positioned == null,
+                "exact tab order includes disabled original slots and preview has no positional effect");
+        Control target = toolbar.controls.get(radio);
+        target.pending = true;
+        check(input.handle(InputRouter.Key.RIGHT, InputRouter.Phase.DOWN, 20), "actual direction is routed once");
+        TopInputSnapshot pending = w.regions.inspectTopInput(InputRouter.Key.RIGHT);
+        check(pending.pending && !pending.nativeConfirmed && radio.equals(pending.logical)
+                        && news.equals(pending.confirmed), "the requested and confirmed targets differ until native confirmation");
+        w.focus(target);
+        toolbar.adapter.completeFocus(toolbar.bindings.get(radio), target.lastRequest, true);
+        TopInputSnapshot settled = w.regions.inspectTopInput(InputRouter.Key.RIGHT);
+        check(!settled.pending && settled.nativeConfirmed && radio.equals(settled.confirmed)
+                        && settled.shortEdge == TopInputSnapshot.Edge.STOP,
+                "native confirmation and a real right edge no-op are observable");
+        check(input.handle(InputRouter.Key.RIGHT, InputRouter.Phase.UP, 25)
+                        && input.handle(InputRouter.Key.RIGHT, InputRouter.Phase.DOWN, 30)
+                        && target.requests == 1,
+                "inspecting or pressing the right boundary cannot issue another native focus request");
         w.session.close();
     }
 
@@ -741,6 +789,8 @@ public final class WindowRouteCoordinatorTest {
         WindowRouteCoordinator.Handle content = w.regions.registerContent(
                 main.graph(Layout.HORIZONTAL, "first"), main.adapter, main.key("first"), partial);
         InputRouter input = w.session.router();
+        check(w.regions.inspectTopInput(InputRouter.Key.DOWN).shortEdge == TopInputSnapshot.Edge.STOP,
+                "the trace reports no exact remembered entry");
         check(!w.session.focus().move(Direction.DOWN, false), "unresolved first section has no implicit graph fallback");
         check(!input.handle(InputRouter.Key.DOWN, InputRouter.Phase.DOWN, 0), "unresolved entry delegates from Top");
         check(!input.handle(InputRouter.Key.DOWN, InputRouter.Phase.UP, 50), "native release remains delegated");
@@ -748,6 +798,8 @@ public final class WindowRouteCoordinatorTest {
         main.nativeFocus("remembered", content);
         main.offset = 21;
         top.nativeFocus("new", toolbar);
+        check(w.regions.inspectTopInput(InputRouter.Key.DOWN).shortEdge == TopInputSnapshot.Edge.OTHER_REGION,
+                "the trace uses the same exact-memory lookup as dispatch");
         check(input.handle(InputRouter.Key.DOWN, InputRouter.Phase.DOWN, 100), "exact remembered content owns Down");
         check(input.handle(InputRouter.Key.DOWN, InputRouter.Phase.UP, 150), "modeled release stays owned");
         check(main.key("remembered").equals(w.session.focus().confirmedFocus()), "restored the exact shelf item");

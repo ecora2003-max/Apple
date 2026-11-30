@@ -1,0 +1,13 @@
+# U21 · Privater Diagnosekandidat für die obere Navigation
+
+Quellbasis `b2d12ce`. Der separate Kandidat beobachtet die bereits vorhandenen Toolbar-Bindungen und den tatsächlichen Dispatch einer frischen D-Pad- oder OK-Sequenz. `TopNavigationTrace.DIAGNOSTIC_BUILD` ist im Git-Stand `false`. Für einen autorisierten privaten Diagnoselauf in einer separaten lokalen Arbeitskopie ausschließlich diesen Schalter vor dem Companion-Build auf `true` setzen. Produktionszweig, normaler Build und Freigabe behalten `false`. Der Diagnosezweig hat keinen APK-Build, Upload oder Lauf ausgelöst.
+
+Im privaten Zielprozess nach Logtag `TVTopNavTrace` filtern. Die Meldungen enthalten konstante Ereignisarten, Booleans und explizit erlaubte Enum-Werte. Die Tab-Identität stammt aus den fünf gepinnten Routen `LIBRARY`, `NEW`, `HOME`, `RADIO`, `SEARCH`. Unbekannte Tabrouten erscheinen als `OTHER`. `FIRST` bis `FIFTH` zählt deklarierte Tab-Slots einschließlich deaktivierter Tabs. Aktionen geben keine Callback-ID aus. `boundsAvailable` meldet ausschließlich, ob eine Zeichnungsgrundlage vorhanden war. Keine Rohlabels, Ressourcen-/Objekt-IDs, Koordinaten oder Kontodaten in den Meldungen.
+
+| Ereignis | Bedeutung |
+| --- | --- |
+| `INPUT` | Ein normalisierter frischer Tastendruck. `topRegistered` und `topOwnsInput` beschreiben den Zustand direkt vor der einmaligen Verarbeitung. `handled` ist die tatsächliche Antwort des Routers. `shortEdge` und `shortTarget` beschreiben die anhand des bestehenden Graphen lesbare kurze Kante vor Dispatch. `logicalAfter`, `confirmed`, `pending` und `nativeConfirmed` geben den Zustand direkt nach Dispatch an. `STOP` kann neben `handled=false` stehen, wenn die bestehende Regel an der ungebundenen Grenze zum Original delegiert. |
+| `BIND` / `FOCUS` | Der aktuelle beim Update gebundene native Toolbar-Fokus beziehungsweise die tatsächliche Compose-Fokusmeldung im Original-Modifier. Eine `FOCUS`-Meldung kann während des Dispatch vor `INPUT` oder danach eintreffen. |
+| `DRAW` | Der native Zeichenpfad hat für den bekannten Control-Typ eine Änderung versucht bzw. ausgeführt. Messbare Farbe, Größe und tatsächliche Darstellung auf dem Bildschirm werden weiterhin getrennt belegt. |
+
+`WindowRouteCoordinatorTest` prüft Registrierung ohne Eingabebesitz, ursprüngliche native Down-Delegation, Tab-Ordinal trotz deaktiviertem Slot, reine Kantenabfrage ohne Positionierung, getrennte ausstehende/native Bestätigung und einen verarbeiteten Rechts-Stopp ohne weiteren Fokusauftrag. SDK/D8 prüft die integrierten Android-Bindungen. Für eine Auswertung im realen App-Lauf den Eingang und die eindeutige Fensteridentität unabhängig absichern. Geschützte Prozess- und Roh-Logs bleiben im privaten Runner.
