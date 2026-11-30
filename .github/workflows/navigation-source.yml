@@ -15,6 +15,8 @@ on:
       - 'tools/test_build_wave16_incremental.py'
       - 'tools/build_wave17_incremental.py'
       - 'tools/test_build_wave17_incremental.py'
+      - 'tools/build_wave18_incremental.py'
+      - 'tools/test_build_wave18_incremental.py'
       - 'tools/verify_*.py'
   pull_request:
     paths:
@@ -30,6 +32,8 @@ on:
       - 'tools/test_build_wave16_incremental.py'
       - 'tools/build_wave17_incremental.py'
       - 'tools/test_build_wave17_incremental.py'
+      - 'tools/build_wave18_incremental.py'
+      - 'tools/test_build_wave18_incremental.py'
       - 'tools/verify_*.py'
   workflow_dispatch:
 
@@ -61,6 +65,7 @@ jobs:
         run: |
           python3 -B tools/test_build_wave16_incremental.py
           python3 -B tools/test_build_wave17_incremental.py
+          python3 -B tools/test_build_wave18_incremental.py
       - name: Set up SDK for own companion only
         uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd # v4.0.4
         with:

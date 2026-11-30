@@ -85,6 +85,9 @@ from verify_compose_artist_alternate_header import verify as verify_artist_alt, 
 from verify_compose_artist_alternate_banner import verify as verify_artist_banner, HOOKS as ARTIST_BANNER_HOOKS
 from verify_cast_chooser_owner import verify_cast_chooser_owner
 from verify_playlist_description_owner import verify_playlist_description_owner
+from verify_compose_artist_responsive_banner import HOOKS as RESPONSIVE_BANNER_HOOKS, verify as verify_responsive_banner
+from verify_playlist_cover_indicators import verify_playlist_cover_indicators
+from verify_lyrics_share_dialog_boundary import verify_lyrics_share_dialog_boundary
 from verify_audio_quality_confirmation_owner import verify_audio_quality_confirmation_window, verify_audio_quality_confirmation_button
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -516,11 +519,20 @@ def patch_fixture(fixture, output, apkeditor, build_tools, android_jar, java, wo
     verify_cast_chooser_owner(build_tools, banner_two, chooser_two)
     execute_patcher("PatchPlaylistDescriptionOwner", chooser_two, description_two)
     verify_playlist_description_owner(build_tools, chooser_two, description_two)
-    verify_library_category_reorder(build_tools, sheet_one, description_two, material_four)
-    verify_library_pin_reorder(build_tools, description_two)
+    responsive_two = work / "artist-responsive-banner.dex"
+    cover_two = work / "playlist-cover-indicators.dex"
+    lyrics_two = work / "lyrics-share-boundary.dex"
+    execute_patcher("PatchComposeArtistResponsiveBanner", description_two, responsive_two)
+    verify_responsive_banner(build_tools, description_two, responsive_two, RESPONSIVE_BANNER_HOOKS)
+    execute_patcher("PatchPlaylistCoverIndicators", responsive_two, cover_two)
+    verify_playlist_cover_indicators(build_tools, responsive_two, cover_two)
+    execute_patcher("PatchLyricsShareDialogBoundary", cover_two, lyrics_two)
+    verify_lyrics_share_dialog_boundary(build_tools, cover_two, lyrics_two)
+    verify_library_category_reorder(build_tools, sheet_one, lyrics_two, material_four)
+    verify_library_pin_reorder(build_tools, lyrics_two)
     verify_atmos_preserved(build_tools, original_search, sheet_three)
-    verify_modal_window_contract(build_tools, sheet_one, description_two, material_four)
-    replacements = {"classes.dex": sheet_one.read_bytes(), "classes2.dex": description_two.read_bytes(),
+    verify_modal_window_contract(build_tools, sheet_one, lyrics_two, material_four)
+    replacements = {"classes.dex": sheet_one.read_bytes(), "classes2.dex": lyrics_two.read_bytes(),
                     "classes3.dex": sheet_three.read_bytes()}
     references = set()
     for payload in replacements.values():

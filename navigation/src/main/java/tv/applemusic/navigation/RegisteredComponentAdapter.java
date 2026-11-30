@@ -276,6 +276,14 @@ public final class RegisteredComponentAdapter implements FocusController.Adapter
         cancel(request);
     }
 
+    /** True even if two live bindings transiently report focus during a handoff. */
+    boolean hasNativeFocus(NavigationGraph graph) {
+        for (Binding binding : bindings.values()) {
+            if (graph.available(binding.key) != null && binding.control.usable() && binding.control.focused()) return true;
+        }
+        return false;
+    }
+
     @Override
     public NavigationGraph.Key nativeFocusedKey() {
         NavigationGraph.Key key = null;
@@ -288,6 +296,17 @@ public final class RegisteredComponentAdapter implements FocusController.Adapter
             }
         }
         return key;
+    }
+
+    /** A null expectation requires every registered usable control in this region to be unfocused. */
+    boolean matchesNativeFocus(NavigationGraph.Key expected) {
+        boolean found = false;
+        for (Binding binding : bindings.values()) {
+            if (!binding.control.usable() || !binding.control.focused()) continue;
+            if (found || !binding.key.equals(expected)) return false;
+            found = true;
+        }
+        return found == (expected != null);
     }
 
     @Override

@@ -18,6 +18,7 @@ import android.view.accessibility.AccessibilityManager;
 import java.lang.reflect.InvocationHandler;
 import java.lang.reflect.Method;
 import java.lang.reflect.Proxy;
+import java.util.ArrayList;
 import java.util.Collections;
 import java.util.EnumSet;
 import java.util.IdentityHashMap;
@@ -219,6 +220,15 @@ public final class PlaylistTitleOwner implements ViewTreeObserver.OnPreDrawListe
         } catch (ReflectiveOperationException | RuntimeException failure) {
             Log.w(TAG, "Native playlist input state unavailable", failure);
             return enabled;
+        }
+    }
+
+    /** The sibling indicator is in the same real Cover fragment and composition window. */
+    static void coverIndicatorFocused(Object fragment, View root) {
+        // Leaving a scope can synchronously dispose bindings.
+        for (PlaylistTitleOwner owner : new ArrayList<>(FIELDS.values())) {
+            if (owner.kind == FieldKind.DESCRIPTION && !owner.closed && owner.fragment == fragment
+                    && owner.root == root && owner.handle != null) owner.regions.nativeSiblingFocused(owner.handle);
         }
     }
 

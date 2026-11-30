@@ -111,7 +111,7 @@ public final class ArtistContentOwner implements View.OnAttachStateChangeListene
         if (favorite != null) tag(favorite, owner, owner.key(Role.FAVORITE));
     }
 
-    /** The alternate identity renderer uses a separate native button factory. */
+    /** The shared button factory renders both alternate and responsive identity models. */
     public static void alternateHeaderButton(Object model, Object click, int icon) {
         if (!type(model, "la.C0") || click == null || Looper.myLooper() != Looper.getMainLooper()) return;
         Role role;
@@ -123,25 +123,25 @@ public final class ArtistContentOwner implements View.OnAttachStateChangeListene
             default: return;
         }
         try {
-            ArtistContentOwner owner = alternateHeaderOwner(model);
+            ArtistContentOwner owner = headerActionOwner(model);
             if (owner == null || owner.builder == null) return;
             Object bannerClick = field(model, "o");
             if (field(model, "n") != null && bannerClick != null && !isBanner(action(bannerClick), owner)) return;
             tag(click, owner, owner.key(role));
         } catch (ReflectiveOperationException | RuntimeException stale) {
-            Log.w(TAG, "Pinned alternate Artist header unavailable", stale);
+            Log.w(TAG, "Pinned Artist header button unavailable", stale);
         }
     }
 
-    /** Capture the original banner only on the alternate header's actual rendering branch. */
+    /** Capture the original callback only where an identity renderer emits its banner. */
     public static void alternateHeaderBanner(Object model, Object click) {
         if (!type(model, "la.C0") || click == null || Looper.myLooper() != Looper.getMainLooper()) return;
         try {
             if (field(model, "n") == null || field(model, "o") != click) return;
-            ArtistContentOwner owner = alternateHeaderOwner(model);
+            ArtistContentOwner owner = headerActionOwner(model);
             if (owner != null && owner.builder != null) tag(click, owner, owner.key(Role.BANNER));
         } catch (ReflectiveOperationException | RuntimeException stale) {
-            Log.w(TAG, "Pinned alternate Artist banner unavailable", stale);
+            Log.w(TAG, "Pinned Artist banner unavailable", stale);
         }
     }
 
@@ -155,7 +155,11 @@ public final class ArtistContentOwner implements View.OnAttachStateChangeListene
         return action != null && action.owner == owner && action.key.equals(owner.key(Role.BANNER));
     }
 
-    private static ArtistContentOwner alternateHeaderOwner(Object model) throws ReflectiveOperationException {
+    private static ArtistContentOwner headerActionOwner(Object model) throws ReflectiveOperationException {
+        // T and U already registered this exact model with the fragment that supplied it.
+        ArtistContentOwner registered = modelOwner(model);
+        if (registered != null) return registered;
+        // The separate S producer supplies its fragment through these three action wrappers.
         Object first = field(model, "h"), second = field(model, "i"), third = field(model, "j");
         if (!type(first, "bb.J") || !type(second, "c9.a") || !type(third, "Rb.H")
                 || (Integer) field(first, "a") != 3 || (Integer) field(second, "a") != 2

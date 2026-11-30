@@ -356,6 +356,17 @@ public final class WindowRouteCoordinator {
         }
     }
 
+    /** A confirmed native sibling of this exact content owner supersedes its pending focus. */
+    public void nativeSiblingFocused(Handle contentOwner) {
+        if (refreshing || handoff != null || contentOwner == null || contentOwner.zone != Zone.CONTENT
+                || !session.focus().hasPendingFocus() || !ownsInput(contentOwner)) return;
+        for (Handle region : liveRegions()) {
+            if (region.adapter.hasNativeFocus(region.graph)) return;
+        }
+        session.leave(scope);
+        scope = null;
+    }
+
     /** Exact owner may delegate to native IME/popup; stale owner cannot resume another. */
     public boolean setNativeInput(Handle handle, boolean nativeInput) {
         // A native collapse may arrive before the full-panel owner detaches.
@@ -392,6 +403,21 @@ public final class WindowRouteCoordinator {
 
     public NavigationHistory.Frame capture() {
         return session.snapshot(scope, top == null ? null : top.entry.item);
+    }
+
+    /** Capture an opener only while its confirmed key uniquely owns native focus across mounted regions. */
+    public NavigationHistory.Frame captureFocusedOrigin() {
+        Key confirmed = session.focus().confirmedFocus();
+        if (confirmed == null || handoff != null || !session.isActive(scope) || session.focus().hasPendingFocus())
+            return null;
+        boolean found = false;
+        for (Handle handle : liveRegions()) {
+            boolean inRegion = handle.graph.available(confirmed) != null;
+            if ((found && inRegion) || !handle.adapter.matchesNativeFocus(inRegion ? confirmed : null))
+                return null;
+            if (inRegion) found = true;
+        }
+        return found ? capture() : null;
     }
 
     /** Restore only the actual originating route, never a replacement page. */

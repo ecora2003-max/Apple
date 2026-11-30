@@ -26,13 +26,14 @@ public final class WindowRouteCoordinatorTest {
     private static final class Control implements RegisteredComponentAdapter.Control {
         final Window window;
         boolean available = true;
+        boolean alsoFocused;
         boolean pending;
         FocusController.Request lastRequest;
         int clicks;
         int requests;
         Control(Window window) { this.window = window; }
         @Override public boolean usable() { return available; }
-        @Override public boolean focused() { return window.focused == this; }
+        @Override public boolean focused() { return alsoFocused || window.focused == this; }
         @Override public FocusController.FocusResult requestFocus(FocusController.Request request) {
             requests++;
             lastRequest = request;
@@ -108,8 +109,10 @@ public final class WindowRouteCoordinatorTest {
         explicitDetailEntryAndModalRestore();
         unavailableBottomCannotCaptureInput();
         independentNativeFocusCapturesContentOrigin();
+        modalOpenerRequiresUniqueNativeFocus();
         exclusivePanelRestoresUnderlyingWindow();
         modalAfterNativeFocusClearRestoresOrigin();
+        nativeCoverSiblingSupersedesOnlyMatchingPendingFocus();
         panelNativeHandoffReplacementAndReturn();
         panelAcquisitionNeverResumesOldGraph();
         duplicateRegionCannotCorruptLiveOwner();
@@ -117,7 +120,7 @@ public final class WindowRouteCoordinatorTest {
         nativeBoundaryOnlyWithoutRegisteredMoveOrHold();
         readingViewportKeepsOuterRegionsAndPressesIsolated();
         absentRegionBoundaryRequiresConfirmedNativeTarget();
-        System.out.println("WindowRouteCoordinatorTest: 16 cross-region model scenarios passed");
+        System.out.println("WindowRouteCoordinatorTest: cross-region model scenarios passed");
     }
 
     private static WindowRouteCoordinator.Exits exits(Region main, Key fixedDown) {
@@ -173,6 +176,32 @@ public final class WindowRouteCoordinatorTest {
         check(input.handle(InputRouter.Key.UP, InputRouter.Phase.UP, 740), "suspended read press release retained");
         w.session.close();
     }
+
+    private static void modalOpenerRequiresUniqueNativeFocus() {
+        Window w = new Window();
+        Region main = new Region(w, "share", "main", "one", "two");
+        Region top = new Region(w, "top", "tabs", "left", "right");
+        w.regions.registerTop(top.graph(Layout.HORIZONTAL, "left"), top.adapter, top.key("left"));
+        WindowRouteCoordinator.Handle owner = w.regions.registerContent(main.graph(Layout.VERTICAL, "one"),
+                main.adapter, main.key("one"), exits(main, null));
+        main.nativeFocus("one", owner);
+        check(w.regions.captureFocusedOrigin().focus.key.equals(main.key("one")), "confirmed live opener");
+        w.focus(null);
+        check(w.regions.capture().focus != null && w.regions.captureFocusedOrigin() == null,
+                "last confirmed key survives native loss but cannot identify a modal opener");
+        w.focus(main.controls.get(main.key("two")));
+        check(w.regions.captureFocusedOrigin() == null, "current native control differs from the model cursor");
+        w.focus(main.controls.get(main.key("one")));
+        main.controls.get(main.key("two")).alsoFocused = true;
+        check(w.regions.captureFocusedOrigin() == null, "multiple focused controls in the originating region");
+        main.controls.get(main.key("two")).alsoFocused = false;
+        top.controls.get(top.key("left")).alsoFocused = true;
+        check(w.regions.captureFocusedOrigin() == null, "second focused region");
+        top.controls.get(top.key("right")).alsoFocused = true;
+        check(w.regions.captureFocusedOrigin() == null, "ambiguity in a different region must not look unfocused");
+        w.session.close();
+    }
+
 
     private static void topMainBottomRestoreExactOrigin() {
         Window w = new Window();
@@ -341,6 +370,59 @@ public final class WindowRouteCoordinatorTest {
         check(w.regions.setNativeInput(b, false), "collapse may precede panel detach");
         w.regions.remove(p);
         check(w.regions.ownsInput(m), "out-of-order native collapse does not leave stuck handoff");
+    }
+
+    private static void nativeCoverSiblingSupersedesOnlyMatchingPendingFocus() {
+        Window w = new Window();
+        Region earlier = new Region(w, "earlier", "editor", "title");
+        WindowRouteCoordinator.Handle old = w.regions.registerContent(earlier.graph(Layout.VERTICAL, "title"),
+                earlier.adapter, earlier.key("title"), WindowRouteCoordinator.Exits.none());
+        Region top = new Region(w, "toolbar", "tabs", "tab");
+        w.regions.registerTop(top.graph(Layout.HORIZONTAL, "tab"), top.adapter, top.key("tab"));
+        Region cover = new Region(w, "cover", "metadata", "description", "next");
+        WindowRouteCoordinator.Exits edges = new WindowRouteCoordinator.Exits(Collections.singleton(cover.key("description")),
+                Collections.emptySet(), Collections.emptySet(), Collections.emptySet());
+        WindowRouteCoordinator.Handle current = w.regions.registerContent(cover.graph(Layout.VERTICAL, "description"),
+                cover.adapter, cover.key("description"), edges);
+        cover.nativeFocus("description", current);
+        cover.controls.get(cover.key("next")).pending = true;
+        check(w.session.focus().move(Direction.DOWN, false), "stock field move pending");
+        FocusController.Request pending = cover.controls.get(cover.key("next")).lastRequest;
+        w.regions.nativeSiblingFocused(current);
+        check(!pending.isCancelled(), "still focused registered control keeps its pending operation");
+        Control second = cover.controls.get(cover.key("next"));
+        second.alsoFocused = true;
+        w.regions.nativeSiblingFocused(current);
+        check(!pending.isCancelled(), "two reported native foci in the same adapter still protect the pending move");
+        second.alsoFocused = false;
+        Control tab = top.controls.get(top.key("tab"));
+        tab.alsoFocused = true;
+        w.regions.nativeSiblingFocused(current);
+        check(!pending.isCancelled(), "overlapping native focus in two different regions protects the pending move");
+        tab.alsoFocused = false;
+        w.focus(null);
+        w.regions.reconcile();
+        w.regions.nativeSiblingFocused(old);
+        check(!pending.isCancelled(), "old content and ordinary reconciliation cannot cancel a new pending move");
+        w.regions.nativeSiblingFocused(current);
+        check(pending.isCancelled() && !w.session.hasActiveScope(), "confirmed native sibling now owns input");
+        check(!w.session.router().handle(InputRouter.Key.OK, InputRouter.Phase.DOWN, 10), "stock OK reaches sibling");
+
+        cover.nativeFocus("description", current);
+        tab.pending = true;
+        check(w.session.focus().move(Direction.UP, false), "top tab focus requested by a real route edge");
+        FocusController.Request topRequest = tab.lastRequest;
+        w.focus(null);
+        w.regions.nativeSiblingFocused(current);
+        check(!topRequest.isCancelled() && w.session.focus().hasPendingFocus(),
+                "cover cannot cancel the toolbar's pending destination");
+        w.focus(tab);
+        top.adapter.completeFocus(top.bindings.get(top.key("tab")), topRequest, true);
+        cover.nativeFocus("description", current);
+        check(w.regions.setNativeInput(current, true), "field opens native editing handoff");
+        w.focus(null);
+        w.regions.nativeSiblingFocused(current);
+        check(w.regions.ownsNativeInput(current), "native sibling cannot revoke an IME handoff");
     }
 
     private static void modalAfterNativeFocusClearRestoresOrigin() {
