@@ -405,7 +405,7 @@ final class NewEditorialPage extends NewEditorialShelfOwner.Lifecycle {
                 ListBinding list = current();
                 Activity window = activity.get();
                 NewEditorialPosition geometry = NewEditorialShelfOwner.position();
-                if (request.isCancelled() || !live || list == null || window == null || geometry == null) return;
+                if (request.isCancelled() || !live || list == null || window == null) return;
                 Heading heading = heading(list);
                 Row row = list.mounted.get(request.target.key);
                 Object target;
@@ -413,6 +413,10 @@ final class NewEditorialPage extends NewEditorialShelfOwner.Lifecycle {
                 else if (row != null && row.control == control && row.usable()) target = row.bounds.coordinates.get();
                 else return;
                 boolean internal = request.direction != null && model.contains(request.source);
+                if (row != null && (!internal || request.direction == Direction.LEFT || request.direction == Direction.RIGHT)) {
+                    list.alignFocused(control, request);
+                }
+                if (geometry == null) return;
                 boolean ensureOnly = internal || request.restoreFrame != null;
                 ready.accept(geometry.plan(window, surface, state, list.state, target, row != null,
                         gapDp, ensureOnly, request));
@@ -484,7 +488,8 @@ final class NewEditorialPage extends NewEditorialShelfOwner.Lifecycle {
                     innerRequested = true;
                     EditorialPagerPosition saved = EditorialPagerPosition.restore(shelf.model, request.restoreFrame,
                             request.target.key);
-                    list.reveal(cardIndex, saved == null ? 0f : saved.fraction);
+                    if (saved == null) list.reveal(cardIndex);
+                    else list.reveal(cardIndex, saved.fraction);
                 }
             } catch (ReflectiveOperationException | RuntimeException error) {
                 Log.w(LOG, "Native New editorial target unavailable", error);

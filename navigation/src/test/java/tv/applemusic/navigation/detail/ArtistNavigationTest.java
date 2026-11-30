@@ -32,13 +32,14 @@ public final class ArtistNavigationTest {
         respectsNativeTitleAndTrackOrder();
         skipsMissingOriginalTitleAndActions();
         movesWithinNativePagerColumnsAndRestoresTheChosenCard();
+        reachesEveryExistingHorizontalNeighborAtTheScrollLimit();
         movesWithinNativeGridRowsAndTheirIncompleteEnd();
         restoresTheSameSectionCardWhenNativeRowsBecomeSingleColumn();
         followsPhysicalHeaderDirectionsInRtl();
         handsTheUnregisteredPreludeToNativeInputInBothDirections();
         keepsTheBannerAboveTheOriginalActionRow();
         bannerHoldDoesNotSkipATrailingNativeSection();
-        System.out.println("9 Artist header / tracks / shelf / grid model scenarios passed");
+        System.out.println("10 Artist header / tracks / shelf / grid model scenarios passed");
     }
 
     private static void respectsNativeTitleAndTrackOrder() {
@@ -99,6 +100,58 @@ public final class ArtistNavigationTest {
         assert layout.graph.move(last.key, Direction.DOWN, false, group -> null).node.key.equals(next.key);
         assert layout.graph.move(last.key, Direction.UP, false, group -> null).node.key.equals(heading.key);
         assert layout.graph.restore(layout.graph.cursor(fourth.key), group -> null).key.equals(fourth.key);
+    }
+
+    private static void reachesEveryExistingHorizontalNeighborAtTheScrollLimit() {
+        assertFinalColumnReachable(1, 1);
+        assertFinalColumnReachable(3, 1);
+        assertFinalColumnReachable(11, 1);
+        assertFinalColumnReachable(11, 3);
+    }
+
+    private static void assertFinalColumnReachable(int count, int rows) {
+        List<Node> cards = new ArrayList<>();
+        List<Key> keys = new ArrayList<>();
+        Map<Key, Integer> indices = new LinkedHashMap<>();
+        indices.put(PLAY.key, 0);
+        for (int index = 0; index < count; index++) {
+            Key key = new Key("paged-cards", "entity-" + index);
+            keys.add(key);
+            cards.add(ArtistNavigation.pagerCard(key, index, rows));
+            indices.put(key, 1); // The entire shelf is one real outer item.
+        }
+        Block shelf = Block.shelf("shelf", null, rows == 1 ? Layout.HORIZONTAL : Layout.COLUMN_SHELF, cards);
+        ArtistNavigation.Layout layout = ArtistNavigation.register("artist", "main", Collections.singletonList(PLAY),
+                null, Collections.emptyList(), Collections.singletonList(shelf), keys, indices, 2);
+        BoundNavigationSession session = new BoundNavigationSession();
+        Key[] nativeFocus = {null};
+        List<Node> controls = new ArrayList<>(cards);
+        controls.add(PLAY);
+        WindowRouteCoordinator.Handle content = session.regions().registerContent(layout.graph,
+                controls(session, nativeFocus, controls.toArray(new Node[0])), layout.entry, layout.exits);
+        assert session.regions().requestEntry(content);
+        for (int row = 0; row < Math.min(rows, count); row++) {
+            nativeFocus[0] = keys.get(row);
+            session.regions().focused(content, nativeFocus[0]);
+            int end = row;
+            long now = 100;
+            for (int index = row + rows; index < count; index += rows) {
+                assert session.router().handle(InputRouter.Key.RIGHT, InputRouter.Phase.DOWN, now);
+                assert keys.get(index).equals(nativeFocus[0]);
+                assert session.router().handle(InputRouter.Key.RIGHT, InputRouter.Phase.UP, now + 30);
+                now += 100;
+                end = index;
+            }
+            assert session.router().handle(InputRouter.Key.RIGHT, InputRouter.Phase.DOWN, now);
+            assert session.router().handle(InputRouter.Key.RIGHT, InputRouter.Phase.REPEAT, now + 600);
+            assert session.router().handle(InputRouter.Key.RIGHT, InputRouter.Phase.UP, now + 650);
+            assert keys.get(end).equals(nativeFocus[0]);
+            if (end > row) {
+                assert session.router().handle(InputRouter.Key.LEFT, InputRouter.Phase.DOWN, now + 700);
+                assert keys.get(end - rows).equals(nativeFocus[0]);
+                assert session.router().handle(InputRouter.Key.LEFT, InputRouter.Phase.UP, now + 730);
+            }
+        }
     }
 
     private static void movesWithinNativeGridRowsAndTheirIncompleteEnd() {

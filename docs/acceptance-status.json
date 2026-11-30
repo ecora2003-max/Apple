@@ -125,7 +125,7 @@
     {
       "id": "N11",
       "requirement": "Kachelbild statt Gesamtkarte zentrieren",
-      "acceptance": "Bildmittelpunkt trifft verfügbaren Viewportmittelpunkt, außer natürlicher Begrenzung; Cover und lesbarer Original-Textbereich verdecken sich nicht; Fokus über Kacheln derselben Gruppe, keine redundante Innenfläche; horizontaler Wechsel derselben sichtbaren Zeile hält Y-Offset konstant",
+      "acceptance": "Bildmittelpunkt trifft verfügbaren Viewportmittelpunkt, außer natürlicher Begrenzung; Cover und lesbarer Original-Textbereich verdecken sich nicht; Fokus über Kacheln derselben Gruppe, keine redundante Innenfläche; horizontaler Wechsel derselben sichtbaren Zeile hält Y-Offset konstant; in den fünf Mediathek-Unteransichten höherer Browse-Anker für Kacheln und Titelzeilen, natürliche Start-/Endgrenzen und mehr sichtbarer Folgeinhalt",
       "packages": "P4",
       "evidence_level": "model-and-partial-native",
       "evidence_note": "decision-notes/p4-library.md",

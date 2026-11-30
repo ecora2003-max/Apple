@@ -14,6 +14,12 @@ public final class PagerShelfPositionTest {
         close(0, PagerShelfPosition.scrollDelta(viewport, body, new Span(115, 145), false, true, 20));
         // A newly shown fixed header covers 12 pixels of the selected original heading.
         close(-12, PagerShelfPosition.scrollDelta(viewport, body, new Span(88, 120), false, true, 20));
+        Span heading = PagerShelfPosition.headingFocusBounds(new Span(105, 155), 120, 1);
+        close(-1, PagerShelfPosition.scrollDelta(viewport, body, heading, false, true, 20));
+        Span bottomHeading = PagerShelfPosition.headingFocusBounds(new Span(356, 406), 120, 1);
+        close(0, PagerShelfPosition.scrollDelta(viewport, body, bottomHeading, false, true, 20));
+        Span unavailable = new Span(105, 155);
+        assert PagerShelfPosition.headingFocusBounds(unavailable, 120, 0) == unavailable;
         // A late mini-player obscures the card, including its final 107% focus scale.
         close(8.5, PagerShelfPosition.scrollDelta(viewport, body, new Span(305, 405), true, true, 20));
         close(0, PagerShelfPosition.scrollDelta(viewport, new Span(-40, 480), card, true, false, 20));

@@ -1,6 +1,8 @@
 package tv.applemusic.navigation;
 
+import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.List;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.Objects;
@@ -9,6 +11,9 @@ import java.util.function.Consumer;
 import tv.applemusic.navigation.input.InputRouter;
 import tv.applemusic.navigation.position.IndexedContainer;
 import tv.applemusic.navigation.position.PositionController;
+import tv.applemusic.navigation.position.PositionPlanner;
+import tv.applemusic.navigation.position.PositionPlanner.AxisSnapshot;
+import tv.applemusic.navigation.position.PositionPlanner.Span;
 
 public final class BindingIntegrationTest {
     private static final NavigationGraph.Key A = new NavigationGraph.Key("rows", "a");
@@ -20,6 +25,8 @@ public final class BindingIntegrationTest {
         staleBindingCannotActivateRecycledItem();
         asyncConfirmationAndCancellation();
         stalePlanDoesNotAnimate();
+        horizontalTailAtMaximumOffsetKeepsTheConfirmedTarget();
+        layoutChangeCannotReplacePendingTailWithAnIncidentalNativeFocus();
         nativeHandoffCancelsOwnedPress();
         oldScopeCannotReplaceNewScope();
         inactiveAdapterCannotAdoptFocus();
@@ -40,7 +47,7 @@ public final class BindingIntegrationTest {
         failedTargetReconcilesActualNativeFocus();
         synchronousIndexFailureEndsRequest();
         nativeCancellationDoesNotInvalidateFreshPress();
-        System.out.println("BindingIntegrationTest: 24 integration-model scenarios passed (no Android runtime)");
+        System.out.println("BindingIntegrationTest: 26 integration-model scenarios passed (no Android runtime)");
     }
 
     private static NavigationGraph graph() {
@@ -121,6 +128,110 @@ public final class BindingIntegrationTest {
         f.layout.ready.accept(new RegisteredComponentAdapter.Plan(null,
                 new PositionController.Placement(axis, 300), false));
         equal(1, axis.moves);
+    }
+
+    private static NavigationGraph horizontalTail() {
+        List<NavigationGraph.Node> cards = new ArrayList<>();
+        for (int i = 0; i < 20; i++) {
+            cards.add(new NavigationGraph.Node(card(i), "card", true, 0, i));
+        }
+        return new NavigationGraph.Builder("route", "page")
+                .group("rows", NavigationGraph.Layout.HORIZONTAL, cards, A).entryGroup("rows").build();
+    }
+
+    private static NavigationGraph.Key card(int i) {
+        if (i >= 17) return Arrays.asList(A, B, C).get(i - 17);
+        return new NavigationGraph.Key("rows", "card-" + i);
+    }
+
+    private static Map<NavigationGraph.Key, RegisteredComponentAdapter.Slot> tailSlots(int prefix) {
+        Map<NavigationGraph.Key, RegisteredComponentAdapter.Slot> slots = new HashMap<>();
+        for (int i = 0; i < 20; i++) {
+            slots.put(card(i), new RegisteredComponentAdapter.Slot("list", prefix + i));
+        }
+        return slots;
+    }
+
+    private static RegisteredComponentAdapter.Plan tailPosition(Axis axis, int column) {
+        // Twenty 100px cards, three visible. The last three share the natural end offset.
+        AxisSnapshot snapshot = new AxisSnapshot(new Span(0, 300), 0, 1700, axis.currentOffset());
+        double left = column * 100 - snapshot.currentOffset;
+        Span bounds = new Span(left, left + 100);
+        double target = PositionPlanner.shelfLeading(snapshot, bounds, bounds, 0);
+        equal(snapshot.maximumOffset, target);
+        return new RegisteredComponentAdapter.Plan(new PositionController.Placement(axis, target), null, false);
+    }
+
+    private static void horizontalTailAtMaximumOffsetKeepsTheConfirmedTarget() {
+        Fixture f = new Fixture();
+        f.adapter.setModel(tailSlots(0));
+        Control a = f.bind(A);
+        Control b = f.bind(B);
+        f.session.enter(horizontalTail(), f.adapter, null, null, null);
+        Axis horizontal = new Axis();
+        horizontal.offset = 1700;
+        f.press(InputRouter.Key.RIGHT, 10);
+        FocusController.Request firstB = b.request;
+        a.focused = false;
+        f.layout.ready.accept(tailPosition(horizontal, 18));
+        equal(B, f.session.focus().confirmedFocus());
+        f.press(InputRouter.Key.RIGHT, 20);
+        Runnable staleTimeout = f.layout.deadline;
+        Control c = f.bind(C);
+        f.container.onItemBound(C, 19);
+        f.layout.ready.accept(tailPosition(horizontal, 19));
+        equal(C, f.session.focus().confirmedFocus());
+        equal(0, horizontal.moves);
+
+        staleTimeout.run();
+        // The old Compose callback still reports B while C already reports focus.
+        f.adapter.nativeFocused(b.binding, "route", "page");
+        equal(C, f.session.focus().confirmedFocus());
+        b.focused = false;
+        f.press(InputRouter.Key.RIGHT, 25);
+        equal(C, f.session.focus().confirmedFocus());
+        f.press(InputRouter.Key.OK, 30);
+        equal(1, c.clicks);
+        equal(0, b.clicks);
+
+        // A real independent transfer may report its gain before the old loss.
+        b.focused = true;
+        f.adapter.nativeFocused(b.binding, "route", "page");
+        equal(C, f.session.focus().confirmedFocus());
+        c.focused = false;
+        f.adapter.nativeFocusLost(c.binding);
+        equal(B, f.session.focus().confirmedFocus());
+
+        f.press(InputRouter.Key.RIGHT, 40);
+        b.focused = false;
+        b.async = true;
+        f.press(InputRouter.Key.LEFT, 50);
+        c.focused = false;
+        b.focused = true;
+        f.adapter.completeFocus(b.binding, firstB, true);
+        equal(C, f.session.focus().confirmedFocus());
+        f.adapter.completeFocus(b.binding, b.request, true);
+        equal(B, f.session.focus().confirmedFocus());
+    }
+
+    private static void layoutChangeCannotReplacePendingTailWithAnIncidentalNativeFocus() {
+        Fixture f = new Fixture();
+        f.adapter.setModel(tailSlots(0));
+        Control a = f.bind(A);
+        Control b = f.bind(B);
+        BoundNavigationSession.Scope scope = f.session.enter(horizontalTail(), f.adapter, null, null, null);
+        f.press(InputRouter.Key.RIGHT, 10);
+        a.focused = false;
+        f.press(InputRouter.Key.RIGHT, 20); // C is still awaiting its indexed binding.
+        f.adapter.setModel(tailSlots(1));
+        b.focused = false;
+        a.focused = true;
+        f.adapter.nativeFocused(a.binding, "route", "page");
+        f.session.update(scope, horizontalTail());
+        equal(C, f.session.focus().logicalFocus());
+        f.bind(C);
+        f.container.onItemBound(C, 20);
+        equal(C, f.session.focus().confirmedFocus());
     }
 
     private static void nativeHandoffCancelsOwnedPress() {
@@ -559,7 +670,8 @@ public final class BindingIntegrationTest {
     private static final class Axis implements PositionController.ScrollAxis {
         int moves;
         int cancellations;
-        @Override public double currentOffset() { return 0; }
+        double offset;
+        @Override public double currentOffset() { return offset; }
         @Override public void moveTo(double offset) { moves++; }
         @Override public PositionController.Motion animateTo(double offset, int duration, Runnable complete) {
             moves++;

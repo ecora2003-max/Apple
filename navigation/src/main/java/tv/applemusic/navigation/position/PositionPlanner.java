@@ -129,6 +129,12 @@ public final class PositionPlanner {
                 : visualGroupBottom(axis, body, focusedBounds, gap);
     }
 
+    /** Native adapter end in reading order, including the last holder's decoration and margin. */
+    public static int shelfMaximum(int currentOffset, int lastDecoratedEnd, int contentEnd) {
+        long remaining = Math.max(0L, (long) lastDecoratedEnd - contentEnd);
+        return (int) Math.min(Integer.MAX_VALUE, currentOffset + remaining);
+    }
+
     public static double shelfLeading(AxisSnapshot axis, Span card, Span focusedBounds,
                                        double firstSlotLeading) {
         return aligned(axis, card.leading, firstSlotLeading, focusedBounds);
@@ -170,8 +176,10 @@ public final class PositionPlanner {
         return Math.max(axis.viewport.leading, axis.viewport.trailing - gap);
     }
 
-    private static double aligned(AxisSnapshot axis, double currentAnchor, double targetAnchor,
-                                  Span focusedBounds) {
+    /** Align a measured anchor while keeping the complete focus surface inside the native limits. */
+    public static double aligned(AxisSnapshot axis, double currentAnchor, double targetAnchor,
+                                 Span focusedBounds) {
+        requireFinite(currentAnchor, "current anchor");
         requireFinite(targetAnchor, "target anchor");
         double preferredOffset = axis.currentOffset + (currentAnchor - targetAnchor);
         return visibleAt(axis, focusedBounds, preferredOffset);

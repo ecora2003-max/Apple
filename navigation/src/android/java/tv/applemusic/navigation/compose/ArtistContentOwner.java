@@ -569,7 +569,10 @@ public final class ArtistContentOwner implements View.OnAttachStateChangeListene
                     Target target = shelves.target(request.target.key);
                     if (target != null && target.shelf.paged) {
                         if (shelfRequest == request) shelfRequest = null;
-                        if (target.page() >= 0) snapShelf(target);
+                        if (target.page() >= 0 && target.shelf.pager != null) {
+                            try { target.shelf.pager.align(target.page()); }
+                            catch (ReflectiveOperationException | RuntimeException stale) { /* Pager is leaving. */ }
+                        }
                         Target source = shelves.target(request.source);
                         boolean sameShelf = source != null && source.shelf == target.shelf;
                         ready.accept(lazy.planShelf(request, target, live.get(target.key), sameShelf, activity, root));
@@ -619,13 +622,13 @@ public final class ArtistContentOwner implements View.OnAttachStateChangeListene
         if (target == null || target.page() < 0 || target.shelf.pager == null
                 || !lazy.isLaidOut(target.outerIndex, target.nativeKey)) return;
         requestedPage = true;
-        if (!snapShelf(target)) {
+        if (!materializeShelfPage(target)) {
             indexed.unavailable(shelfRequest);
             shelfRequest = null;
         }
     }
 
-    private boolean snapShelf(Target target) {
+    private boolean materializeShelfPage(Target target) {
         try {
             if (target.shelf.pager == null) return false;
             target.shelf.pager.snap(target.page());

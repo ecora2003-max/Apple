@@ -36,6 +36,7 @@ public final class MiniPlayerOwner implements View.OnAttachStateChangeListener,
         ViewTreeObserver.OnWindowFocusChangeListener {
     private static final int MINI_PLAYER = 0x7f0a078c;
     private static final int ITEM_TEXT = 0x7f0a0797;
+    private static final int ITEM_ARTWORK = 0x7f0a0b4b;
     private static final int STATE_COLLAPSED = 4;
     private static final int STATE_HIDDEN = 5;
 
@@ -184,12 +185,16 @@ public final class MiniPlayerOwner implements View.OnAttachStateChangeListener,
         NativeViewControl control = new NativeViewControl(adapter, action.key, ROUTE, SCOPE, view,
                 () -> sheetState() == STATE_COLLAPSED && canAct(view) && view.performClick());
         controls.put(action, control);
-        View drawing = action == Action.CURRENT_ITEM ? view.findViewById(ITEM_TEXT) : view;
-        if (drawing != null) {
-            control.bindPresentation(presentation, FocusStyle.Role.ACTION, null,
-                    () -> new AndroidViewFocusBinding.Flags(view.isSelected(), view.isActivated(), false, false),
-                    new PlayerFocusBackground(drawing, action != Action.CURRENT_ITEM));
+        PlayerFocusBackground drawing;
+        if (action == Action.CURRENT_ITEM) {
+            View artwork = view.findViewById(ITEM_ARTWORK), text = view.findViewById(ITEM_TEXT);
+            if (artwork == null || text == null || artwork.getParent() != view || text.getParent() != view) return;
+            drawing = new PlayerFocusBackground(view, artwork, text, views.values().toArray(new View[0]));
+        } else {
+            drawing = new PlayerFocusBackground(view, true);
         }
+        control.bindPresentation(presentation, FocusStyle.Role.ACTION, null,
+                () -> new AndroidViewFocusBinding.Flags(view.isSelected(), view.isActivated(), false, false), drawing);
     }
 
     @Override
@@ -282,7 +287,7 @@ public final class MiniPlayerOwner implements View.OnAttachStateChangeListener,
         NavigationGraph.Key entry = layout.entry(available);
         boolean registered = handle != null && session.regions().isRegistered(handle);
         if (!registered) {
-            handle = session.regions().registerBottom(layout.graph(available, rtl), adapter, entry);
+            handle = session.regions().registerBottomWithFixedEntry(layout.graph(available, rtl), adapter, entry);
             nativePanel = false;
         }
         if (handoff && !nativePanel) nativePanel = session.regions().setNativeInput(handle, true);

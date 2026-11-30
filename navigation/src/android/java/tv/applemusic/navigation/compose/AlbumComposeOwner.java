@@ -606,7 +606,7 @@ public final class AlbumComposeOwner implements View.OnAttachStateChangeListener
         Target source = related.targets().get(request.source);
         boolean sameShelf = source != null && target.shelf.group.equals(source.shelf.group);
         if (target.card() && target.shelf.pager != null) {
-            try { target.shelf.pager.snap(target.cardIndex); }
+            try { target.shelf.pager.align(target.cardIndex); }
             catch (ReflectiveOperationException | RuntimeException stale) { /* The original pager is leaving. */ }
         }
         boolean reduced = !ValueAnimator.areAnimatorsEnabled();

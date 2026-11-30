@@ -40,8 +40,13 @@ public final class ComposePagerBounds {
                     .getMethod("getValue").invoke(remeasurement);
             body = layoutBounds(node);
         }
+        Span focused = new Span(target.top, target.bottom);
+        if (!card) {
+            focused = PagerShelfPosition.headingFocusBounds(focused, target.width(),
+                    root.getResources().getDisplayMetrics().density);
+        }
         return PagerShelfPosition.scrollDelta(viewport, body == null ? null : new Span(body.top, body.bottom),
-                new Span(target.top, target.bottom), card, preservePosition, gapPixels);
+                focused, card, preservePosition, gapPixels);
     }
 
     static Span viewport(Activity activity, View root, Object lazyListState) throws ReflectiveOperationException {

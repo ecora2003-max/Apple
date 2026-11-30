@@ -29,6 +29,7 @@ import tv.applemusic.navigation.NavigationGraph;
 import tv.applemusic.navigation.RegisteredComponentAdapter;
 import tv.applemusic.navigation.WindowRouteCoordinator;
 import tv.applemusic.navigation.compose.LinkedTextFocus;
+import tv.applemusic.navigation.compose.ComposePagerAlignment;
 import tv.applemusic.navigation.host.AndroidWindowNavigation;
 import tv.applemusic.navigation.host.NativeComposeControl;
 import tv.applemusic.navigation.host.PinnedComposeRequester;
@@ -388,6 +389,7 @@ public final class NewEditorialShelfOwner {
         final Handler handler = new Handler(Looper.getMainLooper());
         final Source source;
         final Object state;
+        private ComposePagerAlignment horizontal;
         final WeakReference<View> view;
         final NewEditorialPage page;
         final int sectionIndex;
@@ -502,7 +504,22 @@ public final class NewEditorialShelfOwner {
         }
 
         void reveal(int index) throws ReflectiveOperationException {
-            reveal(index, 0f);
+            alignment().materialize(index);
+        }
+
+        private ComposePagerAlignment alignment() throws ReflectiveOperationException {
+            if (horizontal == null) horizontal = new ComposePagerAlignment(state);
+            return horizontal;
+        }
+
+        void alignFocused(RegisteredComponentAdapter.Control target, FocusController.Request request) {
+            Row row = mounted.get(request.target.key);
+            if (request.isCancelled() || request.restoreFrame != null || row == null
+                    || row.control != target || !row.usable() || !row.focused) return;
+            try { alignment().align(row.index); }
+            catch (ReflectiveOperationException | RuntimeException unavailable) {
+                Log.w(LOG, "Native New pager alignment unavailable", unavailable);
+            }
         }
 
         void reveal(int index, float fraction) throws ReflectiveOperationException {
@@ -525,7 +542,7 @@ public final class NewEditorialShelfOwner {
 
         @Override public void plan(RegisteredComponentAdapter.Control target, FocusController.Request request,
                 Consumer<RegisteredComponentAdapter.Plan> ready) {
-            // The original pager places the materialized page at its own snap origin.
+            alignFocused(target, request);
             ready.accept(new RegisteredComponentAdapter.Plan(null, null, false));
         }
 

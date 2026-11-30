@@ -183,8 +183,13 @@ public final class FocusController {
     public void nativeFocusLost(Adapter source, NavigationGraph.Key key) {
         if (adapter != null && adapter.ownsKey(source, key)
                 && !awaitingFocus && !cancelling && Objects.equals(confirmed, key)) {
-            nativeFocusObserver.run();
-            cancelCurrent();
+            // Compose may publish the new gain before releasing the old binding.
+            // If a unique successor is now known, adoption cancels the old work.
+            reconcileNativeFocus();
+            if (Objects.equals(confirmed, key)) {
+                nativeFocusObserver.run();
+                cancelCurrent();
+            }
         }
     }
 
@@ -243,7 +248,10 @@ public final class FocusController {
 
     /** Adopt independently directed native focus, for example after touch or a native handoff. */
     public void adoptNativeFocus(Adapter source, String route, String scope, NavigationGraph.Key key) {
-        if (graph == null || adapter == null || !adapter.ownsKey(source, key)) return;
+        if (graph == null || adapter == null || key == null || awaitingFocus || cancelling
+                || Objects.equals(confirmed, key) || !adapter.ownsKey(source, key)) return;
+        // A delayed gain is ambiguous while the newer binding also reports focus.
+        if (!key.equals(adapter.nativeFocusedKey())) return;
         // A local region's native binding retains its local route/scope. Only the
         // current composite adapter may map its exact source/key to window identity.
         if (source != adapter) adoptNativeFocus(graph.route, graph.scope, key);
@@ -252,10 +260,12 @@ public final class FocusController {
 
     public void adoptNativeFocus(String route, String scope, NavigationGraph.Key key) {
         // Recycler/Compose focus can temporarily move while materializing an indexed
-        // target. Only that initiating request's confirmed native result may finish it.
+        // target, including the gap between model invalidation and graph publication.
+        // The pending logical identity is restored by bind() in the new snapshot.
         if (!nativeAdoptionEnabled || graph == null || !graph.route.equals(route)
                 || !graph.scope.equals(scope) || awaitingFocus || cancelling
-                || Objects.equals(confirmed, key)) {
+                || Objects.equals(confirmed, key)
+                || invalidatedModelCursor != null && !invalidatedModelCursor.key.equals(confirmed)) {
             return;
         }
         nativeFocusObserver.run();
