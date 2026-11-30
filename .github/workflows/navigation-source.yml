@@ -21,6 +21,10 @@ on:
       - 'tools/test_build_wave19_incremental.py'
       - 'tools/test_lyrics_share_line_contract.py'
       - 'tools/test_artist_concert_room_contract.py'
+      - 'tools/test_picture_crop_contract.py'
+      - 'tools/test_tv7_upgrade_contract.py'
+      - 'tools/test_build_tv7_upgrade_fixture.py'
+      - 'tools/build_tv7_upgrade_fixture.py'
       - 'tools/verify_*.py'
   pull_request:
     paths:
@@ -42,6 +46,10 @@ on:
       - 'tools/test_build_wave19_incremental.py'
       - 'tools/test_lyrics_share_line_contract.py'
       - 'tools/test_artist_concert_room_contract.py'
+      - 'tools/test_picture_crop_contract.py'
+      - 'tools/test_tv7_upgrade_contract.py'
+      - 'tools/test_build_tv7_upgrade_fixture.py'
+      - 'tools/build_tv7_upgrade_fixture.py'
       - 'tools/verify_*.py'
   workflow_dispatch:
 
@@ -79,6 +87,9 @@ jobs:
         run: |
           python3 -B tools/test_lyrics_share_line_contract.py
           python3 -B tools/test_artist_concert_room_contract.py
+          python3 -B tools/test_picture_crop_contract.py
+          python3 -B tools/test_tv7_upgrade_contract.py
+          python3 -B tools/test_build_tv7_upgrade_fixture.py
       - name: Set up SDK for own companion only
         uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd # v4.0.4
         with:

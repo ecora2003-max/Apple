@@ -19,6 +19,41 @@ def call(kind, registers, target):
     return f"invoke-{kind} {{{args}}}, {target}"
 
 
+# The native item provider owns both the interval generation and the LazyListState.
+DEX1 = {
+    ("LU/o;", "<init>", "(Lpi/l;)V"): {
+        0x8: "iput-object v0, v1, LU/o;.a:LW/v0;",
+        0xa: call("interface", [2, 1], "Lpi/l;.invoke:(Ljava/lang/Object;)Ljava/lang/Object;"),
+    },
+    ("LU/u;", "invoke", "()Ljava/lang/Object;"): {
+        0x2b: call("virtual", [0], "Lz0/J;.getValue:()Ljava/lang/Object;"),
+        0x2f: "check-cast v0, LU/o;",
+        0x35: "check-cast v2, LU/P;",
+        0x4a: call("direct", [3, 2, 0, 5, 1], "LU/t;.<init>:(LU/P;LU/o;LU/f;LW/w0;)V"),
+    },
+    ("LU/t;", "<init>", "(LU/P;LU/o;LU/f;LW/w0;)V"): {
+        0x3: "iput-object v1, v0, LU/t;.a:LU/P;",
+        0x5: "iput-object v2, v0, LU/t;.b:LU/o;",
+    },
+    ("LU/r;", "invoke", INVOKE2): {
+        0x19: "iget-object v6, v4, LU/r;.a:LU/t;",
+        0x1b: "iget-object v0, v6, LU/t;.b:LU/o;",
+        0x21: call("virtual", [0, 4], "LW/v0;.b:(I)LW/h;"),
+        0x25: "iget v1, v0, LW/h;.a:I",
+        0x27: "sub-int/2addr v4, v1",
+    },
+    ("LU/t;", "f", "(I)Ljava/lang/Object;"): {
+        0x2: call("virtual", [0, 2], "LW/w0;.a:(I)Ljava/lang/Object;"),
+        0x6: "if-nez v0, 000f // +0009",
+        0x8: "iget-object v1, v1, LU/t;.b:LU/o;",
+        0xa: call("virtual", [1, 2], "LW/r;.j:(I)Ljava/lang/Object;"),
+    },
+    ("LW/r;", "j", "(I)Ljava/lang/Object;"): {
+        0xe: call("interface", [1], "LW/r$a;.getKey:()Lpi/l;"),
+        0x18: call("interface", [1, 0], "Lpi/l;.invoke:(Ljava/lang/Object;)Ljava/lang/Object;"),
+    },
+}
+
 DEX2 = {
     (FRAGMENT + ";", "<init>", "()V"): {
         0x32: "new-instance v0, LYb/f;",
@@ -36,7 +71,10 @@ DEX2 = {
     },
     ("Lk8/i;", "a", ROOM): {
         0x10e: call("static", [10, 14, 5], "LU/T;.a:(ILz0/m;I)LU/P;"),
+        0x111: "move-result-object v8",
         0x175: call("direct", [5, 1, 2, 3], "Lk8/d;.<init>:(Lcom/apple/android/music/concerts/c;Lpi/q;Lpi/q;)V"),
+        0x17b: "move-object v13, v5",
+        0x184: "move-object v6, v8",
         0x197: call("static/range", range(5, 17), "LU/d;.a:(LO0/i;LU/P;LS/K0;LS/d$m;LO0/e$a;LO/C;ZLK/V0;Lpi/l;Lz0/m;II)V"),
     },
     ("Lk8/d;", "invoke", "(Ljava/lang/Object;)Ljava/lang/Object;"): {
@@ -83,8 +121,19 @@ DEX3 = {
         0xdb: call("direct", [10, 0, 7, 6, 4], "LYb/a;.<init>:(Ld1/a;Lpi/p;ILjava/util/List;)V"),
         0x14f: call("direct/range", range(6), "LYb/b;.<init>:(Ljava/lang/String;Lpi/q;ILjava/util/List;LYb/f;)V"),
         0x167: call("static/range", range(14, 21), "LK/S;.d:(LO0/i;LQ/k;Lw0/G3;ZLpi/a;Lpi/a;I)LO0/i;"),
+        0x16a: "move-result-object v2",
+        0x2d9: "move-object v14, v2",
+        0x2da: "sget-object v2, Lcom/apple/android/music/mediaapi/models/Type;.CONCERTS:Lcom/apple/android/music/mediaapi/models/Type;",
+        0x2e4: "if-eqz v2, 03b9 // +00d5",
+        0x2ee: "instance-of v1, v11, Lcom/apple/android/music/mediaapi/models/Concert;",
+        0x2f0: "if-nez v1, 02f9 // +0009",
+        0x2f8: "return-void",
+        0x2fd: call("virtual", [2], "Lcom/apple/android/music/mediaapi/models/Concert;.getStartLocalDateTime:()Ljava/time/LocalDateTime;"),
+        0x301: "if-nez v1, 030a // +0009",
+        0x309: "return-void",
         0x395: call("direct", [9, 8, 4, 7], "LYb/d;.<init>:(ILjava/util/List;Lpi/p;)V"),
         0x3ac: "move-object v8, v9",
+        0x3ae: "move-object v0, v14",
         0x3af: call("static/range", range(11), "Lk8/d2;.a:" + CARD),
     },
     ("LYb/d;", "invoke", "()Ljava/lang/Object;"): {
@@ -102,10 +151,13 @@ def verify(methods, targets):
 
 
 if __name__ == "__main__":
-    if len(sys.argv) != 4:
-        sys.exit("Usage: verify_artist_concert_room.py BUILD_TOOLS CLASSES2_DEX CLASSES3_DEX")
-    build_tools, classes2, classes3 = map(Path, sys.argv[1:])
-    for path, targets in ((classes2, DEX2), (classes3, DEX3)):
+    if len(sys.argv) not in (4, 5):
+        sys.exit("Usage: verify_artist_concert_room.py BUILD_TOOLS CLASSES2_DEX CLASSES3_DEX [CLASSES_DEX]")
+    build_tools, classes2, classes3 = map(Path, sys.argv[1:4])
+    inputs = [(classes2, DEX2), (classes3, DEX3)]
+    if len(sys.argv) == 5:
+        inputs.append((Path(sys.argv[4]), DEX1))
+    for path, targets in inputs:
         _, methods = dump(build_tools, path, targets)
         verify(methods, targets)
     print("Concert room receiver, section and native row/child callback anchors verified.")
