@@ -2,7 +2,7 @@
 
 Ziel dieses Projekts ist eine nachvollziehbare, layoutbasierte TV-Bedienung der vorhandenen Apple Music Android-App für Google TV (insbesondere Philips 55OLED708/12). Die neue Navigation soll den früheren geometrischen Fokus- und Suchscroll-Ansatz vollständig ersetzen. Echte Komponentenaktionen und native Fokuszustände werden von der logischen Navigation und animierten Scrollposition getrennt.
 
-**Status:** Der Navigationskern, die gemeinsam nutzbaren nativen Bindungsports und der opt-in Eingabeeinstieg liegen vor; der unsignierte ARMv7-Integrationsbuild ist statisch geprüft. Die erste native Search-/Compose-Pilotanbindung ist statisch eingebunden; die vollständige Anbindung der Seitenowner und die Abnahme im laufenden Apple Music stehen aus. Details stehen im [Implementierungsstand](docs/IMPLEMENTATION_STATUS.md).
+**Status:** U22 ist ein separat signierter, privat gesicherter Testkandidat (Code 1624) mit korrigiertem primärem Navigationseinstieg und Fokusdarstellung. Die horizontale Hauptleiste und die Search-Aktivierung wurden in einer tatsächlichen U21-Diagnose geprüft, aber die Sichtprüfung der Medienkacheln, vollständige Navigation/Animation, 52 Einzelkriterien und Philips-/Audio-Abnahme sind offen. Der tatsächliche U21→U22-In-place-Upgrade im API34-TV-Emulator ist bestanden; einzelne App-Einstellungen und Philips bleiben ungetestet. Maßgeblich sind [Wiederaufnahmestand](docs/RESUME.md) und [Implementierungsstand](docs/IMPLEMENTATION_STATUS.md).
 
 ## Verbindliche Dokumentation
 

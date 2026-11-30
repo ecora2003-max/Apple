@@ -20,3 +20,6 @@ Die kleinste gerätebezogene Mitwirkung bleibt ein kurzer Philips-Clip der konkr
 
 
 **Aktualisierung 30.11.2026:** Nutzer hat den konkret beschriebenen, einzeln abgesicherten temporären Drive-Schreibscope ausdrücklich freigegeben. Test zuerst ausschließlich mit neuem eigenem, privatem Synthetikobjekt; kein Recht an vorhandenen APKs oder Ordnern. Pflicht vor Writer-Grant: nachweisbar `writersCanShare=false`, ausschließlich exakt zugeordnetes Dienstkonto, sichere Rücknahme der ACL; vollständige Read-only-Inventarprobe, exakter Slot/Preimage, kurzer Token, einmaliger fest erwarteter Upload, Owner-Größen-/SHA-Rückabruf und Entzug. Vorher kein reales Video. Die Connectorgrenzen für Flag und Revocation werden geprüft; bei fehlender sicherer Umsetzung kein Writer-Grant und keine Scope-Erweiterung. Keine isolierte Freigabe zur Änderung der Repository-Sichtbarkeit.
+
+
+Verbindungsprüfung nach Freigabe: Der Drive-Connector bietet keinen Setter für `writersCanShare` und keine Permission-Revoke-Aktion. Der gezielt aufgerufene Besitzer-Drive im Browser zeigt eine Google-Anmeldung, ohne aktive Sitzung. Die sichere Eigentümeranmeldung wird über die autorisierte UI vorbereitet; es wurde keine Synthetikdatei, Writer-ACL, umfassender Token oder PATCH ausgeführt. Kein Weg über unkontrollierte Rechte.
