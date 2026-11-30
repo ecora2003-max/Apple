@@ -5,7 +5,7 @@
 ## W17-Laufzeitfortsetzung (NAV-102)
 
 - [Technische Übergabe in Issue #1](https://github.com/ecora2003-max/Apple/issues/1): synthetischer 50-Byte-Transfer per OIDC, Integrität, KVM-Device und Connector-Dispatcher nachweislich bestanden. Konkrete W17-Datei für das vorhandene Dienstkonto nur lesend freigegeben, keine öffentliche Bereitstellung; kein separates privates GitHub-Repository mehr erforderlich für diesen beschränkten Transportpfad.
-- [NAV-102](decision-notes/drive-oidc-runtime.md) trennt ephemere geschützte Verarbeitung und öffentliche numerische/abgeleitete Prüfergebnisse. Tatsächliche APK-Installation, Leanback-Start, dynamische Szenarien noch ausstehend; die 52 Abnahme-IDs bleiben unverändert.
+- [NAV-102](decision-notes/drive-oidc-runtime.md) trennt ephemere geschützte Verarbeitung und öffentliche numerische/abgeleitete Prüfergebnisse. Der [tatsächliche erste W17-Installations-/Startlauf 46334513512](https://github.com/ecora2003-max/Apple-TV-Tests/actions/runs/46334513512) bestand; KVM/API-34-Boot, ARMv7-JNI, APK-Installation, Leanback-Start, lebender Prozess und Crash-/ANR-Suche unabhängig im Job-Log bestätigt. Dynamische Szenarien, UI-Fokus und Upgrade bleiben ausstehend; 52 vollständige Abnahme-IDs unverändert.
 
 ## Siebzehnte Integrationswelle (P5/P7/Infrastruktur)
 
