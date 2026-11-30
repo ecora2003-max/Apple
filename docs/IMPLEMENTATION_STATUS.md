@@ -6,6 +6,8 @@
 
 Nutzer-Rückmeldung am tatsächlichen Zielgerät: D-Pad-Reihenfolge und Fokusgestaltung erheblich abweichend, ursprünglicher schwacher Fokus dominant, Scrollanimation zufriedenstellend. Gemeinsame Kernnavigation, echte Fokusdarstellung und tatsächliche Video-/Frameprüfung priorisiert; Sonderrouten zurückgestellt. [Strategie und Beleggrenzen](decision-notes/philips-u19-visual-regression.md). Noch kein neuer App- oder Philips-Pass.
 
+**U21-Abnahme weiterhin offen:** acht reale U19/U21/DIAG-Läufe, 1193 Frames, fünf D-Pad-Eingaben, zwei valide visuelle Endpunkte ohne Verbesserungsnachweis. Passive [Diagnose 46350301882](https://github.com/ecora2003-max/Apple-TV-Tests/actions/runs/46350301882) bestätigt nativen MENU-Startfokus und ausgeführte eigene Draw-Funktion, nicht deren visuelle Qualität. Keine neue vollständige Abnahme der 52 Kriterien. Privater Rohvideo-Rückkanal und tatsächliche befüllte Philips-Oberfläche fehlen; sporadischer Start-NPE offen. [Details und nächster Schritt](decision-notes/philips-u19-visual-regression.md).
+
 ## W17-Laufzeitfortsetzung (NAV-102)
 
 - [Technische Übergabe in Issue #1](https://github.com/ecora2003-max/Apple/issues/1): synthetischer 50-Byte-Transfer per OIDC, Integrität, KVM-Device und Connector-Dispatcher nachweislich bestanden. Konkrete W17-Datei für das vorhandene Dienstkonto nur lesend freigegeben, keine öffentliche Bereitstellung; kein separates privates GitHub-Repository mehr erforderlich für diesen beschränkten Transportpfad.
