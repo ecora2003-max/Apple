@@ -2,6 +2,10 @@
 
 **Stand 30.11.2026 – kombinierte sechzehnte Integrationswelle: statisch geprüft, Laufzeitabnahme der echten App offen.** Die TV-/ARMv7-Laufzeitsonde auf GitHub ist erfolgreich. Die neu integrierten Teilowner sind nicht mit vollständiger Routenabdeckung oder Freigabe gleichzusetzen.
 
+## W17 · Quellkandidat
+
+[NAV-097–101](../DECISIONS.md): kanonische eigene ZIP-Zeitstempel, echter klickbarer Artist-Banner mit korrigierter Held-Grenze, nativer modaler Playlist-Titel mit Back-/Callback-/IME-Schutz. Unabhängige Quellreview und gezielte Regressionen bestanden; die App- und ZIP-Kandidaten sind auf W16 aufgesetzt. Der [Lyrics-Share-Originalaudit](decision-notes/p6-lyrics-share-next.md) belegt noch keine vollständige Holder-/Zielbindung. W17 Source-CI und tatsächliche native DEX/Paket/Signatur/Upload-Prüfungen stehen aus, 0/52 reale Abnahmen.
+
 ## Sechzehnte Integrationswelle (P5–P8)
 
 - [NAV-092–096](../DECISIONS.md): nativer alternativer Künstlerheader mit RTL und Native-Prelude-Grenze, Cast-Chooser mit stabiler Route/Accessibility- und Recycling-Schutz, Playlist-Beschreibung mit IME- und Fokus-Timeout-Schutz, native LinkedApps-Toolbar. Vorherige W16-Quellreview-Befunde korrigiert; [vier konkrete private Abnahmevarianten](decision-notes/w16-acceptance-variants.md) bleiben offen.

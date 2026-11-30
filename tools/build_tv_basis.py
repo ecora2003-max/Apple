@@ -33,6 +33,8 @@ from verify_baseline import (
 
 APKEDITOR_SHA256 = "a9cd40df818845456be6d696de6110c89edf4b0a0580cb83438ed6b25a366e67"
 MAIN_ACTIVITY_DEX = "classes2.dex"
+COMPANION_DEX = "classes5.dex"
+PROJECT_ZIP_TIMESTAMP = (1980, 1, 1, 0, 0, 0)
 ORIENTATION_CONTEXT_OFFSET = 0x2C9F3A
 ORIENTATION_CONTEXT = bytes.fromhex("12f8 3809 0400 0189 2802 1279 6e20 3d17 9000")
 ORIENTATION_VALUE_OFFSETS = (0x2C9F40, 0x2C9F44)
@@ -92,25 +94,36 @@ def source_payload(splits, build_tools):
     return dex_hashes, patched_dex, libraries, retained, resource_configurations
 
 
+def is_signature_metadata(name):
+    return name == "stamp-cert-sha256" or SIGNATURE_ENTRY.fullmatch(name) is not None
+
+
 def replace_payload(merged_path, output_path, replacements, dex_hashes, libraries, additions=None):
+    additions = additions or {}
+    require(not any(is_signature_metadata(name) for name in replacements.keys() | additions.keys()),
+            "Cannot write signature metadata to an unsigned APK")
     with zipfile.ZipFile(merged_path) as merged:
         require(payload_hashes(merged, DEX_ENTRY.fullmatch) == dex_hashes, "Split merger modified the DEX payload")
         require(payload_hashes(merged, native_library) == libraries, "Split merger modified the native libraries")
         require(len(merged.namelist()) == len(set(merged.namelist())), "Split merger emitted duplicate entries")
         require(replacements.keys() <= set(merged.namelist()), "Split merger omitted a required input")
-        require(not additions or additions.keys().isdisjoint(merged.namelist()), "An added ZIP entry already exists")
+        require(additions.keys().isdisjoint(merged.namelist()), "An added ZIP entry already exists")
         with zipfile.ZipFile(output_path, "w") as output:
             for entry in merged.infolist():
                 name = entry.filename
-                if name == "stamp-cert-sha256" or SIGNATURE_ENTRY.fullmatch(name):
+                if is_signature_metadata(name):
                     continue
+                destination = copy(entry)
                 if name in replacements:
-                    output.writestr(copy(entry), replacements[name])
+                    if name == COMPANION_DEX:
+                        destination.date_time = PROJECT_ZIP_TIMESTAMP
+                    output.writestr(destination, replacements[name])
                 else:
-                    with merged.open(entry) as original, output.open(copy(entry), "w") as target:
+                    with merged.open(entry) as original, output.open(destination, "w") as target:
                         shutil.copyfileobj(original, target)
-            for name, payload in (additions or {}).items():
-                output.writestr(name, payload, compress_type=zipfile.ZIP_DEFLATED)
+            for name, payload in additions.items():
+                destination = zipfile.ZipInfo(name, PROJECT_ZIP_TIMESTAMP)
+                output.writestr(destination, payload, compress_type=zipfile.ZIP_DEFLATED)
 
 
 def verify_output(path, build_tools, dex_hashes, libraries, retained, resource_configurations):

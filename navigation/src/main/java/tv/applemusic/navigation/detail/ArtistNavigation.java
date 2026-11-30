@@ -63,6 +63,13 @@ public final class ArtistNavigation {
     public static Layout register(String route, String scope, List<Node> actions, Node title,
             List<Node> tracks, List<ContentSections.Block> shelves, List<Key> cards,
             Map<Key, Integer> indices, int declaredNativeCount, boolean rightToLeft, boolean nativePrelude) {
+        return register(route, scope, null, actions, title, tracks, shelves, cards, indices,
+                declaredNativeCount, rightToLeft, nativePrelude);
+    }
+
+    public static Layout register(String route, String scope, Node banner, List<Node> actions, Node title,
+            List<Node> tracks, List<ContentSections.Block> shelves, List<Key> cards,
+            Map<Key, Integer> indices, int declaredNativeCount, boolean rightToLeft, boolean nativePrelude) {
         if (indices.isEmpty()) throw new IllegalArgumentException("No Artist model targets");
         List<ContentSections.Block> header = new ArrayList<>();
         List<ContentSections.Block> blocks = new ArrayList<>();
@@ -71,15 +78,22 @@ public final class ArtistNavigation {
         Key entry = indices.keySet().iterator().next();
         Node firstBody = title != null ? title : tracks.isEmpty() ? null : tracks.get(0);
         boolean splitAtPrelude = nativePrelude && firstBody != null;
+        if (banner != null) {
+            entry = banner.key;
+            header.add(ContentSections.Block.content(NavigationGraph.Layout.EXPLICIT,
+                    Collections.singletonList(banner)));
+            top.add(banner.key);
+        }
         if (!actions.isEmpty()) {
             List<Node> physicalActions = new ArrayList<>(actions);
             if (rightToLeft) Collections.reverse(physicalActions);
             header.add(ContentSections.Block.content(NavigationGraph.Layout.HORIZONTAL, physicalActions));
+            entry = actions.get(0).key;
             for (Node action : actions) {
-                top.add(action.key);
+                if (banner == null) top.add(action.key);
                 if ("PLAY".equals(action.role)) entry = action.key;
             }
-        } else if (!splitAtPrelude) {
+        } else if (banner == null && !splitAtPrelude) {
             top.add(entry);
         }
         if (title != null) blocks.add(ContentSections.Block.content(NavigationGraph.Layout.EXPLICIT,
@@ -108,6 +122,11 @@ public final class ArtistNavigation {
                 heldDown.remove(action.key.group);
                 addNativeDirection(nativeDirections, action.key, Direction.DOWN);
             }
+            if (banner != null) {
+                heldUp.add(banner.key.group);
+                heldDown.remove(banner.key.group);
+                if (actions.isEmpty()) addNativeDirection(nativeDirections, banner.key, Direction.DOWN);
+            }
             addNativeDirection(nativeDirections, firstBody.key, Direction.UP);
         } else {
             header.addAll(blocks);
@@ -121,6 +140,10 @@ public final class ArtistNavigation {
                     addNativeDirection(nativeDirections, key, Direction.DOWN);
                 }
             });
+            // A banner above the final action row shares its boundary with the native tail.
+            if (banner != null && !actions.isEmpty() && !heldDown.contains(actions.get(0).key.group)) {
+                heldDown.remove(banner.key.group);
+            }
         }
         WindowRouteCoordinator.Exits exits = new WindowRouteCoordinator.Exits(top, heldUp,
                 Collections.emptySet(), heldDown, null, nativeOk, nativeDirections);

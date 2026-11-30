@@ -36,7 +36,9 @@ public final class ArtistNavigationTest {
         restoresTheSameSectionCardWhenNativeRowsBecomeSingleColumn();
         followsPhysicalHeaderDirectionsInRtl();
         handsTheUnregisteredPreludeToNativeInputInBothDirections();
-        System.out.println("7 Artist header / tracks / shelf / grid model scenarios passed");
+        keepsTheBannerAboveTheOriginalActionRow();
+        bannerHoldDoesNotSkipATrailingNativeSection();
+        System.out.println("9 Artist header / tracks / shelf / grid model scenarios passed");
     }
 
     private static void respectsNativeTitleAndTrackOrder() {
@@ -218,6 +220,70 @@ public final class ArtistNavigationTest {
         assert session.focus().move(Direction.DOWN, false) && ONE.key.equals(nativeFocus[0]);
     }
 
+    private static void keepsTheBannerAboveTheOriginalActionRow() {
+        Node banner = node("banner", "offer", "BANNER");
+        Map<Key, Integer> indices = new LinkedHashMap<>();
+        for (Node action : Arrays.asList(INFO, PLAY, FAVORITE, banner)) indices.put(action.key, 0);
+        indices.put(TITLE.key, 4);
+        indices.put(ONE.key, 5);
+        ArtistNavigation.Layout layout = ArtistNavigation.register("artist", "main", banner,
+                Arrays.asList(INFO, PLAY, FAVORITE), TITLE, Collections.singletonList(ONE),
+                Collections.emptyList(), Collections.emptyList(), indices, 6, true, true);
+
+        assert layout.entry.equals(PLAY.key);
+        assert layout.graph.move(PLAY.key, Direction.LEFT, false, group -> null).node.key.equals(FAVORITE.key);
+        assert layout.graph.move(PLAY.key, Direction.UP, false, group -> null).node.key.equals(banner.key);
+        assert layout.graph.move(banner.key, Direction.DOWN, false,
+                group -> group.equals("actions") ? FAVORITE.key : null).node.key.equals(FAVORITE.key);
+        assert layout.graph.move(banner.key, Direction.RIGHT, false, group -> null) == null;
+
+        BoundNavigationSession session = new BoundNavigationSession();
+        WindowRouteCoordinator regions = session.regions();
+        Key[] nativeFocus = {null};
+        Node player = node("player", "play", "MEDIA");
+        regions.registerBottom(single(player), controls(session, nativeFocus, player), player.key);
+        WindowRouteCoordinator.Handle content = regions.registerContent(layout.graph,
+                controls(session, nativeFocus, INFO, PLAY, FAVORITE, banner, TITLE, ONE), layout.entry, layout.exits);
+        assert regions.requestEntry(content) && PLAY.key.equals(nativeFocus[0]);
+        assert session.focus().move(Direction.UP, false) && banner.key.equals(nativeFocus[0]);
+        assert !session.focus().move(Direction.DOWN, true);
+        assert session.focus().move(Direction.DOWN, false) && PLAY.key.equals(nativeFocus[0]);
+        assertNativeSequence(session.router(), InputRouter.Key.DOWN, 100);
+
+        indices.keySet().removeAll(Arrays.asList(INFO.key, PLAY.key, FAVORITE.key));
+        ArtistNavigation.Layout withoutButtons = ArtistNavigation.register("artist", "main", banner,
+                Collections.emptyList(), TITLE, Collections.singletonList(ONE), Collections.emptyList(),
+                Collections.emptyList(), indices, 6, true, true);
+        assert withoutButtons.entry.equals(banner.key);
+        assert withoutButtons.graph.move(banner.key, Direction.DOWN, false, group -> null) == null;
+    }
+
+    private static void bannerHoldDoesNotSkipATrailingNativeSection() {
+        Node banner = node("banner", "offer", "BANNER");
+        Map<Key, Integer> indices = new LinkedHashMap<>();
+        for (Node action : Arrays.asList(banner, INFO, PLAY)) indices.put(action.key, 0);
+        ArtistNavigation.Layout layout = ArtistNavigation.register("artist", "main", banner,
+                Arrays.asList(INFO, PLAY), null, Collections.emptyList(), Collections.emptyList(),
+                Collections.emptyList(), indices, 2, false, false);
+
+        BoundNavigationSession session = new BoundNavigationSession();
+        WindowRouteCoordinator regions = session.regions();
+        Key[] nativeFocus = {null};
+        Node player = node("player", "play", "MEDIA");
+        regions.registerBottom(single(player), controls(session, nativeFocus, player), player.key);
+        WindowRouteCoordinator.Handle content = regions.registerContent(layout.graph,
+                controls(session, nativeFocus, banner, INFO, PLAY), layout.entry, layout.exits);
+        assert regions.requestEntry(content) && PLAY.key.equals(nativeFocus[0]);
+        assert session.focus().move(Direction.UP, false) && banner.key.equals(nativeFocus[0]);
+
+        InputRouter router = session.router();
+        assert router.handle(InputRouter.Key.DOWN, InputRouter.Phase.DOWN, 100);
+        assert router.handle(InputRouter.Key.DOWN, InputRouter.Phase.REPEAT, 900);
+        assert router.handle(InputRouter.Key.DOWN, InputRouter.Phase.UP, 950);
+        assert PLAY.key.equals(nativeFocus[0]);
+        assertNativeSequence(router, InputRouter.Key.DOWN, 1100);
+    }
+
     private static void assertNativeSequence(InputRouter router, InputRouter.Key key, long start) {
         assert !router.handle(key, InputRouter.Phase.DOWN, start);
         assert !router.handle(key, InputRouter.Phase.REPEAT, start + 700);
@@ -232,7 +298,8 @@ public final class ArtistNavigationTest {
 
     private static RegisteredComponentAdapter controls(BoundNavigationSession session, Key[] nativeFocus, Node... nodes) {
         RegisteredComponentAdapter adapter = new RegisteredComponentAdapter(session.focus(), new PositionController());
-        adapter.registerContainer("fixture", new RegisteredComponentAdapter.Container() {
+        String container = nodes[0].key.group;
+        adapter.registerContainer(container, new RegisteredComponentAdapter.Container() {
             @Override public void materialize(int index, FocusController.Request request, Consumer<Boolean> ready) {
                 ready.accept(false);
             }
@@ -242,7 +309,7 @@ public final class ArtistNavigationTest {
             @Override public int offset() { return 0; }
         });
         Map<Key, RegisteredComponentAdapter.Slot> slots = new LinkedHashMap<>();
-        for (Node node : nodes) slots.put(node.key, new RegisteredComponentAdapter.Slot("fixture", slots.size()));
+        for (Node node : nodes) slots.put(node.key, new RegisteredComponentAdapter.Slot(container, slots.size()));
         adapter.setModel(slots);
         for (Node node : nodes) adapter.bind(node.key, new RegisteredComponentAdapter.Control() {
             @Override public boolean usable() { return true; }
