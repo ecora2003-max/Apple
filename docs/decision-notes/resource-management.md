@@ -11,6 +11,8 @@ Stand 30.11.2026 nach Welle 14. Bezug [AGENTS.md § 5.4](../../AGENTS.md#54-ress
 
 ## Ablage und Transfer
 
+Die öffentliche Ablage eigener unbedenklicher Projekt- und Testdateien ist erlaubt. Entscheide für diese Dateien nach Aufwand, Größe, Zugriff, Wiederverwendung und reproduzierbarer Zuordnung zwischen GitHub und einer autorisierten privaten Ablage. Drive ist ergänzend; geschützte fremde Inhalte, personenbezogene Daten und Zugangsdaten dürfen nicht öffentlich abgelegt werden. Die private versionierte TV-APK-Ablage bleibt bestehen.
+
 | Inhalt | Ziel und Prüfung |
 | --- | --- |
 | Eigener Quellcode, Harness, freigegebene synthetische Fixtures und kleine unbedenkliche Ergebnisse | GitHub, nach Prüfung von Herkunft und Inhalt. Bei öffentlichen Videos nur unbedenkliche synthetische Frames und Zeitreihen verwenden. |
