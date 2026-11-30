@@ -34,9 +34,13 @@ public final class AndroidInputDispatcher {
     }
 
     public static boolean beginsFocusNavigationPress(KeyEvent event) {
-        InputRouter.Key key = key(event.getKeyCode());
+        InputRouter.Key key = navigationKey(event);
         return event.getAction() == KeyEvent.ACTION_DOWN && event.getRepeatCount() == 0
                 && (key.isDirection() || key == InputRouter.Key.OK);
+    }
+
+    public static InputRouter.Key navigationKey(KeyEvent event) {
+        return key(event.getKeyCode());
     }
 
     public boolean dispatch(KeyEvent event) {

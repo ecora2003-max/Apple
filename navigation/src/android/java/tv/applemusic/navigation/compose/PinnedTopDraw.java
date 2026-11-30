@@ -10,8 +10,11 @@ import android.view.animation.DecelerateInterpolator;
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
 import java.lang.reflect.Proxy;
+import java.util.Objects;
 import java.util.function.Consumer;
 
+import tv.applemusic.navigation.NavigationGraph.Key;
+import tv.applemusic.navigation.diagnostics.TopNavigationTrace;
 import tv.applemusic.navigation.visual.TopTabBubble;
 
 /** Draw modifiers attached directly to the original row and original round action buttons. */
@@ -27,6 +30,9 @@ final class PinnedTopDraw {
     private TopTabBubble.Frame target = current;
     private float top, bottom;
     private boolean drawFailed;
+    private Key traceKey;
+    private int traceIndex, lastTraceFlags = -1;
+    private boolean traceFocused, traceBounds;
 
     PinnedTopDraw(Api api, boolean row) throws ReflectiveOperationException {
         this.api = api;
@@ -80,11 +86,38 @@ final class PinnedTopDraw {
         catch (ReflectiveOperationException | RuntimeException error) { failed(error); }
     }
 
+    void traceTarget(Key key, int index, boolean focused, boolean bounds) {
+        if (Objects.equals(traceKey, key) && traceIndex == index && traceFocused == focused
+                && traceBounds == bounds) return;
+        traceKey = key;
+        traceIndex = index;
+        traceFocused = focused;
+        traceBounds = bounds;
+        lastTraceFlags = -1;
+    }
+
+    void clearTraceTarget() {
+        traceKey = null;
+        lastTraceFlags = -1;
+    }
+
+    private void reportDraw(boolean bounds, boolean attempted, boolean succeeded) {
+        if (traceKey == null) return;
+        int flags = (bounds ? 1 : 0) | (attempted ? 2 : 0) | (succeeded ? 4 : 0);
+        if (lastTraceFlags == flags) return;
+        lastTraceFlags = flags;
+        TopNavigationTrace.draw(traceKey, traceIndex, traceFocused, bounds, attempted, succeeded);
+    }
+
     private void draw(Object scope) {
-        if (drawFailed) return;
+        boolean bounds = traceBounds;
+        boolean attempted = false;
+        boolean succeeded = false;
         try {
+            if (drawFailed) return;
             TopTabBubble.Frame frame = (TopTabBubble.Frame) api.readState(state);
             if (frame.opacity <= 0) return;
+            attempted = true;
             Canvas canvas = api.canvas(scope);
             paint.setColor(0xffa7a7aa);
             paint.setAlpha((int) Math.round(255 * frame.opacity));
@@ -96,11 +129,15 @@ final class PinnedTopDraw {
                 long size = api.size(scope);
                 float width = Float.intBitsToFloat((int) (size >>> 32));
                 float height = Float.intBitsToFloat((int) size);
+                if (traceKey != null) bounds = width > 0f && height > 0f;
                 float radius = Math.min(width, height) / 2;
                 canvas.drawRoundRect(0, 0, width, height, radius, radius, paint);
             }
+            succeeded = true;
         } catch (ReflectiveOperationException | RuntimeException error) {
             failed(error);
+        } finally {
+            reportDraw(bounds, attempted, succeeded);
         }
     }
 

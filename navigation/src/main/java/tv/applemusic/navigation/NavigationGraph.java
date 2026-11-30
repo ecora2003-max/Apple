@@ -440,6 +440,18 @@ public final class NavigationGraph {
         return node == null || !node.available ? null : node;
     }
 
+    /** All declared tab slots count, including disabled tabs. Used only by the private trace. */
+    int diagnosticTabIndex(Key key) {
+        Node node = nodes.get(key);
+        if (node == null || !"TAB".equals(node.role)) return -1;
+        int index = 0;
+        for (Key candidate : groups.get(key.group).order) {
+            if (candidate.equals(key)) return index;
+            if ("TAB".equals(nodes.get(candidate).role)) index++;
+        }
+        return -1;
+    }
+
     /** Region composition uses declared keys/groups, not realized view positions. */
     Set<Key> regionKeys() {
         return Collections.unmodifiableSet(nodes.keySet());

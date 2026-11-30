@@ -203,6 +203,12 @@ public final class FocusController {
         return graph != null && graph.move(logicalFocus(), direction, false, this::remembered) != null;
     }
 
+    NavigationGraph.Key diagnosticShortTarget(NavigationGraph.Direction direction) {
+        NavigationGraph.Destination move = graph == null ? null
+                : graph.move(logicalFocus(), direction, false, this::remembered);
+        return move == null ? null : move.node.key;
+    }
+
     public boolean move(NavigationGraph.Direction direction, boolean held) {
         if (graph == null) {
             return false;

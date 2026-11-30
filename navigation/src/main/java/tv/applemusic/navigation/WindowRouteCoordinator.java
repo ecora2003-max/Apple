@@ -271,6 +271,59 @@ public final class WindowRouteCoordinator {
                 && handle.graph.available(session.focus().logicalFocus()) != null;
     }
 
+    /** Read-only inspection for the private toolbar diagnostic build. */
+    public static final class TopInputSnapshot {
+        public enum Edge { NOT_APPLICABLE, STOP, TOP, OTHER_REGION }
+
+        public final boolean topRegistered, topOwnsInput, pending, nativeConfirmed;
+        public final Key logical, confirmed, shortTarget;
+        public final int logicalTabIndex, confirmedTabIndex, targetTabIndex;
+        public final Edge shortEdge;
+
+        private TopInputSnapshot(boolean topRegistered, boolean topOwnsInput, boolean pending,
+                boolean nativeConfirmed, Key logical, Key confirmed, Key shortTarget, int logicalTabIndex,
+                int confirmedTabIndex, int targetTabIndex, Edge shortEdge) {
+            this.topRegistered = topRegistered;
+            this.topOwnsInput = topOwnsInput;
+            this.pending = pending;
+            this.nativeConfirmed = nativeConfirmed;
+            this.logical = logical;
+            this.confirmed = confirmed;
+            this.shortTarget = shortTarget;
+            this.logicalTabIndex = logicalTabIndex;
+            this.confirmedTabIndex = confirmedTabIndex;
+            this.targetTabIndex = targetTabIndex;
+            this.shortEdge = shortEdge;
+        }
+    }
+
+    public TopInputSnapshot inspectTopInput(InputRouter.Key key) {
+        FocusController focus = session.focus();
+        boolean owned = ownsInput(top);
+        Key logical = topKey(focus.logicalFocus());
+        Key confirmed = topKey(focus.confirmedFocus());
+        boolean pending = focus.hasPendingFocus();
+        boolean nativeConfirmed = !pending && confirmed != null && confirmed.equals(nativeKey());
+        TopInputSnapshot.Edge edge = TopInputSnapshot.Edge.NOT_APPLICABLE;
+        Key topTarget = null;
+        if (owned && key.isDirection()) {
+            Key target = focus.diagnosticShortTarget(Direction.valueOf(key.name()));
+            topTarget = topKey(target);
+            if (target == null || target.equals(logical)) edge = TopInputSnapshot.Edge.STOP;
+            else edge = topTarget == null ? TopInputSnapshot.Edge.OTHER_REGION : TopInputSnapshot.Edge.TOP;
+        }
+        return new TopInputSnapshot(top != null, owned, pending, nativeConfirmed, logical, confirmed, topTarget,
+                topTabIndex(logical), topTabIndex(confirmed), topTabIndex(topTarget), edge);
+    }
+
+    private Key topKey(Key key) {
+        return top != null && top.graph.available(key) != null ? key : null;
+    }
+
+    private int topTabIndex(Key expected) {
+        return expected == null ? -1 : top.graph.diagnosticTabIndex(expected);
+    }
+
     /** A delayed native action cannot run under another route, panel, or modal suspension. */
     public boolean ownsNativeInput(Handle handle) {
         return isVisibleRegion(handle) && handoff == handle && session.ownsNativeInput(scope);

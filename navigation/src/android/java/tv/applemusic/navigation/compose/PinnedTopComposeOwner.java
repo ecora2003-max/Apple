@@ -35,6 +35,7 @@ import tv.applemusic.navigation.FocusController;
 import tv.applemusic.navigation.NavigationGraph;
 import tv.applemusic.navigation.RegisteredComponentAdapter;
 import tv.applemusic.navigation.WindowRouteCoordinator;
+import tv.applemusic.navigation.diagnostics.TopNavigationTrace;
 import tv.applemusic.navigation.host.AndroidWindowNavigation;
 import tv.applemusic.navigation.host.NativeComposeControl;
 import tv.applemusic.navigation.host.PinnedComposeRequester;
@@ -537,6 +538,9 @@ public final class PinnedTopComposeOwner {
                         boolean next = args[0] == api.active || args[0] == api.captured;
                         focused = next;
                         if (control != null) control.onFocusChanged(next);
+                        if (TopNavigationTrace.enabled()) {
+                            TopNavigationTrace.focus(ComposeTabRow.key(tag.id), tag.owner.tabIndex(tag.id), next);
+                        }
                         tag.owner.reconcileLater();
                         return api.unit;
                     });
@@ -736,12 +740,17 @@ public final class PinnedTopComposeOwner {
                 release();
                 return;
             }
-            draw(decor, focused);
+            boolean focusedBounds = draw(decor, focused);
             place(decor, trailingIds);
             try {
                 if (adapter == null) initialize(AndroidWindowNavigation.forActivity(window).session());
                 update(order, enabled);
-                regions.focused(handle, focused == null ? null : ComposeTabRow.key(focused.tag.id));
+                NavigationGraph.Key focusedKey = focused == null ? null : ComposeTabRow.key(focused.tag.id);
+                regions.focused(handle, focusedKey);
+                if (TopNavigationTrace.enabled()) {
+                    TopNavigationTrace.bind(focusedKey, focused == null ? -1 : tabIndex(focused.tag.id),
+                            focused != null && focused.control != null && focused.control.focused(), focusedBounds);
+                }
                 syncOverflow();
                 regions.reconcile();
             } catch (RuntimeException error) {
@@ -751,20 +760,41 @@ public final class PinnedTopComposeOwner {
             }
         }
 
-        private void draw(View decor, Entry focused) {
+        private boolean draw(View decor, Entry focused) {
             boolean active = decor.hasWindowFocus() && !decor.isInTouchMode();
+            boolean tracing = TopNavigationTrace.enabled();
             for (Entry entry : entries.values()) {
-                if (entry.draw != null) entry.draw.target(null, entry == focused, active);
+                if (entry.draw != null) {
+                    if (tracing) {
+                        entry.draw.traceTarget(ComposeTabRow.key(entry.tag.id), -1, entry == focused, false);
+                    }
+                    entry.draw.target(null, entry == focused, active);
+                }
             }
-            if (rowDraw == null) return;
+            if (rowDraw == null) return false;
             boolean tabFocused = focused != null && ComposeTabRow.isTab(focused.tag.id);
             Entry target = tabFocused ? focused : entries.get(selectedTab);
+            RectF bounds = null;
             try {
-                RectF bounds = target == null ? null : drawingApi.bounds(coordinates(), target.coordinates.get());
+                bounds = target == null ? null : drawingApi.bounds(coordinates(), target.coordinates.get());
                 rowDraw.target(bounds, tabFocused, active);
             } catch (ReflectiveOperationException | RuntimeException error) {
                 Log.w(LOG, "Native tab bounds unavailable", error);
             }
+            if (!tracing || target == null) return false;
+            boolean available = bounds != null && bounds.width() > 0f && bounds.height() > 0f;
+            rowDraw.traceTarget(ComposeTabRow.key(target.tag.id), tabIndex(target.tag.id), tabFocused, available);
+            return tabFocused && available;
+        }
+
+        private int tabIndex(String id) {
+            if (!ComposeTabRow.isTab(id)) return -1;
+            int index = 0;
+            for (String item : centerOrder) {
+                if (id.equals(item)) return index;
+                if (ComposeTabRow.isTab(item)) index++;
+            }
+            return -1;
         }
 
         private boolean hasVisibleEntry(String id) {
@@ -913,9 +943,15 @@ public final class PinnedTopComposeOwner {
             boundSelected = null;
             for (Entry entry : entries.values()) {
                 entry.closeControl();
-                if (entry.draw != null) entry.draw.target(null, false, false);
+                if (entry.draw != null) {
+                    if (TopNavigationTrace.enabled()) entry.draw.clearTraceTarget();
+                    entry.draw.target(null, false, false);
+                }
             }
-            if (rowDraw != null) rowDraw.target(null, false, false);
+            if (rowDraw != null) {
+                if (TopNavigationTrace.enabled()) rowDraw.clearTraceTarget();
+                rowDraw.target(null, false, false);
+            }
         }
     }
 }

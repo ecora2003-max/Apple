@@ -16,6 +16,7 @@ import java.util.Objects;
 
 import tv.applemusic.navigation.BoundNavigationSession;
 import tv.applemusic.navigation.NavigationHistory;
+import tv.applemusic.navigation.diagnostics.TopNavigationTrace;
 import tv.applemusic.navigation.input.AndroidInputDispatcher;
 import tv.applemusic.navigation.input.InputRouter;
 import tv.applemusic.navigation.search.SearchEditorOwner;
@@ -100,6 +101,9 @@ public final class AndroidWindowNavigation implements AutoCloseable,
                 && SearchEditorOwner.hasNativeEnter(activity, event)) return false;
         if (AndroidInputDispatcher.beginsFocusNavigationPress(event)) {
             window.session.prepareNavigationPress();
+            if (TopNavigationTrace.enabled()) {
+                return TopNavigationTrace.dispatch(window.session.regions(), window.dispatcher, event);
+            }
         }
         // The router retains ownership of cancelled key sequences until release.
         return window.dispatcher.dispatch(event);
