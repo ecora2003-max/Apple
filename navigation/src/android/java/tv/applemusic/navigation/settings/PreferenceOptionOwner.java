@@ -6,6 +6,7 @@ import android.os.Handler;
 import android.os.Looper;
 import android.util.Log;
 import android.view.View;
+import android.view.ViewTreeObserver;
 
 import java.lang.ref.WeakReference;
 import java.lang.reflect.InvocationHandler;
@@ -19,6 +20,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.WeakHashMap;
 import java.util.function.Consumer;
 
 import tv.applemusic.navigation.BoundNavigationSession;
@@ -40,6 +42,8 @@ public final class PreferenceOptionOwner {
     private static final String AUDIO_CALLBACK = "U5.z";
     private static final String AUDIO_VALUE = "com.apple.android.music.playback.model.AudioQuality";
     private static final List<Source> SOURCES = new ArrayList<>();
+    // A callback or a remembered row can be replaced while this same native page stays open.
+    private static final Map<Object, WeakReference<View>> ENTERED = new WeakHashMap<>();
     private static final int REMEMBER = 0x48bd940a;
     private static int nextId;
     private static Api api;
@@ -54,7 +58,7 @@ public final class PreferenceOptionOwner {
             Object preferences = field(producer, "a");
             Object preference = field(fragment, "f");
             if (!(preference instanceof String) || ((String) preference).isEmpty()) return;
-            register(fragment, preferences, callback, null);
+            register(fragment, preferences, callback);
         } catch (ReflectiveOperationException | RuntimeException error) {
             Log.w(TAG, "Original preference model unavailable", error);
         }
@@ -67,14 +71,14 @@ public final class PreferenceOptionOwner {
                 || !AUDIO_VALUE.equals(selected.getClass().getName())) return;
         try {
             if (Integer.valueOf(11).equals(field(callback, "a")) && field(callback, "b") == fragment) {
-                register(fragment, preferences, callback, selected);
+                register(fragment, preferences, callback);
             }
         } catch (ReflectiveOperationException | RuntimeException error) {
             Log.w(TAG, "Original audio quality options unavailable", error);
         }
     }
 
-    private static void register(Object fragment, Object preferences, Object callback, Object selected)
+    private static void register(Object fragment, Object preferences, Object callback)
             throws ReflectiveOperationException {
         if (!(preferences instanceof List)) return;
         Object activity = call(fragment, "getActivity");
@@ -87,7 +91,7 @@ public final class PreferenceOptionOwner {
             source = new Source(fragment, host, callback, "preference/" + ++nextId);
             SOURCES.add(source);
         }
-        source.model((List<?>) preferences, selected);
+        source.model((List<?>) preferences);
     }
 
     /** Insert before the original selectable modifier; preserve the original selected flag, role and onClick. */
@@ -170,8 +174,25 @@ public final class PreferenceOptionOwner {
         List<NavigationGraph.Key> keys = Collections.emptyList();
         WindowRouteCoordinator coordinator;
         WindowRouteCoordinator.Handle handle;
-        NavigationGraph.Key preferred;
-        boolean queued, entryRequested;
+        boolean queued;
+        WeakReference<View> openingRoot = new WeakReference<>(null);
+        ViewTreeObserver observer;
+        final ViewTreeObserver.OnWindowFocusChangeListener focusWindow = hasFocus -> post();
+        final ViewTreeObserver.OnGlobalLayoutListener layout = this::post;
+
+        void watch(View host) {
+            ViewTreeObserver next = host == null ? null : host.getViewTreeObserver();
+            if (observer == next) return;
+            if (observer != null && observer.isAlive()) {
+                observer.removeOnWindowFocusChangeListener(focusWindow);
+                observer.removeOnGlobalLayoutListener(layout);
+            }
+            observer = next != null && next.isAlive() ? next : null;
+            if (observer != null) {
+                observer.addOnWindowFocusChangeListener(focusWindow);
+                observer.addOnGlobalLayoutListener(layout);
+            }
+        }
 
         Source(Object fragment, Activity activity, Object callback, String group) {
             this.fragment = new WeakReference<>(fragment);
@@ -180,7 +201,7 @@ public final class PreferenceOptionOwner {
             this.group = group;
         }
 
-        void model(List<?> values, Object selected) throws ReflectiveOperationException {
+        void model(List<?> values) throws ReflectiveOperationException {
             List<Object> nativeValues = new ArrayList<>();
             for (Object option : values) {
                 if (option == null || !"Ra.P".equals(option.getClass().getName())) {
@@ -192,17 +213,14 @@ public final class PreferenceOptionOwner {
             List<String> identities = PreferenceOptionOrder.keys(nativeValues);
             List<NavigationGraph.Key> order = new ArrayList<>();
             slots.clear();
-            preferred = null;
             if (identities.size() == values.size()) {
                 for (int i = 0; i < identities.size(); i++) {
                     NavigationGraph.Key key = new NavigationGraph.Key(group, identities.get(i));
                     slots.put(values.get(i), new Slot(key, i));
                     order.add(key);
-                    if (selected != null && selected.equals(nativeValues.get(i))) preferred = key;
                 }
             }
             keys = order;
-            if (selected != null && preferred == null && !order.isEmpty()) preferred = order.get(0);
             post();
         }
 
@@ -232,23 +250,29 @@ public final class PreferenceOptionOwner {
                 if (live.size() != keys.size() || !live.keySet().containsAll(keys)) { release(); return; }
                 List<Row> ordered = new ArrayList<>();
                 for (NavigationGraph.Key key : keys) ordered.add(live.get(key));
-                // During native focus transfer the old row may already report loss
-                // while the requester has not yet confirmed its target. Do not
-                // tear down an unchanged complete graph or awaken a lower scope.
-                if (focused == null) {
-                    if (handle != null && !bound.equals(ordered)) release();
-                    if (!entryRequested && preferred != null && host.hasWindowFocus()) {
-                        if (handle == null) bind(host, ordered, preferred);
-                        entryRequested = coordinator.requestEntry(handle);
-                    }
-                    return;
-                }
-                entryRequested = true;
+                View root = (View) call(page, "getView");
+                if (root == null || !root.isShown() || !root.isAttachedToWindow()) { release(); return; }
+                WeakReference<View> entered = ENTERED.get(page);
+                boolean initial = entered == null || entered.get() != root;
                 if (handle == null || !bound.equals(ordered) || !coordinator.isRegistered(handle)) {
                     release();
-                    bind(host, ordered, focused.slot.key);
+                    if (!initial && focused == null) return;
+                    bind(host, ordered, initial ? keys.get(0) : focused.slot.key);
                 }
-                coordinator.focused(handle, focused.slot.key);
+                if (initial) {
+                    if (!root.isLaidOut() || !host.hasWindowFocus()) return;
+                    openingRoot = new WeakReference<>(root);
+                    // Registration alone can adopt an already focused native option.
+                    // Confirm the first actual selectable before marking this view as entered.
+                    BoundNavigationSession session = AndroidWindowNavigation.forActivity(host).session();
+                    NavigationGraph.Key first = keys.get(0);
+                    if (!session.focus().hasPendingFocus() && (focused == null || !first.equals(focused.slot.key)
+                            || !coordinator.ownsInput(handle))) coordinator.requestEntry(handle);
+                    if (first.equals(session.focus().confirmedFocus()) && ordered.get(0).focused
+                            && coordinator.ownsInput(handle)) ENTERED.put(page, new WeakReference<>(root));
+                    return;
+                }
+                if (focused != null) coordinator.focused(handle, focused.slot.key);
                 coordinator.reconcile();
             } catch (ReflectiveOperationException | RuntimeException error) {
                 release();
@@ -323,6 +347,13 @@ public final class PreferenceOptionOwner {
             focus = api.callback((proxy, method, args) -> {
                 focused = args[0] == api.active || args[0] == api.captured;
                 if (control != null) control.onFocusChanged(focused);
+                View opening = source.openingRoot.get();
+                Object page = source.fragment.get();
+                if (focused && opening != null && page != null && !source.keys.isEmpty()
+                        && source.keys.get(0).equals(slot.key) && source.handle != null && opening.isShown()) {
+                    ENTERED.put(page, new WeakReference<>(opening));
+                    source.openingRoot.clear();
+                }
                 api.setState.invoke(tint, focused);
                 source.post();
                 return api.unit;
@@ -334,11 +365,17 @@ public final class PreferenceOptionOwner {
                 case "hashCode": return System.identityHashCode(proxy);
                 case "equals": return proxy == args[0];
                 case "toString": return "NativePreferenceOption";
-                case "d": attached = true; source.rows.add(this); source.post(); return null;
+                case "d":
+                    attached = true;
+                    source.rows.add(this);
+                    source.watch(view.get());
+                    source.post();
+                    return null;
                 case "e":
                 case "f":
                     attached = false;
                     source.rows.remove(this);
+                    if (source.rows.isEmpty()) source.watch(null);
                     close();
                     source.post();
                     return null;

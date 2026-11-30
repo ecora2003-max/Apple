@@ -18,6 +18,7 @@ final class PinnedTopPlacement {
     private WeakReference<Object> coordinates = new WeakReference<>(null);
     private final WeakReference<View> view;
     private long currentOffset;
+    private long appliedOffset;
 
     PinnedTopPlacement(PinnedTopDraw.Api drawing, ClassLoader loader, View view, Runnable update)
             throws ReflectiveOperationException {
@@ -32,7 +33,9 @@ final class PinnedTopPlacement {
                         case "hashCode": return System.identityHashCode(proxy);
                         case "equals": return proxy == args[0];
                         case "toString": return "NativeToolbarOffset";
-                        case "invoke": return api.intOffset.newInstance((Long) api.getState.invoke(offsetState));
+                        case "invoke":
+                            appliedOffset = (Long) api.getState.invoke(offsetState);
+                            return api.intOffset.newInstance(appliedOffset);
                         default: throw new IllegalStateException("Unexpected native offset callback");
                     }
                 });
@@ -43,11 +46,22 @@ final class PinnedTopPlacement {
     }
 
     Object modifier(Object nativeModifier) throws ReflectiveOperationException {
-        Object outer = drawing.positionModifier(nativeModifier, coordinatesObserver);
-        return api.offsetModifier.invoke(null, outer, offset);
+        return api.offsetModifier.invoke(null, nativeModifier, offset);
     }
 
-    RectF measuredButton() throws ReflectiveOperationException { return api.screenBounds(coordinates.get()); }
+    Object measureButton(Object nativeModifier) throws ReflectiveOperationException {
+        return drawing.positionModifier(nativeModifier, coordinatesObserver);
+    }
+
+    RectF measuredButton() throws ReflectiveOperationException {
+        RectF bounds = api.screenBounds(coordinates.get());
+        if (bounds != null) {
+            // The native clickable is inside the translated outer Box. Recover its unshifted
+            // position using the offset consumed by placement, never a pending state request.
+            bounds.offset(-(int) (appliedOffset >> 32), -(int) appliedOffset);
+        }
+        return bounds;
+    }
 
     RectF measuredViewport() {
         View current = view.get();

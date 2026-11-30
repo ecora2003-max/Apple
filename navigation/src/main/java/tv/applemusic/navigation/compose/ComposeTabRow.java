@@ -76,20 +76,45 @@ public final class ComposeTabRow {
     public static Map<String, Double> sideCentersForActions(double windowLeft, double windowRight,
             double rowLeft, double rowRight, double gap, double diameter, List<String> leading,
             List<String> trailing) {
+        if (!Double.isFinite(diameter) || diameter <= 0) return Collections.emptyMap();
+        Map<String, Double> widths = new LinkedHashMap<>();
+        for (String id : leading) widths.put(id, diameter);
+        for (String id : trailing) widths.put(id, diameter);
+        return sideCentersForActions(windowLeft, windowRight, rowLeft, rowRight, gap, widths, leading, trailing);
+    }
+
+    public static Map<String, Double> sideCenters(double windowLeft, double windowRight,
+            double rowLeft, double rowRight, double gap, Map<String, Double> widths,
+            String leading, List<String> trailing) {
+        return sideCentersForActions(windowLeft, windowRight, rowLeft, rowRight, gap, widths,
+                leading == null ? Collections.emptyList() : Collections.singletonList(leading), trailing);
+    }
+
+    /** Leading IDs are ordered left-to-right; place nearest to the row first on each side. */
+    public static Map<String, Double> sideCentersForActions(double windowLeft, double windowRight,
+            double rowLeft, double rowRight, double gap, Map<String, Double> widths,
+            List<String> leading, List<String> trailing) {
         if (!Double.isFinite(windowLeft) || !Double.isFinite(windowRight) || !Double.isFinite(rowLeft)
-                || !Double.isFinite(rowRight) || !Double.isFinite(gap) || !Double.isFinite(diameter)
-                || rowLeft < windowLeft || rowRight > windowRight || rowRight <= rowLeft
-                || gap < 0 || diameter <= 0) return Collections.emptyMap();
-        double step = gap + diameter;
-        if (rowLeft - leading.size() * step < windowLeft
-                || rowRight + trailing.size() * step > windowRight) return Collections.emptyMap();
+                || !Double.isFinite(rowRight) || !Double.isFinite(gap) || gap < 0 || rowRight <= rowLeft
+                || rowLeft < windowLeft || rowRight > windowRight) return Collections.emptyMap();
         Map<String, Double> positions = new LinkedHashMap<>();
-        for (int index = 0; index < leading.size(); index++) {
-            int fromRow = leading.size() - 1 - index;
-            positions.put(leading.get(index), rowLeft - gap - diameter / 2 - fromRow * step);
+        double edge = rowLeft;
+        for (int i = leading.size() - 1; i >= 0; i--) {
+            String id = leading.get(i);
+            Double width = widths.get(id);
+            if (width == null || !Double.isFinite(width) || width <= 0 || edge - gap - width < windowLeft
+                    || positions.containsKey(id)) return Collections.emptyMap();
+            edge -= gap + width;
+            positions.put(id, edge + width / 2);
         }
-        for (int index = 0; index < trailing.size(); index++) {
-            positions.put(trailing.get(index), rowRight + gap + diameter / 2 + index * step);
+        edge = rowRight;
+        for (String id : trailing) {
+            Double width = widths.get(id);
+            if (width == null || !Double.isFinite(width) || width <= 0 || edge + gap + width > windowRight
+                    || positions.containsKey(id)) return Collections.emptyMap();
+            edge += gap;
+            positions.put(id, edge + width / 2);
+            edge += width;
         }
         return positions;
     }

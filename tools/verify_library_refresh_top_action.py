@@ -15,7 +15,9 @@ OLD = f"invoke-static {{v0, v7}}, Ltv/applemusic/navigation/library/LibraryRefre
 NEW = f"invoke-static {{v0, v4, v6, v8, v7}}, {TOP}.libraryRefresh:({OBJ * 4}{LIST}){LIST}"
 HOOKS = {MENU: {}, BODY: {0x3dd: (6, (
     f"invoke-static {{v3, v7, v8}}, {TOP}.libraryPullModifier:({OBJ * 3}){OBJ}",
-    "move-result-object v7", "check-cast v7, LO0/i;"))}}
+    "move-result-object v7", "check-cast v7, LO0/i;")),
+    0x59d: (6, (f"invoke-static {{v0}}, {TOP}.libraryContentIndicator:({OBJ})Z",
+                 "move-result v1", "if-eqz v1, 05ac // +0005"))}}
 
 
 def verify_library_refresh_top_action(build_tools, before, after):

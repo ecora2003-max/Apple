@@ -5,22 +5,33 @@ import android.animation.AnimatorListenerAdapter;
 import android.animation.ValueAnimator;
 import android.content.res.ColorStateList;
 import android.graphics.BlendMode;
+import android.graphics.Canvas;
 import android.graphics.Outline;
 import android.graphics.PorterDuff;
+import android.graphics.Rect;
 import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
 import android.graphics.drawable.LayerDrawable;
 import android.view.View;
+
+import java.util.function.Supplier;
 
 /** A native background for controls whose normal background only draws pressed feedback. */
 public final class AndroidViewFocusBackground implements AndroidViewFocusBinding.Drawing {
     private final View view;
     private final int color;
     private final boolean round;
+    private final Supplier<Rect> contentBounds;
     private FocusLayer installed;
     private ValueAnimator animation;
 
     public AndroidViewFocusBackground(View view, int color, boolean round) {
+        this(view, color, round, null);
+    }
+
+    /** A compact native title fill above the row background and behind its existing text and arrow. */
+    public AndroidViewFocusBackground(View view, int color, boolean round, Supplier<Rect> contentBounds) {
+        this.contentBounds = contentBounds;
         this.view = view;
         this.color = color;
         this.round = round;
@@ -46,7 +57,7 @@ public final class AndroidViewFocusBackground implements AndroidViewFocusBinding
         if (round) fill.setShape(GradientDrawable.OVAL);
         else fill.setCornerRadius(10f * view.getResources().getDisplayMetrics().density);
         Drawable original = view.getBackground();
-        FocusLayer layer = new FocusLayer(fill, original);
+        FocusLayer layer = new FocusLayer(fill, original, contentBounds);
         installed = layer;
         int durationMs = presentation.fillDurationMs;
         if (durationMs > 0) fill.setAlpha(0);
@@ -97,10 +108,25 @@ public final class AndroidViewFocusBackground implements AndroidViewFocusBinding
         final GradientDrawable fill;
         final Drawable original;
 
-        FocusLayer(GradientDrawable fill, Drawable original) {
-            super(original == null ? new Drawable[]{fill} : new Drawable[]{fill, original});
+        private final Supplier<Rect> contentBounds;
+
+        FocusLayer(GradientDrawable fill, Drawable original, Supplier<Rect> contentBounds) {
+            super(original == null ? new Drawable[]{fill} : contentBounds == null
+                    ? new Drawable[]{fill, original} : new Drawable[]{original, fill});
+            this.contentBounds = contentBounds;
             this.fill = fill;
             this.original = original;
+        }
+
+        @Override public void draw(Canvas canvas) {
+            if (contentBounds != null) {
+                Rect bounds = contentBounds.get();
+                if (!fill.getBounds().equals(bounds)) {
+                    fill.setBounds(bounds);
+                    fill.setCornerRadius(bounds.height() / 2f);
+                }
+            }
+            super.draw(canvas);
         }
 
         @Override public boolean isStateful() { return true; }

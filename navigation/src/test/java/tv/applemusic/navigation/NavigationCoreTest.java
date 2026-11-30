@@ -75,9 +75,12 @@ public final class NavigationCoreTest {
         FocusController controller = new FocusController(new NavigationHistory());
         TestAdapter adapter = new TestAdapter();
         controller.bind(library(), adapter, null);
+        equal(null, adapter.positioned.source);
         controller.move(DOWN, false);
+        equal(CATEGORY, adapter.positioned.source);
         equal(false, adapter.positioned.horizontalWithinRow);
         controller.move(RIGHT, false);
+        equal(FIRST, adapter.positioned.source);
         equal(true, adapter.positioned.horizontalWithinRow);
         controller.move(UP, true);
         controller.move(RIGHT, false);
@@ -140,6 +143,7 @@ public final class NavigationCoreTest {
         equal(CATEGORY, controller.confirmedFocus());
         adapter.finish(THIRD, true);
         equal(THIRD, controller.confirmedFocus());
+        equal(CATEGORY, adapter.positioned.source);
         equal(false, adapter.positioned.horizontalWithinRow);
         equal(false, adapter.events.contains("position:album-1"));
         equal(false, adapter.events.contains("position:album-2"));

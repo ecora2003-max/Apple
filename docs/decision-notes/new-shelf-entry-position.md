@@ -1,0 +1,9 @@
+# Neu – Einstieg und Position der redaktionellen Regale
+
+Die nachgewiesenen einspaltigen Pager in „Neu“ verwenden die erste bzw. innerhalb der Sitzung gemerkte Medienkarte als Regal-Einstieg. Auf führt von der Karte zur eigenen verlinkten Überschrift, Ab führt zur zuvor fokussierten Karte. Auf einer Überschrift führt Auf zum vorherigen belegten Regal. Eine unbelegte Zwischenrubrik behält ihre native Grenze. Der Titel verwendet die gemeinsame gepolsterte Fokusfläche am originalen Text-/Chevron-Knoten.
+
+U22 übergibt den nativen äußeren Lazy-State an den vorhandenen Page-Hook. `U.O.f0` hinterlegt dessen LayoutNode in `U.P.k`. `X.P.f0` bindet den inneren Pager-LayoutNode in `X.S.z`. Dessen innere Koordinatoren (`o1.C.i0 → o1.Z.c`) implementieren `m1.A` und liefern Größe und Bildschirmposition. Nach dem Regal erzeugt `O9.p.invoke` ab 0x372 den eigenständigen Spacer aus `Qb.o.c → ac.l.h`. Der Spacer zählt als Abstand G. Seine Pixeldimension folgt der Dichte des echten Lazy-Koordinators.
+
+Beim Regalwechsel positioniert ein abbrechbarer Auftrag den gemessenen Pagerkörper zur unteren nutzbaren Fensterkante minus G. Native Kopfzeile, Miniplayer, sichtbarer View-Clip und tatsächlicher Scrollverbrauch begrenzen den Auftrag. Das bestätigte Bedienelement liefert seine eigene Geometrie vor der fokusspezifischen Grafiktransformation. Bei internen Fokuswechseln und bei Rückkehr verlangt der Owner nur die minimale Sichtkorrektur. Eine kurzzeitig neu komponierte Reihe löst bei internem Richtungswechsel keinen auf Null gesetzten äußeren Index-Sprung aus. Die frühere exakte Pager-Seite und -Fraktion bleiben Teil der Rückkehrlogik.
+
+Die Hostfälle prüfen Shelf-first mit Erinnerung, beide Richtungen zur Überschrift, unbekannte Slots, naturalisierte Enden mit 3, 4 und 17 Karten und die vertikale Zielrechnung. Die tatsächliche Philips-Bewegung, schnelle Wiederholungen und der gezeichnete Titel sind am Gerät zu bestätigen.

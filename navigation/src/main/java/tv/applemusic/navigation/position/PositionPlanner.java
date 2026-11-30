@@ -94,6 +94,17 @@ public final class PositionPlanner {
         return artworkCenter(axis, artwork, card);
     }
 
+    /** Down within a bounded track list may advance only until its measured end reaches the player gap. */
+    public static double trackGroupDown(AxisSnapshot axis, double requestedOffset, Span groupEnd, double gap) {
+        requireFinite(requestedOffset, "requested offset");
+        requireGap(gap);
+        double current = axis.restrict(axis.currentOffset);
+        if (axis.viewport.length() == 0) return current;
+        double limit = groupEnd == null ? axis.maximumOffset
+                : current + Math.max(0, groupEnd.trailing - bottomAnchor(axis, gap));
+        return axis.restrict(Math.max(current, Math.min(limit, requestedOffset)));
+    }
+
     public static double rowBottom(AxisSnapshot axis, Span row, Span focusedBounds, double gap) {
         return aligned(axis, row.trailing, bottomAnchor(axis, gap), focusedBounds);
     }
@@ -109,6 +120,13 @@ public final class PositionPlanner {
             return ensureVisible(axis, focusedBounds);
         }
         return aligned(axis, group.trailing, anchor, focusedBounds);
+    }
+
+    /** The shelf body owns entry alignment. Internal moves only uncover the focused item. */
+    public static double shelfBodyBottom(AxisSnapshot axis, Span body, Span focusedBounds, double gap,
+            boolean sameShelf) {
+        return sameShelf || body == null ? ensureVisible(axis, focusedBounds)
+                : visualGroupBottom(axis, body, focusedBounds, gap);
     }
 
     public static double shelfLeading(AxisSnapshot axis, Span card, Span focusedBounds,

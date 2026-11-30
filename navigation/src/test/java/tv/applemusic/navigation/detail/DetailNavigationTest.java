@@ -49,11 +49,12 @@ public final class DetailNavigationTest {
         selectsPlayAndKeepsAsymmetricHeaderEdges();
         entersTheFirstActualTrackAndReturnsToThePriorHeaderAction();
         waitsForPlayBeforePositioningTheFirstTrack();
+        preservesLastTrackFooterTransition();
         routesOptionsInTheirTrackContext();
         skipsMissingActionsAndTracks();
-        sharesAVisualShelfAndEntersItsRealTitle();
+        entersRememberedShelfCardsAndKeepsTheLinkedHeadingReachable();
         usesDeclaredMultirowNeighborsAndRestoresStableCards();
-        System.out.println("P5 detail fixtures passed (7 scenarios, no native UI).");
+        System.out.println("P5 detail fixtures passed (8 scenarios, no native UI).");
     }
 
     private static void selectsPlayAndKeepsAsymmetricHeaderEdges() {
@@ -83,6 +84,18 @@ public final class DetailNavigationTest {
         move(LAST, graph, SECOND, Direction.DOWN);
         move(FULL, graph, LAST, Direction.DOWN);
         move(LAST, graph, FULL, Direction.UP);
+        check(standard().positions.get(FULL.key).vertical == Anchor.ENSURE_VISIBLE);
+        check(DetailNavigation.keepTrackFooterPosition(LAST.key, FULL.key, LAST.key, FULL.key));
+        check(DetailNavigation.keepTrackFooterPosition(FULL.key, LAST.key, LAST.key, FULL.key));
+        check(!DetailNavigation.keepTrackFooterPosition(SECOND.key, LAST.key, LAST.key, FULL.key));
+        check(!DetailNavigation.keepTrackFooterPosition(FULL.key, CARD_A.key, LAST.key, FULL.key));
+        check(!DetailNavigation.keepTrackFooterPosition(null, FULL.key, LAST.key, FULL.key));
+        check(DetailNavigation.committedTrackEnd(true, 7, -1, 8, 10) == 8);
+        check(DetailNavigation.committedTrackEnd(true, 7, -1, -1, -1) == 7);
+        check(DetailNavigation.committedTrackEnd(false, 27, 12, -1, 30) == 27);
+        check(DetailNavigation.committedTrackEnd(false, 27, 28, -1, 30) == -1);
+        check(DetailNavigation.committedTrackEnd(false, 27, -1, -1, -1) == -1);
+        check(DetailNavigation.committedTrackEnd(false, -1, -1, -1, 3) == -1);
     }
 
     private static void waitsForPlayBeforePositioningTheFirstTrack() {
@@ -108,8 +121,11 @@ public final class DetailNavigationTest {
             }
             @Override public void position(FocusController.Request request) {
                 if (PLAY.key.equals(request.target.key)) {
+                    check(request.direction == null ? request.source == null
+                            : ARTIST.key.equals(request.source) || FIRST.key.equals(request.source));
                     check(Header.scrollDelta(viewport, play) == 0);
                 } else if (FIRST.key.equals(request.target.key)) {
+                    check(PLAY.key.equals(request.source));
                     check(album.positions.get(FIRST.key).vertical == Anchor.ROW_BOTTOM);
                     check(PositionPlanner.rowBottom(new PositionPlanner.AxisSnapshot(viewport, 0, 1000, 0),
                             track, track, 10) == 44);
@@ -149,6 +165,21 @@ public final class DetailNavigationTest {
         check(Header.scrollDelta(viewport, new Span(65, 105)) == -15);
     }
 
+    private static void preservesLastTrackFooterTransition() {
+        Assembly album = standard();
+        check(album.positions.get(FULL.key).vertical == Anchor.ENSURE_VISIBLE);
+        check(DetailNavigation.keepTrackFooterPosition(LAST.key, FULL.key, LAST.key, FULL.key));
+        check(DetailNavigation.keepTrackFooterPosition(FULL.key, LAST.key, LAST.key, FULL.key));
+        check(!DetailNavigation.keepTrackFooterPosition(null, LAST.key, LAST.key, FULL.key));
+        check(!DetailNavigation.keepTrackFooterPosition(SECOND.key, LAST.key, LAST.key, FULL.key));
+        check(!DetailNavigation.keepTrackFooterPosition(FULL.key, CARD_A.key, LAST.key, FULL.key));
+        Span viewport = new Span(80, 640);
+        check(Header.scrollDelta(viewport, new Span(420, 485)) == 0);
+        check(Header.scrollDelta(viewport, new Span(565, 640)) == 0);
+        check(Header.scrollDelta(viewport, new Span(611, 659)) == 19);
+        check(Header.scrollDelta(viewport, new Span(71, 115)) == -9);
+    }
+
     private static void routesOptionsInTheirTrackContext() {
         Assembly assembly = standard();
         move(OPTIONS, assembly.graph, FIRST, Direction.RIGHT);
@@ -167,28 +198,31 @@ public final class DetailNavigationTest {
                 null, Collections.singletonList(shelfWithTitle()));
         target(DOWNLOAD, emptyTracks.graph.entry(NO_HISTORY));
         move(TOP, emptyTracks.graph, DOWNLOAD, Direction.UP);
-        move(HEADING, emptyTracks.graph, DOWNLOAD, Direction.DOWN);
+        move(CARD_A, emptyTracks.graph, DOWNLOAD, Direction.DOWN);
 
         Header emptyHeader = new Header(null, null, Collections.emptyList(), null);
         Assembly tracksOnly = assemble(emptyHeader, Arrays.asList(new Track(UNAVAILABLE, null), new Track(FIRST, null)),
                 null, Collections.singletonList(shelfWithTitle()));
         target(FIRST, tracksOnly.graph.entry(NO_HISTORY));
-        move(HEADING, tracksOnly.graph, FIRST, Direction.DOWN);
+        move(CARD_A, tracksOnly.graph, FIRST, Direction.DOWN);
 
         Assembly noActions = assemble(emptyHeader, Collections.emptyList(), null, Collections.emptyList());
         target(TOP, noActions.graph.entry(NO_HISTORY));
     }
 
-    private static void sharesAVisualShelfAndEntersItsRealTitle() {
+    private static void entersRememberedShelfCardsAndKeepsTheLinkedHeadingReachable() {
         Assembly assembly = standard();
         NavigationGraph graph = assembly.graph;
         Function<String, Key> previous = group -> group.equals("shelf-content") ? CARD_B.key : null;
-        move(HEADING, graph, FULL, Direction.DOWN);
+        move(CARD_A, graph, FULL, Direction.DOWN);
+        target(CARD_B, graph.move(FULL.key, Direction.DOWN, false, previous).node);
+        move(FULL, graph, HEADING, Direction.UP);
         target(CARD_B, graph.move(HEADING.key, Direction.DOWN, false, previous).node);
         move(HEADING, graph, CARD_B, Direction.UP);
         move(CARD_B, graph, CARD_A, Direction.RIGHT);
         move(SINGLE, graph, CARD_B, Direction.DOWN);
-        move(HEADING, graph, SINGLE, Direction.UP);
+        move(CARD_A, graph, SINGLE, Direction.UP);
+        target(CARD_B, graph.move(SINGLE.key, Direction.UP, false, previous).node);
         move(null, graph, SINGLE, Direction.DOWN);
 
         Positioning title = assembly.positions.get(HEADING.key);
@@ -196,6 +230,13 @@ public final class DetailNavigationTest {
         check(title.vertical == Anchor.VISUAL_GROUP_BOTTOM && title.sharesShelf(card));
         check(!title.shelfLeading && card.shelfLeading);
         check(!title.sharesShelf(assembly.positions.get(SINGLE.key)));
+        Header none = new Header(null, null, Collections.emptyList(), null);
+        Assembly firstShelf = assemble(none, Collections.emptyList(), null, Collections.singletonList(shelfWithTitle()));
+        target(CARD_A, firstShelf.graph.entry(NO_HISTORY));
+        target(CARD_B, firstShelf.graph.entry(previous));
+        Block loneHeading = Block.shelf("empty", HEADING, Layout.HORIZONTAL, Collections.emptyList());
+        target(HEADING, assemble(none, Collections.emptyList(), null,
+                Collections.singletonList(loneHeading)).graph.entry(NO_HISTORY));
     }
 
     private static void usesDeclaredMultirowNeighborsAndRestoresStableCards() {
@@ -211,7 +252,7 @@ public final class DetailNavigationTest {
         move(multiSecond, details.graph, multiFirst, Direction.DOWN);
         move(multiFourth, details.graph, multiSecond, Direction.RIGHT);
         move(multiThird, details.graph, multiFourth, Direction.UP);
-        move(HEADING, details.graph, multiFourth, Direction.DOWN);
+        move(CARD_A, details.graph, multiFourth, Direction.DOWN);
 
         NavigationGraph.Cursor origin = details.graph.cursor(CARD_B.key);
         Block updated = Block.shelf("associated", HEADING, Layout.HORIZONTAL, Arrays.asList(CARD_B, CARD_A));

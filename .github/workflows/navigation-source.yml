@@ -9,6 +9,8 @@ on:
       - 'tools/test-navigation.sh'
       - 'tools/test-genre-tile-surface.sh'
       - 'tools/test-top-leading-action.sh'
+      - 'tools/test_top_side_surface.py'
+      - 'tools/PatchTopSideSurfacePlacement.java'
       - 'tools/build_navigation_fixture.py'
       - 'tools/build_tv_basis.py'
       - 'tools/test_apk_zip_metadata.py'
@@ -28,6 +30,8 @@ on:
       - 'tools/test_build_u22_incremental.py'
       - 'tools/build_u23_incremental.py'
       - 'tools/test_build_u23_incremental.py'
+      - 'tools/verify_u23_signed.py'
+      - 'tools/test_verify_u23_signed.py'
       - 'tools/native_renderer_contract.py'
       - 'tools/test_song_credits_contract.py'
       - 'tools/test_lyrics_share_line_contract.py'
@@ -45,6 +49,8 @@ on:
       - 'tools/test-navigation.sh'
       - 'tools/test-genre-tile-surface.sh'
       - 'tools/test-top-leading-action.sh'
+      - 'tools/test_top_side_surface.py'
+      - 'tools/PatchTopSideSurfacePlacement.java'
       - 'tools/build_navigation_fixture.py'
       - 'tools/build_tv_basis.py'
       - 'tools/test_apk_zip_metadata.py'
@@ -64,6 +70,8 @@ on:
       - 'tools/test_build_u22_incremental.py'
       - 'tools/build_u23_incremental.py'
       - 'tools/test_build_u23_incremental.py'
+      - 'tools/verify_u23_signed.py'
+      - 'tools/test_verify_u23_signed.py'
       - 'tools/native_renderer_contract.py'
       - 'tools/test_song_credits_contract.py'
       - 'tools/test_lyrics_share_line_contract.py'
@@ -99,6 +107,8 @@ jobs:
         run: bash tools/test-navigation.sh
       - name: Verify genre tile drawing state
         run: bash tools/test-genre-tile-surface.sh
+      - name: Check page toolbar host and Back identities
+        run: python3 -B tools/test_top_side_surface.py
       - name: Check deterministic synthetic ZIP metadata
         run: python3 -B tools/test_apk_zip_metadata.py
       - name: Check incremental private build preflight with synthetic inputs
@@ -111,6 +121,7 @@ jobs:
           python3 -B tools/test_build_u21_incremental.py
           python3 -B tools/test_build_u22_incremental.py
           python3 -B tools/test_build_u23_incremental.py
+          python3 -B tools/test_verify_u23_signed.py
       - name: Check original-hook contract verifier on synthetic controls
         run: |
           python3 -B tools/test_lyrics_share_line_contract.py

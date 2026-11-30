@@ -53,6 +53,8 @@ public final class Refresh {
     public static void main(String[] args) throws Exception {
         Fragment fragment = new Fragment();
         pi.a click = (pi.a) LibraryRefreshAction.click(fragment);
+        if (LibraryRefreshAction.refreshingState(fragment) != fragment.model.busy)
+            throw new AssertionError("Top indicator observes a different state from the click guard");
         if (fragment.calls != 0) throw new AssertionError("Registration activated the callback");
         click.invoke();
         click.invoke();

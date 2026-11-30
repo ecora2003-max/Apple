@@ -108,7 +108,7 @@ public final class MainContentNavigation {
             }
         }
 
-        String firstGroup = sections.get(0).firstGroup;
+        String firstGroup = sections.get(0).first.group;
         graph.entryGroup(firstGroup);
         graph.rememberZone(mainZone, groups);
         return new Assembly(Edge.returnTo(mainZone, firstGroup), positions);

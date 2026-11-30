@@ -281,7 +281,7 @@
     {
       "id": "N24",
       "requirement": "Track i Down → Track i+1",
-      "acceptance": "Sichtbarer Fokuswechsel dann eine zielgerichtete Animation zu RowBottom, nicht zwei-/mehrstufig ruckeln",
+      "acceptance": "Sichtbarer Fokuswechsel, eine zielgerichtete Animation zu RowBottom, begrenzt am tatsächlichen Ende der Titelgruppe (Vollalbum-CTA sonst letzter Titel) auf B−G; danach weitere sichtbare Ziele ohne Scroll, erst nächster Block positionieren.",
       "packages": "P5",
       "evidence_level": "model-and-partial-native",
       "evidence_note": "decision-notes/p4-home-p5-legacy.md",
@@ -316,8 +316,8 @@
     },
     {
       "id": "N27",
-      "requirement": "Horizontaler Shelf einschließlich natürlichem Ende",
-      "acceptance": "Fokus wechselt pro Karte; auf ersten Slot ausrichten soweit möglich, kein leeres Overscroll; vertikale Hauptseite unverändert; zuletzt fokussierte Karte gemerkt",
+      "requirement": "Kurzer/lang laufender horizontaler Shelf einschließlich natürlichem Ende",
+      "acceptance": "Ein RIGHT/LEFT erreicht jeweils die nächste existierende Karte in Laufrichtung, auch wenn das Scrollmaximum bereits erreicht ist; kein Rücksprung, keine Mehrfachdrücke und kein Wrap. Letzte Karte bleibt stabil; auf führenden Slot ausrichten nur soweit nativ möglich. Vertikale Hauptseite unverändert; exakte letzte Karte gemerkt.",
       "packages": "P5",
       "evidence_level": "model-and-partial-native",
       "evidence_note": "decision-notes/p4-home-p5-legacy.md",
@@ -401,7 +401,7 @@
     {
       "id": "N34",
       "requirement": "Standalone-Toolbar, Modal, Suchfeld/IME, Player und Hardware-Back",
-      "acceptance": "Eigene Scopes erhalten korrekte lokale Navigation; nur seitenbezogene obere Blasen integriert, kein künstlicher Tab-Container/duplizierter Back; native Modal-/IME-Priorität unverändert",
+      "acceptance": "Eigene Scopes erhalten korrekte lokale Navigation; nur seitenbezogene obere Blasen integriert, kein künstlicher Tab-Container/duplizierter Back; native Modal-/IME-Priorität unverändert; jeder Bottom-Eintritt zuerst echte Now-Playing-Aktion, interne Links-/Rechts-Navigation ohne Reset",
       "packages": "P4, P8",
       "evidence_level": "model-and-partial-native",
       "evidence_note": "decision-notes/p4-toolbar.md",
@@ -437,7 +437,7 @@
     {
       "id": "F03",
       "requirement": "Aktueller Titel/Shuffle/Favorite aktiv anderswo",
-      "acceptance": "Aktiver Marker bleibt, wenn anderes Element fokussiert ist; Fokussierung löst keine Medienaktion aus",
+      "acceptance": "Aktiver Marker bleibt, wenn anderes Element fokussiert ist; Fokussierung löst keine Medienaktion aus; einheitliche Mini-Player-Fokusfläche für Cover, Titel, Interpret mit gleichem linken Innenabstand und Cover-Text-Gap",
       "packages": "P2",
       "evidence_level": "model-and-partial-native",
       "evidence_note": "decision-notes/core.md",

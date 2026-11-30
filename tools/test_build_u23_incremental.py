@@ -34,6 +34,10 @@ def zip_bytes(payloads):
 
 
 class U23Test(unittest.TestCase):
+    def test_pristine_dex_toolbar_stage_precedes_tab_surface(self):
+        names = [name for name, _ in build.native_stages()["classes.dex"]]
+        self.assertEqual(names, ["PatchToolbarMenuEntry", "PatchTopTabSurfaceBounds"])
+
     def test_version_change_and_manifest_preflight(self):
         manifest = bytearray(build.VERSION_OFFSET + 8)
         struct.pack_into("<II", manifest, build.VERSION_OFFSET - 4, 0x10000008, build.PREVIOUS_CODE)

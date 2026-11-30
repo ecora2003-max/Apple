@@ -75,7 +75,22 @@ public final class ComposeTabRowTest {
         check(400 - both.get(LIBRARY_REFRESH) == both.get(OVERFLOW) - 800);
         check(ComposeTabRow.sideCentersForActions(300, 1200, 400, 800, 16, 44,
                 withBack, Collections.emptyList()).isEmpty());
-        System.out.println("Compose native toolbar: 29 assertions passed");
+        Map<String, Double> widths = new java.util.HashMap<>();
+        widths.put("back", 48d);
+        widths.put("add", 58d);
+        widths.put("more", 44d);
+        Map<String, Double> mixed = ComposeTabRow.sideCenters(0, 1200, 400, 800, 16,
+                widths, "back", Arrays.asList("add", "more"));
+        check(mixed.get("back") == 360 && mixed.get("add") == 845 && mixed.get("more") == 912);
+        check(ComposeTabRow.sideCenters(0, 933, 400, 800, 16, widths, "back", Arrays.asList("add", "more")).isEmpty());
+        widths.put("refresh", 50d);
+        Map<String, Double> twoLeading = ComposeTabRow.sideCentersForActions(0, 1200, 400, 800, 16,
+                widths, Arrays.asList("refresh", "back"), Arrays.asList("add", "more"));
+        check(twoLeading.get("back") == 360 && twoLeading.get("refresh") == 295
+                && twoLeading.get("add") == 845 && twoLeading.get("more") == 912);
+        check(ComposeTabRow.sideCentersForActions(271, 1200, 400, 800, 16, widths,
+                Arrays.asList("refresh", "back"), Arrays.asList("add", "more")).isEmpty());
+        System.out.println("Compose native toolbar layout and mixed-size multi-side placement passed");
     }
 
     private static String move(NavigationGraph graph, String id, NavigationGraph.Direction direction) {

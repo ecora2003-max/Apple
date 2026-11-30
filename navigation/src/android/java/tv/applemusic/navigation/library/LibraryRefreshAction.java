@@ -55,9 +55,19 @@ public final class LibraryRefreshAction {
         return binding.callback(fragment);
     }
 
+    public static Object refreshingState(Object fragment) throws ReflectiveOperationException {
+        if (binding == null) binding = new MenuBinding(fragment.getClass());
+        return binding.getRefreshingState.invoke(binding.getViewModel.invoke(fragment));
+    }
+
     private static boolean isTelevision(Context context) {
         UiModeManager modes = context.getSystemService(UiModeManager.class);
         return modes != null && modes.getCurrentModeType() == Configuration.UI_MODE_TYPE_TELEVISION;
+    }
+
+    public static String busyLabel(Context context) {
+        String language = context.getResources().getConfiguration().getLocales().get(0).getLanguage();
+        return "de".equals(language) ? "Mediathek wird aktualisiert" : "Refreshing library";
     }
 
     public static String label(Context context) {

@@ -14,6 +14,8 @@ public final class FocusController {
         public final String scope;
         /** A column change relative to confirmed native focus, not a pending logical destination. */
         public final boolean horizontalWithinRow;
+        /** Confirmed origin of a direction press; absent on entry and model restoration. */
+        public final NavigationGraph.Key source;
         public final NavigationGraph.Node target;
         public final NavigationGraph.Direction direction;
         public final boolean alignToStart;
@@ -26,6 +28,7 @@ public final class FocusController {
             route = graph.route;
             scope = graph.scope;
             NavigationGraph.Node previous = graph.available(previousFocus);
+            source = direction == null || previous == null ? null : previous.key;
             horizontalWithinRow = (direction == NavigationGraph.Direction.LEFT || direction == NavigationGraph.Direction.RIGHT)
                     && previous != null && previous.key.group.equals(target.key.group)
                     && previous.row == target.row && previous.column != target.column;

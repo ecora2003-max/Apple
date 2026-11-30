@@ -58,16 +58,21 @@ def check_dex(payload, name):
 
 def native_stages():
     # Import only after preflight. Each stage owns and verifies its specific original methods.
+    from verify_album_footer_focus import verify_album_footer_focus
     from verify_library_media_focus import verify_library_media_focus
     from verify_library_refresh_top_action import verify_library_refresh_top_action
     from verify_top_tab_container_color import verify_top_tab_container_color
     from verify_top_tab_surface_bounds import verify_top_tab_surface_bounds
+    from verify_toolbar_menu_entry import verify as verify_toolbar_menu_entry
     from verify_top_side_surface_placement import verify_top_side_surface_placement
     return {
-        "classes.dex": (("PatchTopTabSurfaceBounds", verify_top_tab_surface_bounds),),
+        # The menu renderer requires the exact pristine U22 DEX as its input.
+        "classes.dex": (("PatchToolbarMenuEntry", verify_toolbar_menu_entry),
+                        ("PatchTopTabSurfaceBounds", verify_top_tab_surface_bounds)),
         MAIN_ACTIVITY_DEX: (("PatchLibraryMediaFocus", verify_library_media_focus),
                             ("PatchLibraryRefreshTopAction", verify_library_refresh_top_action),
-                            ("PatchTopTabContainerColor", verify_top_tab_container_color)),
+                            ("PatchTopTabContainerColor", verify_top_tab_container_color),
+                            ("PatchAlbumFooterFocus", verify_album_footer_focus)),
         "classes3.dex": (("PatchTopSideSurfacePlacement", verify_top_side_surface_placement),),
     }
 

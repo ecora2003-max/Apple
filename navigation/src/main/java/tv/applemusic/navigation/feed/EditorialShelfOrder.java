@@ -30,7 +30,9 @@ public final class EditorialShelfOrder {
             this.cards = Collections.unmodifiableList(new ArrayList<>(cards));
         }
 
-        public Key entry() { return heading == null ? cards.get(0) : heading; }
+        public Key entry() { return cards.get(0); }
+
+        boolean contains(Key key) { return key != null && (key.equals(heading) || cards.contains(key)); }
 
         @Override public boolean equals(Object other) {
             if (!(other instanceof Section)) return false;
@@ -60,7 +62,8 @@ public final class EditorialShelfOrder {
             Section above = shelves.get(index - 1);
             Section below = shelves.get(index + 1);
             if (above != null) {
-                graph.boundary(section.entry().group, Direction.UP, Edge.enter(above.cards.get(0).group));
+                String exitUp = heading == null ? first.group : heading.group;
+                graph.boundary(exitUp, Direction.UP, Edge.enter(above.entry().group));
             }
             if (below != null) graph.boundary(first.group, Direction.DOWN, Edge.enter(below.entry().group));
         }

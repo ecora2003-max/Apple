@@ -7,17 +7,18 @@ import tv.applemusic.navigation.NavigationGraph.Direction;
 
 public final class SleepTimerNavigationTest {
     public static void main(String[] args) {
-        entersOriginalActiveOption();
+        entersFirstAvailableWithoutChangingSelection();
         retainsStableOptionsWhenModelChanges();
         System.out.println("SleepTimerNavigationTest passed (2 scenarios)");
     }
 
-    private static void entersOriginalActiveOption() {
+    private static void entersFirstAvailableWithoutChangingSelection() {
         SleepTimerNavigation.Option off = option("OFF", false);
         SleepTimerNavigation.Option fifteen = option("FIFTEEN_MINUTES", true);
         SleepTimerNavigation.Option hour = option("ONE_HOUR", false);
-        NavigationGraph graph = SleepTimerNavigation.graph(List.of(off, fifteen, hour));
-        assert graph.entry(group -> null).key.equals(fifteen.key);
+        SleepTimerNavigation.Option disabled = new SleepTimerNavigation.Option("UNAVAILABLE", false, false);
+        NavigationGraph graph = SleepTimerNavigation.graph(List.of(disabled, off, fifteen, hour));
+        assert graph.entry(group -> null).key.equals(off.key);
         assert graph.move(fifteen.key, Direction.DOWN, false, group -> null).node.key.equals(hour.key);
         assert graph.move(fifteen.key, Direction.LEFT, false, group -> null) == null;
         assert fifteen.current && !hour.current;

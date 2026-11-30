@@ -25,13 +25,11 @@ final class SleepTimerNavigation {
 
     static NavigationGraph graph(List<Option> options) {
         List<NavigationGraph.Node> nodes = new ArrayList<>();
-        NavigationGraph.Key preferred = null;
         for (Option option : options) {
             nodes.add(new NavigationGraph.Node(option.key, "sleep-timer-option", option.available));
-            if (option.current && option.available) preferred = option.key;
         }
         return new NavigationGraph.Builder(ROUTE, SCOPE)
-                .group(OPTIONS, NavigationGraph.Layout.VERTICAL, nodes, preferred)
+                .group(OPTIONS, NavigationGraph.Layout.VERTICAL, nodes, null)
                 .build();
     }
 

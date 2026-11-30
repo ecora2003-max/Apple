@@ -90,7 +90,8 @@ public final class ArtistNavigationTest {
                 Collections.singletonList(ONE), Arrays.asList(Block.shelf("swiping", heading, Layout.COLUMN_SHELF, cards),
                 Block.shelf("next", null, Layout.HORIZONTAL, Collections.singletonList(next))), nativeOk, indices, 9);
         assert last.row == 0 && last.column == 2;
-        assert layout.graph.move(ONE.key, Direction.DOWN, false, group -> null).node.key.equals(heading.key);
+        assert layout.graph.move(ONE.key, Direction.DOWN, false, group -> null).node.key.equals(first.key);
+        assert layout.graph.move(ONE.key, Direction.DOWN, false, group -> fourth.key).node.key.equals(fourth.key);
         assert layout.graph.move(heading.key, Direction.DOWN, false, group -> fourth.key).node.key.equals(fourth.key);
         assert layout.graph.move(first.key, Direction.DOWN, false, group -> null).node.key.equals(second.key);
         assert layout.graph.move(second.key, Direction.RIGHT, false, group -> null).node.key.equals(fourth.key);

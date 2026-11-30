@@ -10,31 +10,40 @@ import java.util.Objects;
 import tv.applemusic.navigation.NavigationGraph;
 import tv.applemusic.navigation.RegisteredComponentAdapter;
 
-/** Ordered commands from the pinned flat native list, with the real Recycler adapter indices. */
+/** Ordered commands from the pinned native list, with the real Recycler adapter indices. */
 final class ActionSheetRows {
     static final String GROUP = "action-sheet-rows";
 
     static final class Row {
-        final Enum<?> command;
+        final Object command;
         final NavigationGraph.Key key;
         final boolean enabled;
 
         Row(Enum<?> command, boolean enabled) {
+            this(command, command.name(), enabled);
+        }
+
+        Row(Object command, String nativeId, boolean enabled) {
             this.command = Objects.requireNonNull(command);
-            key = new NavigationGraph.Key(GROUP, command.name());
+            key = new NavigationGraph.Key(GROUP, nativeId);
             this.enabled = enabled;
         }
     }
 
     private final List<Row> rows;
+    final int firstCommandIndex;
     private final Map<NavigationGraph.Key, RegisteredComponentAdapter.Slot> slots;
 
-    ActionSheetRows(List<Row> rows) {
+    ActionSheetRows(List<Row> rows) { this(rows, 0); }
+
+    ActionSheetRows(List<Row> rows, int firstCommandIndex) {
+        if (firstCommandIndex < 0 || firstCommandIndex > 1) throw new IllegalArgumentException("Native header count");
+        this.firstCommandIndex = firstCommandIndex;
         this.rows = Collections.unmodifiableList(new ArrayList<>(rows));
         Map<NavigationGraph.Key, RegisteredComponentAdapter.Slot> byKey = new LinkedHashMap<>();
         for (int index = 0; index < rows.size(); index++) {
             Row row = rows.get(index);
-            if (byKey.put(row.key, new RegisteredComponentAdapter.Slot(GROUP, index)) != null) {
+            if (byKey.put(row.key, new RegisteredComponentAdapter.Slot(GROUP, firstCommandIndex + index)) != null) {
                 throw new IllegalArgumentException("Ambiguous native action identity");
             }
         }
@@ -53,13 +62,14 @@ final class ActionSheetRows {
     }
 
     Row at(int index) {
-        return index < 0 || index >= rows.size() ? null : rows.get(index);
+        int command = index - firstCommandIndex;
+        return command < 0 || command >= rows.size() ? null : rows.get(command);
     }
 
     Map<NavigationGraph.Key, RegisteredComponentAdapter.Slot> slots() { return slots; }
 
     boolean matches(ActionSheetRows next) {
-        if (next.rows.size() != rows.size()) return false;
+        if (firstCommandIndex != next.firstCommandIndex || next.rows.size() != rows.size()) return false;
         for (int index = 0; index < rows.size(); index++) {
             Row row = rows.get(index);
             Row other = next.rows.get(index);
