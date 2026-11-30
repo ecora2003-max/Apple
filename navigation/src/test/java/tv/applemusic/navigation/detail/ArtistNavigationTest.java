@@ -6,11 +6,19 @@ import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.function.Consumer;
+import tv.applemusic.navigation.BoundNavigationSession;
+import tv.applemusic.navigation.FocusController;
+import tv.applemusic.navigation.NavigationGraph;
 import tv.applemusic.navigation.NavigationGraph.Direction;
 import tv.applemusic.navigation.NavigationGraph.Key;
 import tv.applemusic.navigation.NavigationGraph.Layout;
 import tv.applemusic.navigation.NavigationGraph.Node;
+import tv.applemusic.navigation.RegisteredComponentAdapter;
+import tv.applemusic.navigation.WindowRouteCoordinator;
 import tv.applemusic.navigation.content.ContentSections.Block;
+import tv.applemusic.navigation.input.InputRouter;
+import tv.applemusic.navigation.position.PositionController;
 
 public final class ArtistNavigationTest {
     private static final Node INFO = node("actions", "info", "INFO");
@@ -26,7 +34,9 @@ public final class ArtistNavigationTest {
         movesWithinNativePagerColumnsAndRestoresTheChosenCard();
         movesWithinNativeGridRowsAndTheirIncompleteEnd();
         restoresTheSameSectionCardWhenNativeRowsBecomeSingleColumn();
-        System.out.println("5 Artist header / tracks / shelf / grid model scenarios passed");
+        followsPhysicalHeaderDirectionsInRtl();
+        handsTheUnregisteredPreludeToNativeInputInBothDirections();
+        System.out.println("7 Artist header / tracks / shelf / grid model scenarios passed");
     }
 
     private static void respectsNativeTitleAndTrackOrder() {
@@ -150,6 +160,100 @@ public final class ArtistNavigationTest {
         return ArtistNavigation.register("artist", "main", Collections.singletonList(PLAY), null,
                 Collections.emptyList(), Arrays.asList(Block.content(Layout.EXPLICIT, Collections.singletonList(title)),
                 Block.content(layout, cards)), nativeOk, indices, 4 + (offset - 1) / columns);
+    }
+
+    private static void followsPhysicalHeaderDirectionsInRtl() {
+        List<Node> actions = Arrays.asList(INFO, PLAY, FAVORITE);
+        Map<Key, Integer> indices = new LinkedHashMap<>();
+        for (Node action : actions) indices.put(action.key, 0);
+        indices.put(ONE.key, 2);
+        ArtistNavigation.Layout ltr = ArtistNavigation.register("artist", "main", actions, null,
+                Collections.singletonList(ONE), Collections.emptyList(), Collections.emptyList(), indices, 3, false);
+        ArtistNavigation.Layout rtl = ArtistNavigation.register("artist", "main", actions, null,
+                Collections.singletonList(ONE), Collections.emptyList(), Collections.emptyList(), indices, 3, true);
+        assert ltr.entry.equals(PLAY.key) && rtl.entry.equals(PLAY.key);
+        assert ltr.graph.move(PLAY.key, Direction.LEFT, false, group -> null).node.key.equals(INFO.key);
+        assert rtl.graph.move(INFO.key, Direction.LEFT, false, group -> null).node.key.equals(PLAY.key);
+        assert rtl.graph.move(PLAY.key, Direction.LEFT, false, group -> null).node.key.equals(FAVORITE.key);
+        assert rtl.graph.move(PLAY.key, Direction.RIGHT, false, group -> null).node.key.equals(INFO.key);
+        assert rtl.graph.move(INFO.key, Direction.RIGHT, false, group -> null) == null;
+        assert rtl.graph.move(PLAY.key, Direction.DOWN, false, group -> null).node.key.equals(ONE.key);
+        assert rtl.graph.restore(ltr.graph.cursor(FAVORITE.key), group -> null).key.equals(FAVORITE.key);
+    }
+
+    private static void handsTheUnregisteredPreludeToNativeInputInBothDirections() {
+        Map<Key, Integer> indices = new LinkedHashMap<>();
+        indices.put(INFO.key, 0);
+        indices.put(PLAY.key, 0);
+        indices.put(TITLE.key, 4);
+        indices.put(ONE.key, 5);
+        ArtistNavigation.Layout layout = ArtistNavigation.register("artist", "main", Arrays.asList(INFO, PLAY),
+                TITLE, Collections.singletonList(ONE), Collections.emptyList(), Collections.emptyList(), indices,
+                6, false, true);
+        assert layout.graph.move(PLAY.key, Direction.DOWN, false, group -> null) == null;
+        assert layout.graph.move(TITLE.key, Direction.UP, false, group -> null) == null;
+        assert layout.graph.move(TITLE.key, Direction.DOWN, false, group -> null).node.key.equals(ONE.key);
+
+        BoundNavigationSession session = new BoundNavigationSession();
+        WindowRouteCoordinator regions = session.regions();
+        Key[] nativeFocus = {null};
+        Node tab = node("tabs", "new", "TAB"), player = node("player", "play", "MEDIA");
+        regions.registerTop(single(tab), controls(session, nativeFocus, tab), tab.key);
+        regions.registerBottom(single(player), controls(session, nativeFocus, player), player.key);
+        WindowRouteCoordinator.Handle content = regions.registerContent(layout.graph,
+                controls(session, nativeFocus, INFO, PLAY, TITLE, ONE), layout.entry, layout.exits);
+        assert regions.requestEntry(content) && PLAY.key.equals(nativeFocus[0]);
+        assert !session.focus().move(Direction.DOWN, true);
+        assertNativeSequence(session.router(), InputRouter.Key.DOWN, 100);
+        assert PLAY.key.equals(nativeFocus[0]);
+
+        nativeFocus[0] = null;
+        regions.reconcile();
+        nativeFocus[0] = TITLE.key;
+        regions.focused(content, TITLE.key);
+        assert TITLE.key.equals(session.focus().confirmedFocus());
+        assert !session.focus().move(Direction.UP, true);
+        assertNativeSequence(session.router(), InputRouter.Key.UP, 1200);
+        assert TITLE.key.equals(nativeFocus[0]);
+        assert session.focus().move(Direction.DOWN, false) && ONE.key.equals(nativeFocus[0]);
+    }
+
+    private static void assertNativeSequence(InputRouter router, InputRouter.Key key, long start) {
+        assert !router.handle(key, InputRouter.Phase.DOWN, start);
+        assert !router.handle(key, InputRouter.Phase.REPEAT, start + 700);
+        assert !router.handle(key, InputRouter.Phase.UP, start + 750);
+    }
+
+    private static NavigationGraph single(Node node) {
+        return new NavigationGraph.Builder(node.key.group, "fixture")
+                .group(node.key.group, Layout.HORIZONTAL, Collections.singletonList(node), node.key)
+                .entryItem(node.key).build();
+    }
+
+    private static RegisteredComponentAdapter controls(BoundNavigationSession session, Key[] nativeFocus, Node... nodes) {
+        RegisteredComponentAdapter adapter = new RegisteredComponentAdapter(session.focus(), new PositionController());
+        adapter.registerContainer("fixture", new RegisteredComponentAdapter.Container() {
+            @Override public void materialize(int index, FocusController.Request request, Consumer<Boolean> ready) {
+                ready.accept(false);
+            }
+            @Override public void cancel(FocusController.Request request) {}
+            @Override public void position(RegisteredComponentAdapter.Control control, FocusController.Request request,
+                    Consumer<RegisteredComponentAdapter.Plan> ready) {}
+            @Override public int offset() { return 0; }
+        });
+        Map<Key, RegisteredComponentAdapter.Slot> slots = new LinkedHashMap<>();
+        for (Node node : nodes) slots.put(node.key, new RegisteredComponentAdapter.Slot("fixture", slots.size()));
+        adapter.setModel(slots);
+        for (Node node : nodes) adapter.bind(node.key, new RegisteredComponentAdapter.Control() {
+            @Override public boolean usable() { return true; }
+            @Override public boolean focused() { return node.key.equals(nativeFocus[0]); }
+            @Override public FocusController.FocusResult requestFocus(FocusController.Request request) {
+                nativeFocus[0] = node.key;
+                return FocusController.FocusResult.CONFIRMED;
+            }
+            @Override public boolean invokeOriginalAction() { return true; }
+        });
+        return adapter;
     }
 
     private static Node node(String group, String id, String role) { return new Node(new Key(group, id), role, true); }

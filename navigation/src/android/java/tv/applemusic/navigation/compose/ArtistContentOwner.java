@@ -69,8 +69,10 @@ public final class ArtistContentOwner implements View.OnAttachStateChangeListene
     private Object nativeSongClick;
     private Object nativeSongList;
     private Object nativeTitleAction;
-    private int headerIndex = -1, titleIndex = -1, totalItems;
+    private int headerIndex = -1, titleIndex = -1, firstSongIndex = -1, totalItems;
     private boolean publishedNativeDown;
+    private boolean publishedRtl;
+    private boolean publishedNativePrelude;
     private boolean collecting;
     private final WindowRouteCoordinator regions;
     private final RegisteredComponentAdapter adapter;
@@ -107,6 +109,34 @@ public final class ArtistContentOwner implements View.OnAttachStateChangeListene
         if (info != null) tag(info, owner, owner.key(Role.INFO));
         if (play != null) tag(play, owner, owner.key(Role.PLAY));
         if (favorite != null) tag(favorite, owner, owner.key(Role.FAVORITE));
+    }
+
+    /** The alternate identity renderer uses a separate native button factory. */
+    public static void alternateHeaderButton(Object model, Object click, int icon) {
+        if (!type(model, "la.C0") || click == null || Looper.myLooper() != Looper.getMainLooper()) return;
+        Role role;
+        switch (icon) {
+            case 0x7f08036c: role = Role.INFO; break;
+            case 0x7f08036d: role = Role.PLAY; break;
+            case 0x7f0805e5:
+            case 0x7f0805e6: role = Role.FAVORITE; break;
+            default: return;
+        }
+        try {
+            // A clickable banner uses a separate stock layout and callback.
+            if (field(model, "n") != null && field(model, "o") != null) return;
+            Object first = field(model, "h"), second = field(model, "i"), third = field(model, "j");
+            if (!type(first, "bb.J") || !type(second, "c9.a") || !type(third, "Rb.H")
+                    || (Integer) field(first, "a") != 3 || (Integer) field(second, "a") != 2
+                    || (Integer) field(third, "a") != 2) return;
+            Object callbacks = field(first, "b"), entity = field(first, "c");
+            if (entity == null || callbacks != field(second, "b") || callbacks != field(third, "b")
+                    || entity != field(second, "c") || entity != field(third, "c")) return;
+            ArtistContentOwner owner = forCallbacks(callbacks);
+            if (owner != null && owner.builder != null) tag(click, owner, owner.key(role));
+        } catch (ReflectiveOperationException | RuntimeException stale) {
+            Log.w(TAG, "Pinned alternate Artist header unavailable", stale);
+        }
     }
 
     private static ArtistContentOwner modelOwner(Object model) {
@@ -154,6 +184,7 @@ public final class ArtistContentOwner implements View.OnAttachStateChangeListene
             owner.headerIndex = itemCount(scope);
             owner.nativeTitleAction = owner.nativeSongClick = owner.nativeSongList = null;
             owner.titleIndex = -1;
+            owner.firstSongIndex = -1;
             owner.songs.clear();
             owner.shelves.begin();
             owner.reconcileLater();
@@ -228,6 +259,8 @@ public final class ArtistContentOwner implements View.OnAttachStateChangeListene
             }
             List<?> media = (List<?>) field(renderer, "c");
             if (field(factory, "c") != media) return;
+            int firstKnownSlot = owner.shelves.firstStackedItem(first);
+            if (owner.firstSongIndex < 0) owner.firstSongIndex = firstKnownSlot;
             Method keyAt = factory.getClass().getMethod("invoke", Object.class);
             for (int offset = 0; offset < media.size(); offset++) {
                 Object entity = media.get(offset);
@@ -599,16 +632,23 @@ public final class ArtistContentOwner implements View.OnAttachStateChangeListene
         int lastNativeIndex = Collections.max(indices.values());
         int functionalCount = shelves.trailingFunctionalCount(totalItems);
         boolean nativeDown = functionalCount > lastNativeIndex + 1;
+        boolean rtl = root.getLayoutDirection() == View.LAYOUT_DIRECTION_RTL;
+        int bodyStart = titleIndex < 0 ? firstSongIndex : titleIndex;
+        boolean nativePrelude = headerIndex >= 0 && bodyStart > headerIndex
+                && shelves.hasUnregisteredInterval(headerIndex + 1, bodyStart);
         if (!published.equals(indices) || !publishedPagerRows.equals(pagerRows)
-                || !regions.isRegistered(handle) || nativeDown != publishedNativeDown) {
+                || !regions.isRegistered(handle) || nativeDown != publishedNativeDown || rtl != publishedRtl
+                || nativePrelude != publishedNativePrelude) {
             Map<Key, RegisteredComponentAdapter.Slot> slots = new LinkedHashMap<>();
             indices.forEach((key, index) -> slots.put(key, new RegisteredComponentAdapter.Slot(route, index)));
             ArtistNavigation.Layout layout = ArtistNavigation.register(route, SCOPE, actions, title, tracks,
-                    blocks, cards, indices, functionalCount);
+                    blocks, cards, indices, functionalCount, rtl, nativePrelude);
             published = indices;
             publishedPagerRows = pagerRows;
             routeEntry = layout.entry;
             publishedNativeDown = nativeDown;
+            publishedRtl = rtl;
+            publishedNativePrelude = nativePrelude;
             for (Entry actual : live.values()) if (!published.containsKey(actual.key)) actual.dispose();
             adapter.setModel(slots);
             bindCurrent();
@@ -618,7 +658,8 @@ public final class ArtistContentOwner implements View.OnAttachStateChangeListene
             bindCurrent();
         }
         Entry eligibleEntry = live.get(routeEntry);
-        if (!requestedEntry && eligibleEntry != null && eligibleEntry.control != null && eligibleEntry.isPlaced()) {
+        if (!requestedEntry && (!nativePrelude || !actions.isEmpty()) && eligibleEntry != null
+                && eligibleEntry.control != null && eligibleEntry.isPlaced()) {
             requestedEntry = regions.requestEntry(handle);
         }
         Key focused = adapter.nativeFocusedKey();

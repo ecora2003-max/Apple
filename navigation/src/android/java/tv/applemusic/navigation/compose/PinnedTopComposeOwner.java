@@ -35,6 +35,7 @@ import tv.applemusic.navigation.host.AndroidWindowNavigation;
 import tv.applemusic.navigation.host.NativeComposeControl;
 import tv.applemusic.navigation.host.PinnedComposeRequester;
 import tv.applemusic.navigation.position.PositionController;
+import tv.applemusic.navigation.settings.SettingsListOwner;
 
 /** Binds the real top tabs and proven Aa.C side action render branches to the window route. */
 public final class PinnedTopComposeOwner {
@@ -362,6 +363,9 @@ public final class PinnedTopComposeOwner {
     }
 
     public static Object decorateSide(Object modifier, Object action, Object composer) {
+        if (Looper.myLooper() == Looper.getMainLooper() && find(TAGS, action) == null) {
+            return SettingsListOwner.decorateToolbar(modifier, action, composer);
+        }
         return decorate(modifier, action, composer, true);
     }
 

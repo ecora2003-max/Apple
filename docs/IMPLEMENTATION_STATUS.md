@@ -2,6 +2,10 @@
 
 **Stand 30.11.2026 – kombinierte fünfzehnte Integrationswelle: statisch geprüft, Laufzeitabnahme der echten App offen.** Die TV-/ARMv7-Laufzeitsonde auf GitHub ist erfolgreich. Die neu integrierten Teilowner sind nicht mit vollständiger Routenabdeckung oder Freigabe gleichzusetzen.
 
+## Sechzehnte Integrationswelle – Quellkandidat (P5–P8)
+
+Getrennt vom verifizierten W15-APK und seinem vollständigen Reproduktionslauf sind die vier W16-Anbindungen auf Quell- und Originalvertragsebene vorbereitet. [NAV-092–096](../DECISIONS.md): alternativer Artist-Header inklusive RTL und nativer Prelude-Grenze, Cast-Chooser mit Accessibility- und Recycling-Schutz, Playlist-Beschreibung einschließlich verzögertem IME-Timeout und native LinkedApps-Toolbar. Gezielte Modell-/Hosttests und einzelne SDK-/Patcher-Quellprüfungen sind ausgeführt. Eine unabhängige Quell-/DEX-Review führte zu den zusätzlichen Regressionen. Die öffentliche Source-CI ohne private Originaldatei, vollständiger W16-Integrationsbuild, Signierung und separater privater APK-Upload stehen noch aus. Die [vier spezifischen privaten Abnahmevarianten](decision-notes/w16-acceptance-variants.md) ergänzen die 52 Kriterien ohne fiktive UI-Guards oder Pässe.
+
 ## Private Testvorbereitung
 
 [NAV-090](../DECISIONS.md): Der neue explizite `--reuse-installed`-Modus des Harness prüft eine bytegleiche installierte private Basis-APK, aktuellen Benutzer, tatsächlichen Ausgangsguard und ABI. Die laufende App wird weder neu gestartet noch deinstalliert. Alle 37 Python-Hosttests bestanden; die tatsächlichen ADB-/Gerätepfade sind noch nicht ausgeführt. Der ursprüngliche frische Installationsmodus bleibt Standard. Die vollständige fachliche [52-Punkte-Matrix](decision-notes/acceptance-next.md) ist deklariert, echte Abnahme 0/52.
