@@ -1,6 +1,6 @@
 # Implementierungsstand
 
-**Stand 30.11.2026 – kombinierte neunzehnte Integrationswelle in Prüfung, W18 statisch geprüft, tatsächliche W17-Installation/Start und Kontextvideos ausgeführt, vollständige Laufzeitabnahme offen.** Die TV-/ARMv7-Laufzeitsonde auf GitHub ist erfolgreich. Die neu integrierten Teilowner sind nicht mit vollständiger Routenabdeckung oder Freigabe gleichzusetzen.
+**Stand 30.11.2026 – kombinierte neunzehnte Integrationswelle statisch geprüft, tatsächliche W17-Installation/Start und Kontextvideos ausgeführt, vollständige Laufzeitabnahme offen.** Die TV-/ARMv7-Laufzeitsonde auf GitHub ist erfolgreich. Die neu integrierten Teilowner sind nicht mit vollständiger Routenabdeckung oder Freigabe gleichzusetzen.
 
 ## W17-Laufzeitfortsetzung (NAV-102)
 
@@ -11,7 +11,8 @@
 
 - NAV-107–110: lesende Originalverträge für Konzert-Room (inkl. tatsächlich separate More-Options-Kindaktion) und Lyrics-Holder (13 Methode-/Originalklick-/Generationsverträge) bestätigt auf W17 und W18. Keine neuen produktiven Kanten aus ungesicherter Modell-/Listeneridentität; Korrektur des nicht vorhandenen PathRoom-Retry-Callbacks.
 - P7 Fotoquellenliste übernimmt initialen D-Pad-Fokus nach tatsächlichem Attach, Fenster-/Fragmentbesitz und erneuter Gültigkeitsprüfung nach nativer Fokusanforderung. Die zwei unabhängigen Reviewbefunde sind korrigiert. Auswahl, Permission, Kamera, Crop/Save und Systemaktionen bleiben originär.
-- 58 lokale JVM-Suiten und zehn gezielte synthetische Preflight-/Originalvertragsfälle grün. W19-Builder führt eine neue native `classes3.dex`-Stufe durch und prüft den konkreten Atmos-Methodenvertrag unabhängig. Gesamtbuild, Signatur und Laufzeit gesondert.
+- 58 lokale JVM-Suiten und zehn gezielte synthetische Preflight-/Originalvertragsfälle grün. W19-Builder führt eine neue native `classes3.dex`-Stufe durch und prüft den konkreten Atmos-Methodenvertrag unabhängig. Vollständiger gepinnter W19-Incremental in 74,152 s, 203 native Bridge-Deskriptoren, Kategorie/Pin/Modal/Arity, 25 unveränderte ARMv7-Libs, unveränderter konkreter Atmos-Methodenvertrag, Original-Artefakte außerhalb der neuen Hookmethode, DEX/CRC/16KiB/ZIP-Payloadvergleich bestanden. W19 `classes3.dex` als Ganzes geändert. Pflegevertrag [NAV-110](../DECISIONS.md). [Source-CI 46337444660](https://github.com/ecora2003-max/Apple/actions/runs/46337444660) in 47 s und [Inventory-CI 46337444715](https://github.com/ecora2003-max/Apple/actions/runs/46337444715) grün. Quellstand [`f9e4fb7`](https://github.com/ecora2003-max/Apple/commit/f9e4fb7c21429c8f6434608f6809fbfd6d1e8689), Tree `a5da4b1c0a746a066fa7d791e2dd705e2ec488c7`, unsigned SHA `2af2a06b33810fe6060376586c50447a67e59bf55062ad788312e5043d8fdd76`.
+- Signiert mit bisherigem v3-Zertifikat (94.958.056 Bytes, SHA `1f55b791c258b0f1fbf2c76bfb206963305d5b835097204df2a072de5096bab6`), neue separate private W19-Datei, Eigentümer-ACL und vollständiger authentifizierter Rückabruf mit exakt gleichem SHA und Größe bestätigt. Keine Releasefreigabe oder tatsächlicher W19-Lauf.
 
 ## Achtzehnte Integrationswelle (P5–P7)
 
