@@ -13,6 +13,14 @@ import java.util.ArrayList;
 import java.util.List;
 public final class ViewTreeObserver {
     public interface OnGlobalFocusChangeListener { void onGlobalFocusChanged(View before, View after); }
+    public interface OnPreDrawListener { boolean onPreDraw(); }
+    private final List<OnPreDrawListener> draws = new ArrayList<>();
+    public void addOnPreDrawListener(OnPreDrawListener listener) { draws.add(listener); }
+    public void removeOnPreDrawListener(OnPreDrawListener listener) { draws.remove(listener); }
+    public void draw() {
+        for (OnPreDrawListener listener : new ArrayList<>(draws)) assert listener.onPreDraw();
+    }
+    public int drawCount() { return draws.size(); }
     private final List<OnGlobalFocusChangeListener> listeners = new ArrayList<>();
     private View focused;
     public void addOnGlobalFocusChangeListener(OnGlobalFocusChangeListener listener) { listeners.add(listener); }
@@ -33,7 +41,7 @@ cat > android/view/View.java <<'JAVA'
 package android.view;
 import java.util.ArrayList;
 import java.util.List;
-public final class View {
+public class View {
     public interface OnAttachStateChangeListener {
         void onViewAttachedToWindow(View view);
         void onViewDetachedFromWindow(View view);
@@ -42,6 +50,13 @@ public final class View {
     private final List<OnAttachStateChangeListener> attachment = new ArrayList<>();
     private boolean attached = true;
     private float scaleX, scaleY;
+    public float elevation;
+    private float z;
+    public ViewParent parent;
+    public ViewParent getParent() { return parent; }
+    public float getElevation() { return elevation; }
+    public float getTranslationZ() { return z; }
+    public void setTranslationZ(float value) { z = value; }
     public View(ViewTreeObserver observer, float scaleX, float scaleY) {
         this.observer = observer; this.scaleX = scaleX; this.scaleY = scaleY;
     }
@@ -63,6 +78,22 @@ public final class View {
         attached = false;
         for (OnAttachStateChangeListener listener : new ArrayList<>(attachment)) listener.onViewDetachedFromWindow(this);
     }
+}
+JAVA
+cat > android/view/ViewParent.java <<'JAVA'
+package android.view;
+public interface ViewParent {}
+JAVA
+cat > android/view/ViewGroup.java <<'JAVA'
+package android.view;
+import java.util.ArrayList;
+import java.util.List;
+public class ViewGroup extends View implements ViewParent {
+    private final List<View> children = new ArrayList<>();
+    public ViewGroup(ViewTreeObserver observer) { super(observer, 1, 1); }
+    public void add(View child) { children.add(child); child.parent = this; }
+    public int getChildCount() { return children.size(); }
+    public View getChildAt(int index) { return children.get(index); }
 }
 JAVA
 cat > android/animation/Animator.java <<'JAVA'
@@ -102,6 +133,7 @@ import tv.applemusic.navigation.position.PositionController;
 import tv.applemusic.navigation.visual.AndroidViewFocusBinding;
 import tv.applemusic.navigation.visual.FocusPresentationGroup;
 import tv.applemusic.navigation.visual.FocusStyle;
+import android.view.ViewGroup;
 
 public final class ViewFocusIdentityTest {
     private static final Key CARD = new Key("shelf", "card"), PEER = new Key("shelf", "peer");
@@ -113,14 +145,14 @@ public final class ViewFocusIdentityTest {
         double brightness = 1;
         int clicks;
 
-        Card(RegisteredComponentAdapter adapter, FocusPresentationGroup group, View view, Key key, boolean current) {
+        Card(RegisteredComponentAdapter adapter, FocusPresentationGroup group, View view, Key key, boolean current, View... parents) {
             this.view = view;
             initialX = view.getScaleX(); initialY = view.getScaleY();
             this.current = current;
             control = new NativeViewControl(adapter, key, "album", "cards", view,
                     () -> { clicks++; return true; }, () -> this.current);
             control.bindPresentation(group, FocusStyle.Role.MEDIA, view,
-                    () -> new AndroidViewFocusBinding.Flags(false, false, false, false), this);
+                    () -> new AndroidViewFocusBinding.Flags(false, false, false, false), this, parents);
         }
         @Override public void present(FocusStyle.Presentation p) { brightness = p.contentBrightness; }
         @Override public void clear() { brightness = 1; }
@@ -198,7 +230,42 @@ public final class ViewFocusIdentityTest {
         peer.expect("peer after recycling", 1, 1);
         old.control.close(); replacement.control.close(); peer.control.close();
         if (tree.listenerCount() != 0) throw new AssertionError("Stale focus listener");
-        System.out.println("Raw view focus, holder identity, replacement, peer dim and native scales verified.");
+        ViewGroup root = new ViewGroup(tree), reel = new ViewGroup(tree);
+        ViewGroup left = new ViewGroup(tree), right = new ViewGroup(tree);
+        View bar = new View(tree, 1, 1);
+        root.add(reel); root.add(bar);
+        bar.elevation = 40;
+        reel.add(left); reel.add(right);
+        right.elevation = 7; right.setTranslationZ(2);
+        View front = new View(tree, 1, 1), higherPeer = new View(tree, 1, 1);
+        left.add(front); left.add(higherPeer);
+        front.setTranslationZ(2);
+        higherPeer.elevation = 4;
+        higherPeer.setTranslationZ(3);
+        Card nested = new Card(adapter, group, front, CARD, true, left, bar);
+        tree.focus(front);
+        tree.draw();
+        assert front.getTranslationZ() == 8 : "not above peer's native Z=7";
+        assert left.getTranslationZ() == 10 : "not above the next outer shelf row";
+        assert reel.getTranslationZ() == 0 && bar.getTranslationZ() == 0 : "content must not cross chrome";
+        higherPeer.setTranslationZ(9);
+        tree.draw();
+        assert front.getTranslationZ() == 14;
+        // Native write during an active focus becomes the value restored when focus ends.
+        front.setTranslationZ(3);
+        tree.draw();
+        assert front.getTranslationZ() == 14;
+        tree.focus(null);
+        assert front.getTranslationZ() == 3 && left.getTranslationZ() == 0;
+        assert higherPeer.getTranslationZ() == 9 && right.getTranslationZ() == 2;
+        tree.focus(front);
+        nested.current = false;
+        tree.draw(); // invalid holder must not retain a pending raised layer
+        assert front.getTranslationZ() == 3 && left.getTranslationZ() == 0;
+        nested.control.refreshPresentation();
+        nested.control.close();
+        assert tree.drawCount() == 0 && tree.listenerCount() == 0;
+        System.out.println("Raw view identity, native media Z, nested sibling order, chrome boundary and restores verified.");
     }
 }
 JAVA

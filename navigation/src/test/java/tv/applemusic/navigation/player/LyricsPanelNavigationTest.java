@@ -12,7 +12,9 @@ public final class LyricsPanelNavigationTest {
         scrollsNativeTimedLinesWithoutMovingTheirSelection();
         stableLinesSurviveChangesAroundTheCurrentLine();
         sameLineIdsInAnotherSongDoNotRestoreOldFocus();
-        System.out.println("LyricsPanelNavigationTest passed (3 scenarios)");
+        longUpTargetsActualArtistAndDownResumesTheExactVerse();
+        absentArtistUsesFirstActualHeaderActionAndRtlMirrorsTheRow();
+        System.out.println("LyricsPanelNavigationTest passed (5 scenarios)");
     }
 
     private static void scrollsNativeTimedLinesWithoutMovingTheirSelection() {
@@ -46,6 +48,42 @@ public final class LyricsPanelNavigationTest {
         Key now = LyricsPanelNavigation.line(13, 1);
         assert !old.equals(now);
         assert lyrics(List.of(node(now))).available(old) == null;
+    }
+
+    private static void longUpTargetsActualArtistAndDownResumesTheExactVerse() {
+        Key artwork = new Key(LyricsPanelNavigation.TITLE, "artwork");
+        Key artist = LyricsPanelNavigation.ARTIST;
+        Key favorite = new Key(LyricsPanelNavigation.TITLE, "favorite");
+        Key more = new Key(LyricsPanelNavigation.TITLE, "more");
+        Key first = LyricsPanelNavigation.line(34, 10), last = LyricsPanelNavigation.line(34, 24);
+        NavigationGraph graph = LyricsPanelNavigation.graph(List.of(node(artwork), node(artist), node(favorite), node(more)),
+                List.of(node(first), node(last)), List.of(), List.of(), first, false);
+        assert graph.hasHold(last, Direction.UP, group -> more);
+        assert graph.move(last, Direction.UP, true, group -> more).node.key.equals(artist);
+        assert graph.move(last, Direction.UP, false, group -> null).node.key.equals(first);
+        assert graph.move(first, Direction.UP, false, group -> null) == null;
+        assert graph.move(artist, Direction.RIGHT, false, group -> null).node.key.equals(favorite);
+        assert graph.move(favorite, Direction.RIGHT, false, group -> null).node.key.equals(more);
+        assert graph.move(more, Direction.RIGHT, false, group -> null) == null;
+        assert graph.move(more, Direction.LEFT, false, group -> null).node.key.equals(favorite);
+        assert graph.move(favorite, Direction.LEFT, false, group -> null).node.key.equals(artist);
+        assert graph.move(artist, Direction.LEFT, false, group -> null).node.key.equals(artwork);
+        assert graph.move(more, Direction.DOWN, false, group -> last).node.key.equals(last);
+    }
+
+    private static void absentArtistUsesFirstActualHeaderActionAndRtlMirrorsTheRow() {
+        Key artist = LyricsPanelNavigation.ARTIST, line = LyricsPanelNavigation.line(34, 19);
+        Key favorite = new Key(LyricsPanelNavigation.TITLE, "favorite");
+        List<Node> hidden = List.of(new Node(artist, "native-action", false));
+        NavigationGraph missing = LyricsPanelNavigation.graph(hidden, List.of(node(line)), List.of(), List.of(), line, false);
+        assert !missing.hasHold(line, Direction.UP, group -> null);
+        NavigationGraph favoriteOnly = LyricsPanelNavigation.graph(List.of(hidden.get(0), node(favorite)),
+                List.of(node(line)), List.of(), List.of(), line, false);
+        assert favoriteOnly.move(line, Direction.UP, true, group -> null).node.key.equals(favorite);
+        NavigationGraph rtl = LyricsPanelNavigation.graph(List.of(node(artist), node(favorite)),
+                List.of(node(line)), List.of(), List.of(), line, true);
+        assert rtl.move(line, Direction.UP, true, group -> favorite).node.key.equals(artist);
+        assert rtl.move(artist, Direction.LEFT, false, group -> null).node.key.equals(favorite);
     }
 
     private static NavigationGraph lyrics(List<Node> lines) {

@@ -18,6 +18,8 @@ final class LyricsPanelNavigation {
     static final String LINES = "lyrics-lines";
     static final String TRANSPORT = "lyrics-transport";
     static final String AUXILIARY = "lyrics-auxiliary";
+    static final Key ARTIST = new Key(TITLE, "artist");
+    static final Key SEEK = new Key("lyrics-seek", "progress");
     static final Key PLAY = new Key(TRANSPORT, "play-pause");
 
     static Key line(long song, long nativeLineId) {
@@ -41,11 +43,44 @@ final class LyricsPanelNavigation {
             if (row.stream().noneMatch(node -> node.available)) continue;
             if (prior != null) {
                 builder.boundary(prior, Direction.DOWN, Edge.enter(group));
-                builder.boundary(group, Direction.UP, Edge.enter(prior));
+                if (TITLE.equals(prior) && LINES.equals(group)) {
+                    // Short Up belongs to the verse list, including its upper boundary.
+                    builder.held(LINES, Direction.UP, Edge.to(titleEntry(title)));
+                } else {
+                    builder.boundary(group, Direction.UP, Edge.enter(prior));
+                }
             }
             prior = group;
         }
         return builder.build();
+    }
+
+    static NavigationGraph controlsGraph(Node seek, List<Node> transport, List<Node> auxiliary, boolean rtl) {
+        NavigationGraph.Builder builder = new NavigationGraph.Builder(ROUTE, SCOPE).entryItem(SEEK);
+        builder.group(SEEK.group, NavigationGraph.Layout.HORIZONTAL, List.of(seek), SEEK);
+        String previous = SEEK.group;
+        for (List<Node> row : List.of(transport, auxiliary)) {
+            if (row.isEmpty() || row.stream().noneMatch(node -> node.available)) continue;
+            List<Node> ordered = new ArrayList<>(row);
+            if (rtl) Collections.reverse(ordered);
+            String group = row.get(0).key.group;
+            Key preferred = row.stream().anyMatch(node -> node.available && PLAY.equals(node.key)) ? PLAY : null;
+            builder.group(group, NavigationGraph.Layout.HORIZONTAL, ordered, preferred);
+            builder.boundary(previous, Direction.DOWN, Edge.enter(group));
+            builder.boundary(group, Direction.UP, Edge.enter(previous));
+            previous = group;
+        }
+        return builder.build();
+    }
+
+    private static Key titleEntry(List<Node> title) {
+        Key first = null;
+        for (Node node : title) {
+            if (!node.available) continue;
+            if (ARTIST.equals(node.key)) return ARTIST;
+            if (first == null) first = node.key;
+        }
+        return first;
     }
 
     private LyricsPanelNavigation() {}

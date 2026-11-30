@@ -533,7 +533,7 @@
     {
       "id": "M05",
       "requirement": "Lyrics Auto-Scroll bei manueller Navigation",
-      "acceptance": "Gesungene Zeile bleibt markiert, manuelles Ziel wird nicht überschrieben; Auto-Scroll bei bewusstem Rückkehrmodus",
+      "acceptance": "Gesungene Zeile bleibt markiert, manuelles Ziel wird nicht überschrieben; nur Up/Down innerhalb der Verse pausiert Follow, tatsächlicher Fokus auf aktuellem Vers aktiviert Follow erneut; lange Up/Down zu nativen oberen/unteren Kontrollen, Rückkehr aus Bottom nur Back oder Up vom Fortschrittsregler, kein Seek/Play durch Fokus",
       "packages": "P6–P8",
       "evidence_level": "model-only",
       "evidence_note": "decision-notes/p6-player.md",

@@ -17,7 +17,7 @@ import tv.applemusic.navigation.NavigationGraph.Key;
 import tv.applemusic.navigation.NavigationGraph.Node;
 import tv.applemusic.navigation.visual.FocusStyle;
 
-/** Listen Now's subscribed recommendation shelves and hero actions in native Epoxy order. */
+/** Listen Now's recommendation, profile and offer actions in native Epoxy order. */
 public final class HomeContentOwner {
     private static final String TAG = "TVHomeContent";
     private static final String CONTROLLER = HomeFeedModels.CONTROLLER;
@@ -30,12 +30,14 @@ public final class HomeContentOwner {
 
     public static void controllerAssigned(Object fragment, View recycler, Object controller) {
         detach(fragment);
-        if (fragment == null || recycler == null || controller == null
-                || !CONTROLLER.equals(controller.getClass().getName())) return;
+        if (fragment == null || recycler == null || controller == null) return;
+        String type = controller.getClass().getName();
+        boolean offers = HomeFeedModels.OFFERS_CONTROLLER.equals(type);
+        if (!offers && !CONTROLLER.equals(type)) return;
         try {
             Object adapter = controller.getClass().getMethod("getAdapter").invoke(controller);
             PinnedEpoxyPage page = PinnedEpoxyPage.attach(fragment, recycler, controller, adapter,
-                    "home", false, STANDARD_SHELF_GAP, HomeContentOwner::build);
+                    "home", false, STANDARD_SHELF_GAP, (model, graph) -> build(model, graph, offers));
             if (page != null) OWNERS.put(fragment, page);
         } catch (ReflectiveOperationException | RuntimeException failure) {
             Log.w(TAG, "Pinned Home controller unavailable", failure);
@@ -51,7 +53,7 @@ public final class HomeContentOwner {
     }
 
     private static Map<Key, ContentSections.Positioning> build(PinnedEpoxyPage.Model model,
-            NavigationGraph.Builder graph) throws ReflectiveOperationException {
+            NavigationGraph.Builder graph, boolean offers) throws ReflectiveOperationException {
         List<ContentSections.Block> blocks = new ArrayList<>();
         List<List<Node>> nativeRows = new ArrayList<>(Collections.nCopies(model.rows.size(), null));
         for (int index = 0; index < model.rows.size(); index++) {
@@ -62,7 +64,26 @@ public final class HomeContentOwner {
                 continue;
             }
             if (HomeFeedModels.HEADER_MODEL.equals(type)) {
-                if (staticHeader(model, item)) nativeRows.set(index, Collections.emptyList());
+                int resource = profileResource(model, item, index);
+                if (resource != 0) {
+                    Node profile = model.row("profile", "open", index, resource, FocusStyle.Role.ACTION);
+                    addAction(blocks, nativeRows, index, profile);
+                } else if (staticHeader(model, item, offers)) {
+                    nativeRows.set(index, Collections.emptyList());
+                }
+                continue;
+            }
+            if (offers) {
+                if (HomeFeedModels.OFFER_MODEL.equals(type)) {
+                    Object binding = model.property(item, "k");
+                    if (binding == null) nativeRows.set(index, Collections.emptyList());
+                    else if (HomeFeedModels.OFFER_BINDING.equals(className(binding))) {
+                        // Text and artwork open the same original offer. Bind its artwork action once.
+                        Node offer = model.row("offer/" + model.id(item), "open", index,
+                                HomeFeedModels.OFFER_ARTWORK, FocusStyle.Role.MEDIA);
+                        addAction(blocks, nativeRows, index, offer);
+                    }
+                }
                 continue;
             }
             if ((CONTROLLER + "$Z").equals(type)) {
@@ -139,14 +160,31 @@ public final class HomeContentOwner {
                 && Boolean.FALSE.equals(model.property(binding, "c"));
     }
 
-    private static boolean staticHeader(PinnedEpoxyPage.Model model, Object header)
+    private static void addAction(List<ContentSections.Block> blocks, List<List<Node>> rows, int index, Node action) {
+        List<Node> row = Collections.singletonList(action);
+        rows.set(index, row);
+        blocks.add(ContentSections.Block.content(NavigationGraph.Layout.EXPLICIT, row));
+    }
+
+    private static int profileResource(PinnedEpoxyPage.Model model, Object header, int index)
+            throws ReflectiveOperationException {
+        Object binding = model.property(header, "k");
+        if (!HomeFeedModels.HEADER_PROFILE_BINDING.equals(className(binding)) || model.property(binding, "b") == null)
+            return 0;
+        // The original binder supplies two representations of the same social profile.
+        if (model.hasNativeAction(index, HomeFeedModels.PROFILE_BADGE)) return HomeFeedModels.PROFILE_BADGE;
+        return model.hasNativeAction(index, HomeFeedModels.PROFILE_MONOGRAM) ? HomeFeedModels.PROFILE_MONOGRAM : 0;
+    }
+
+    private static boolean staticHeader(PinnedEpoxyPage.Model model, Object header, boolean offers)
             throws ReflectiveOperationException {
         Object visibility = model.property(header, "l");
         if (!HomeFeedModels.HEADER_VISIBILITY.equals(className(visibility))
-                || !Integer.valueOf(0).equals(model.property(visibility, "a"))) return false;
+                || !Integer.valueOf(offers ? 1 : 0).equals(model.property(visibility, "a"))) return false;
         Object binding = model.property(header, "k");
         String type = className(binding);
-        return HomeFeedModels.HEADER_STATIC_BINDING.equals(type)
+        return offers && HomeFeedModels.OFFER_HEADER_BINDING.equals(type)
+                || HomeFeedModels.HEADER_STATIC_BINDING.equals(type)
                 || HomeFeedModels.HEADER_PROFILE_BINDING.equals(type) && model.property(binding, "b") == null;
     }
 

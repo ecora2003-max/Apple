@@ -43,7 +43,21 @@ class VerifyHomeFeedModels {
                     C + "$F;", C + "$y;", C + "$C;", P + "M0;->k:", P + "N0;->k:", "Lc8/a;->F(Ljava/util/ArrayList;)");
             has(method(dex, C + ";->buildSuperHero(Lcom/apple/android/music/mediaapi/models/Recommendation;Ljava/util/Map;Ljava/util/Map;ILcom/apple/android/music/common/V0;Z)V"),
                     C + "$Z;", C + "$X;", P + "r1;->k:", "Lcom/airbnb/epoxy/Y;->add(Lcom/airbnb/epoxy/w;)");
-            System.out.println("Verified 4 native Home action models, producers and original listener bindings.");
+            String offers = P + "listennow/ListenNowUnsubscribedEpoxyController;";
+            has(method(dex, C + "$t;" + BIND), C + "$t;->b:", "Lq8/T8;->a0:", "Lq8/T8;->b0:", CLICK);
+            has(method(dex, P + "x0;->l()I"), "0x7f0d0409");
+            has(method(dex, offers + "->buildModels(Ljava/util/List;Z)V"), P + "listennow/V;", P + "H1;",
+                    P + "listennow/W;", P + "H1;->k:", "->getOffers()Ljava/util/Map;");
+            has(method(dex, P + "H1;->l()I"), "0x7f0d0790");
+            String bindOffer = "->buildModels$lambda$13$lambda$12$lambda$11(Landroid/content/Context;" + offers
+                    + P + "mediaapi/models/internals/Offer;Z" + P + "H1;Lcom/airbnb/epoxy/l$a;I)V";
+            has(method(dex, offers + bindOffer), "Lq8/Df;->c0:", "Lq8/Df;->X:", CLICK);
+            for (int alias : new int[]{8, 9}) {
+                String target = "->buildModels$lambda$13$lambda$12$lambda$11$lambda$10$lambda$" + alias
+                        + "(" + offers + "Landroid/content/Context;" + P + "mediaapi/models/internals/Offer;ZLandroid/view/View;)V";
+                has(method(dex, offers + target), offers + "->callOfferLink(");
+            }
+            System.out.println("Verified native Home shelves, profile controls and offer listener bindings.");
         }
     }
     static void checkCard(DexFile dex, Map<String, DexClass> classes, String model, String cb, String field, String layout) {

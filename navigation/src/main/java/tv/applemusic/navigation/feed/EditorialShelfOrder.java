@@ -22,10 +22,18 @@ public final class EditorialShelfOrder {
     }
 
     public static final class Section {
+        public final boolean links;
         public final Key heading;
         public final List<Key> cards;
 
         public Section(Key heading, List<Key> cards) {
+            this(heading, cards, false);
+        }
+
+        static Section links(List<Key> items) { return new Section(null, items, true); }
+
+        private Section(Key heading, List<Key> cards, boolean links) {
+            this.links = links;
             this.heading = heading;
             this.cards = Collections.unmodifiableList(new ArrayList<>(cards));
         }
@@ -37,10 +45,10 @@ public final class EditorialShelfOrder {
         @Override public boolean equals(Object other) {
             if (!(other instanceof Section)) return false;
             Section section = (Section) other;
-            return Objects.equals(heading, section.heading) && cards.equals(section.cards);
+            return links == section.links && Objects.equals(heading, section.heading) && cards.equals(section.cards);
         }
 
-        @Override public int hashCode() { return Objects.hash(heading, cards); }
+        @Override public int hashCode() { return Objects.hash(heading, cards, links); }
     }
 
     public static NavigationGraph graph(String route, String scope, NavigableMap<Integer, Section> shelves) {
@@ -50,8 +58,8 @@ public final class EditorialShelfOrder {
             Section section = item.getValue();
             Key first = section.cards.get(0);
             List<Node> nodes = new ArrayList<>();
-            for (Key card : section.cards) nodes.add(new Node(card, "MEDIA", true));
-            graph.group(first.group, NavigationGraph.Layout.HORIZONTAL, nodes, first);
+            for (Key card : section.cards) nodes.add(new Node(card, section.links ? "LINK" : "MEDIA", true));
+            graph.group(first.group, section.links ? NavigationGraph.Layout.VERTICAL : NavigationGraph.Layout.HORIZONTAL, nodes, first);
             Key heading = section.heading;
             if (heading != null) {
                 graph.group(heading.group, NavigationGraph.Layout.VERTICAL,
@@ -63,9 +71,10 @@ public final class EditorialShelfOrder {
             Section below = shelves.get(index + 1);
             if (above != null) {
                 String exitUp = heading == null ? first.group : heading.group;
-                graph.boundary(exitUp, Direction.UP, Edge.enter(above.entry().group));
+                graph.boundary(exitUp, Direction.UP, above.links ? Edge.to(above.cards.get(above.cards.size() - 1))
+                        : Edge.enter(above.entry().group));
             }
-            if (below != null) graph.boundary(first.group, Direction.DOWN, Edge.enter(below.entry().group));
+            if (below != null) graph.boundary(first.group, Direction.DOWN, below.links ? Edge.to(below.entry()) : Edge.enter(below.entry().group));
         }
         return graph.entryItem(shelves.firstEntry().getValue().entry()).build();
     }

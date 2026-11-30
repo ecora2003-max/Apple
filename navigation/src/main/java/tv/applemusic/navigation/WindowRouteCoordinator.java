@@ -70,7 +70,7 @@ public final class WindowRouteCoordinator {
             this(shortUp, heldUpGroups, shortDown, heldDownGroups, activeTabDown, nativeOkKeys,
                     nativeDirections, beforeNativeOk, true);
         }
-        private Exits(Collection<Key> shortUp, Collection<String> heldUpGroups,
+        public Exits(Collection<Key> shortUp, Collection<String> heldUpGroups,
                 Collection<Key> shortDown, Collection<String> heldDownGroups, Key activeTabDown,
                 Collection<Key> nativeOkKeys, Map<Key, ? extends Collection<Direction>> nativeDirections,
                 Predicate<Key> beforeNativeOk, boolean initialTopEntry) {
@@ -296,6 +296,13 @@ public final class WindowRouteCoordinator {
     public boolean ownsInput(Handle handle) {
         return isVisibleRegion(handle) && session.isInputOwned(scope)
                 && handle.graph.available(session.focus().logicalFocus()) != null;
+    }
+
+    /** Also valid during a synchronous first focus request inside session.enter, before it returns its scope. */
+    public boolean ownsFocusRequest(Handle handle, FocusController.Request request) {
+        return request != null && isVisibleRegion(handle) && handoff == null && session.canAcquireNativeFocus()
+                && session.focus().isCurrent(request) && session.focus().ownsAdapter(handle.adapter)
+                && handle.graph.available(request.target.key) != null;
     }
 
     /** A delayed native action cannot run under another route, panel, or modal suspension. */

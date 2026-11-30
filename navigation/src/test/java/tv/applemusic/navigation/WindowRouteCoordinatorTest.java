@@ -11,6 +11,9 @@ import tv.applemusic.navigation.NavigationGraph.Key;
 import tv.applemusic.navigation.NavigationGraph.Layout;
 import tv.applemusic.navigation.NavigationGraph.Node;
 import tv.applemusic.navigation.mode.ViewportReadingMode;
+import tv.applemusic.navigation.feed.RadioActionOrder;
+import tv.applemusic.navigation.feed.EditorialShelfOrder;
+import tv.applemusic.navigation.feed.FeedReturnPoint;
 import tv.applemusic.navigation.position.PositionController;
 import tv.applemusic.navigation.input.InputRouter;
 import tv.applemusic.navigation.library.LibraryLayout;
@@ -32,12 +35,14 @@ public final class WindowRouteCoordinatorTest {
         FocusController.Request lastRequest;
         int clicks;
         int requests;
+        Runnable duringRequest;
         Control(Window window) { this.window = window; }
         @Override public boolean usable() { return available; }
         @Override public boolean focused() { return alsoFocused || window.focused == this; }
         @Override public FocusController.FocusResult requestFocus(FocusController.Request request) {
             requests++;
             lastRequest = request;
+            if (duringRequest != null) duringRequest.run();
             if (pending) return FocusController.FocusResult.PENDING_NATIVE;
             window.focus(this);
             return FocusController.FocusResult.CONFIRMED;
@@ -127,11 +132,77 @@ public final class WindowRouteCoordinatorTest {
         duplicateRegionCannotCorruptLiveOwner();
         nativeCombinedClickOnlyAtConfirmedKey();
         libraryRecentUsesOriginalCombinedClick();
+        libraryOwnsTheSynchronousGainFromTop();
         nativeBoundaryOnlyWithoutRegisteredMoveOrHold();
         partialContentRequiresExactRememberedTopEntry();
+        radioStartsAtItsFirstNativeInterval();
+        radioStationShelfReturnsAfterNativeCombinedOk();
         readingViewportKeepsOuterRegionsAndPressesIsolated();
         absentRegionBoundaryRequiresConfirmedNativeTarget();
         System.out.println("WindowRouteCoordinatorTest: cross-region model scenarios passed");
+    }
+
+    private static void radioStartsAtItsFirstNativeInterval() {
+        for (int index = 0; index <= 2; index++) {
+            for (boolean staticPrefix : Arrays.asList(false, true)) {
+                Window window = new Window();
+                Region top = new Region(window, "top", "tabs", "radio");
+                Region actions = new Region(window, "radio", "radio:actions", "first");
+                WindowRouteCoordinator.Handle toolbar = window.regions.registerTop(
+                        top.graph(Layout.HORIZONTAL, "radio"), top.adapter, top.key("radio"));
+                top.nativeFocus("radio", toolbar);
+                java.util.NavigableMap<Integer, java.util.List<Key>> columns = new java.util.TreeMap<>();
+                columns.put(index, Collections.singletonList(actions.key("first")));
+                RadioActionOrder order = new RadioActionOrder("radio", actions.scope, columns, index + 1, staticPrefix);
+                window.regions.registerContent(order.graph, actions.adapter, order.entry, order.exits);
+                check(top.key("radio").equals(window.session.focus().confirmedFocus()), "mount kept toolbar focus");
+                boolean expected = index == 0 || index == 1 && staticPrefix;
+                check(window.session.router().handle(InputRouter.Key.DOWN, InputRouter.Phase.DOWN, 10) == expected,
+                        "Down stayed native across unbound earlier Radio content");
+                check(window.session.router().handle(InputRouter.Key.DOWN, InputRouter.Phase.UP, 80) == expected,
+                        "release followed the owner of the initial Down");
+                Key destination = expected ? actions.key("first") : top.key("radio");
+                check(destination.equals(window.session.focus().confirmedFocus()), "first Radio entry");
+                check(actions.controls.get(actions.key("first")).clicks == 0, "Down cannot activate Radio");
+            }
+        }
+    }
+
+    private static void radioStationShelfReturnsAfterNativeCombinedOk() {
+        Window window = new Window();
+        Region top = new Region(window, "top", "tabs", "radio");
+        Region stations = new Region(window, "radio:station-shelves", "station-cards", "station-a", "station-b");
+        Key first = stations.key("station-a"), second = stations.key("station-b");
+        WindowRouteCoordinator.Handle toolbar = window.regions.registerTop(top.graph(Layout.HORIZONTAL, "radio"),
+                top.adapter, top.key("radio"));
+        top.nativeFocus("radio", toolbar);
+        Object fragment = new Object();
+        FeedReturnPoint point = new FeedReturnPoint(fragment, window);
+        EditorialShelfOrder.Section shelf =
+                new EditorialShelfOrder.Section(null, Arrays.asList(first, second));
+        java.util.NavigableMap<Integer, EditorialShelfOrder.Section> sections = new java.util.TreeMap<>();
+        sections.put(1, shelf);
+        NavigationGraph graph = EditorialShelfOrder.graph(stations.route, stations.scope, sections);
+        WindowRouteCoordinator.Exits exits = new WindowRouteCoordinator.Exits(Arrays.asList(first, second),
+                Collections.singleton(first.group), Collections.emptySet(), Collections.emptySet(), null, Arrays.asList(first, second),
+                Collections.emptyMap(), key -> {
+                    point.capture(fragment, window, key, window.regions.capture());
+                    return true;
+                }, true);
+        window.regions.registerContent(graph, stations.adapter, first, exits);
+        move(window, Direction.DOWN, false, first);
+        move(window, Direction.RIGHT, false, second);
+        InputRouter router = window.session.router();
+        check(!router.handle(InputRouter.Key.OK, InputRouter.Phase.DOWN, 50), "original station receives OK");
+        check(!router.handle(InputRouter.Key.OK, InputRouter.Phase.REPEAT, 650), "original station receives held OK");
+        check(!router.handle(InputRouter.Key.OK, InputRouter.Phase.UP, 750), "original station receives release");
+        check(stations.controls.get(second).clicks == 0, "companion does not duplicate the station callback");
+        point.obscured(fragment, window);
+        NavigationHistory.Frame saved = point.ready(fragment, window, graph.regionKeys()::contains);
+        check(saved != null && second.equals(saved.focus.key), "native return preserves the exact station identity");
+        move(window, Direction.UP, true, top.key("radio"));
+        window.regions.restore(saved);
+        check(second.equals(window.session.focus().confirmedFocus()), "Back returns to the original station");
     }
 
     /** Characterizes W20 for a proposed asynchronous error overlay. Run only on explicit request. */
@@ -667,6 +738,46 @@ public final class WindowRouteCoordinatorTest {
                 invalidTop.key("one")); } catch (IllegalArgumentException expected) { rejected = true; }
         check(rejected && w.regions.isRegistered(t), "failed registration may not replace the live toolbar");
         move(w, Direction.UP, false, realTop.key("library"));
+    }
+
+    private static void libraryOwnsTheSynchronousGainFromTop() {
+        Window w = new Window();
+        Region top = new Region(w, "top", "tabs", "library");
+        WindowRouteCoordinator.Handle toolbar = w.regions.registerTop(top.graph(Layout.HORIZONTAL, "library"),
+                top.adapter, top.key("library"));
+        top.nativeFocus("library", toolbar);
+        Region body = new Region(w, LibraryLayout.ROUTE, LibraryLayout.Section.CATEGORIES.group, "actual-category");
+        LibraryLayout.Item category = new LibraryLayout.Item(LibraryLayout.Section.CATEGORIES, "actual-category", 1);
+        LibraryLayout model = new LibraryLayout(Collections.emptyList(), 0, Collections.singletonList(category),
+                Collections.emptyList(), 0, false);
+        WindowRouteCoordinator.Handle content = w.regions.registerContent(model.graph, body.adapter, category.key,
+                model.exits(key -> false));
+        Control target = body.controls.get(category.key);
+        target.duringRequest = () -> {
+            check(w.focused == top.controls.get(top.key("library")), "native gain is still in progress");
+            check(w.regions.ownsInput(content) && !w.regions.ownsInput(toolbar), "Library owns the modeled key");
+            check(w.regions.ownsFocusRequest(content, target.lastRequest)
+                    && !w.regions.ownsFocusRequest(toolbar, target.lastRequest), "only Library owns this exact request");
+            check(!target.lastRequest.alignToStart, "Top entry preserves the current category viewport");
+        };
+        check(w.session.router().handle(InputRouter.Key.DOWN, InputRouter.Phase.DOWN, 10), "Top owns Down sequence");
+        check(w.session.router().handle(InputRouter.Key.DOWN, InputRouter.Phase.UP, 80), "release remains consumed");
+        check(target.requests == 1 && target == w.focused, "one real category gain from the top");
+        NavigationHistory.Frame origin = w.regions.captureFocusedOrigin();
+        FocusController.Request completed = target.lastRequest;
+        check(!w.regions.ownsFocusRequest(content, completed), "completed requests cannot claim another gain");
+        top.nativeFocus("library", toolbar);
+        target.duringRequest = () -> {
+            check(target.lastRequest.restoreFrame != null && !w.regions.ownsInput(content),
+                    "the replacement scope is not yet returned during synchronous opener restoration");
+            check(w.regions.ownsFocusRequest(content, target.lastRequest)
+                    && !w.regions.ownsFocusRequest(content, completed), "restore owns only its new request");
+        };
+        check(w.regions.requestEntry(content, origin), "restore the actual captured category opener");
+        check(target.requests == 2 && w.focused == target, "explicit restore completes once");
+        w.session.suspend();
+        check(!w.regions.ownsInput(content) && !w.regions.ownsFocusRequest(content, target.lastRequest),
+                "suspended Library cannot claim a focus scroll");
     }
 
     private static void libraryRecentUsesOriginalCombinedClick() {

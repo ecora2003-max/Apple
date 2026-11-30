@@ -576,7 +576,7 @@ public final class LibraryListOwner {
                 originalFocusable = item.getFocusable();
                 if (!item.isFocusable()) item.setFocusable(true);
                 control = new NativeViewControl(owner.adapter, key, owner.route, owner.model.graph.scope, item,
-                        this::activate);
+                        this::activate, this::isLive);
                 control.bindPresentation(owner.presentation, FocusStyle.Role.MEDIA, item,
                         () -> new AndroidViewFocusBinding.Flags(item.isSelected(), item.isActivated(), false, false),
                         grid ? new LibraryGridDrawing(item, gridArtwork) : new MediaDrawing(artwork(item)));
@@ -589,19 +589,26 @@ public final class LibraryListOwner {
             return owner.api.itemType.isInstance(current) && (Long) owner.api.persistentId.invoke(current) == id;
         }
 
-        boolean activate() {
-            if (owner.dirty || owner.rows.get(holder) != this || !actionable(item) || !item.isFocused()) return false;
+        // The same committed-holder proof guards focus, drawing and activation. A native
+        // RecyclerView can retain focus while the original source or model is replaced.
+        private boolean isLive() {
+            if (owner.closed || owner.dirty || owner.rows.get(holder) != this || !actionable(item)
+                    || item.getParent() != owner.recycler || key == null) return false;
             try {
                 if (value(owner.original, "d") != owner.source
                         || owner.api.currentData(owner.source) != owner.data) return false;
                 int index = (Integer) owner.api.position.invoke(holder);
                 LibraryListLayout.Item current = owner.model == null ? null : owner.model.byIndex.get(index);
-                return current != null && current.key.equals(key)
-                        && matchesCommittedHolder() && item.performClick();
+                return current != null && current.persistentId == id && current.key.equals(key)
+                        && matchesCommittedHolder();
             } catch (ReflectiveOperationException | RuntimeException failure) {
-                Log.w(TAG, "Stale native Library item activation", failure);
+                Log.w(TAG, "Stale native Library item binding", failure);
                 return false;
             }
+        }
+
+        boolean activate() {
+            return item.isFocused() && isLive() && item.performClick();
         }
 
         @Override public void onViewAttachedToWindow(View view) { owner.schedule(); }

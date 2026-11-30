@@ -4,6 +4,13 @@ package tv.applemusic.navigation.content;
 final class HomeFeedModels {
     static final String CONTROLLER = "com.apple.android.music.listennow.ListenNowEpoxyController";
     private static final String APP = "com.apple.android.music.";
+    static final String OFFERS_CONTROLLER = APP + "listennow.ListenNowUnsubscribedEpoxyController";
+    static final String OFFER_MODEL = APP + "H1";
+    static final String OFFER_BINDING = APP + "listennow.W";
+    static final String OFFER_HEADER_BINDING = APP + "listennow.V";
+    static final int OFFER_ARTWORK = 0x7f0a0b2e;
+    static final int PROFILE_BADGE = 0x7f0a0b39;
+    static final int PROFILE_MONOGRAM = 0x7f0a0b3b;
     static final String TITLE_MODEL = APP + "G0";
     static final String TITLE_BINDING = "ka.b";
     static final String HEADER_MODEL = APP + "x0";

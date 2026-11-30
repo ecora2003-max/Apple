@@ -20,7 +20,7 @@ final class LyricsNativeLines {
     private final Object fragment;
     private final Method getAdapter, currentLineCount, typeAt, idAt, songPointer, holderForView, holderPosition;
     private final Method verticalOffset, verticalRange, verticalExtent;
-    private final Field holderId, playingItem, forceFollow;
+    private final Field holderId, playingItem, forceFollow, playingLineIndex, timedAdapter;
 
     private Object adapter;
     private Object item;
@@ -48,6 +48,8 @@ final class LyricsNativeLines {
         holderId = holder.getField("e");
         playingItem = fragment.getClass().getField("c");
         forceFollow = fragment.getClass().getField("T0");
+        playingLineIndex = fragment.getClass().getField("G0");
+        timedAdapter = fragment.getClass().getField("n0");
         verticalOffset = nativeRecycler.getMethod("computeVerticalScrollOffset");
         verticalRange = nativeRecycler.getMethod("computeVerticalScrollRange");
         verticalExtent = nativeRecycler.getMethod("computeVerticalScrollExtent");
@@ -91,13 +93,27 @@ final class LyricsNativeLines {
                 && lyrics != null && lyrics == songPointer.invoke(adapter);
     }
 
+    /** K.b stores the timed adapter index before native positioning, including while its scroll is gated. */
+    Long currentLineId() throws ReflectiveOperationException {
+        if (!isCurrent() || adapter != timedAdapter.get(fragment)) return null;
+        int index = playingLineIndex.getInt(fragment);
+        Long id = lineIds.get(index);
+        return id != null && isLiveLine(index, id) ? id : null;
+    }
+
+    private boolean isLiveLine(int index, long expectedId) throws ReflectiveOperationException {
+        if (index < 0 || index >= (int) currentLineCount.invoke(adapter)) return false;
+        int lineType = LINE_ADAPTER.equals(adapter.getClass().getName()) ? 0 : 3;
+        return (int) typeAt.invoke(adapter, index) == lineType && (long) idAt.invoke(adapter, index) == expectedId;
+    }
+
     int boundIndex(View line) throws ReflectiveOperationException {
         if (line.getParent() != recycler || !line.isAttachedToWindow()) return -1;
         Object holder = holderForView.invoke(recycler, line);
         if (holder == null || line.getTag(LINE_HOLDER_TAG) != holder) return -1;
         int index = (int) holderPosition.invoke(holder);
         Long expectedId = lineIds.get(index);
-        return expectedId != null && holderId.getLong(holder) == expectedId ? index : -1;
+        return expectedId != null && holderId.getLong(holder) == expectedId && isLiveLine(index, expectedId) ? index : -1;
     }
 
     void resumeFollowing() {

@@ -17,7 +17,7 @@ import tv.applemusic.navigation.position.PositionController;
 
 /** Measured original New LazyColumn and its original horizontal Pager. */
 final class NewEditorialPosition {
-    final Method onPlaced;
+    final Method onPlaced, attached;
     private final Field spacing;
     private final Object localSpacing;
     private final Method scroll;
@@ -35,6 +35,7 @@ final class NewEditorialPosition {
         scroll = outer.getMethod("e", float.class);
         localSpacing = Class.forName("Qb.o", false, loader).getField("c").get(null);
         spacing = Class.forName("ac.l", false, loader).getField("h");
+        attached = Class.forName("m1.A", false, loader).getMethod("b");
         onPlaced = Class.forName("m1.n0", false, loader).getMethod("a",
                 Class.forName("O0.i", false, loader), Class.forName("pi.l", false, loader));
     }

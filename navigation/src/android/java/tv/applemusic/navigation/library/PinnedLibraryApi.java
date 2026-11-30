@@ -14,7 +14,7 @@ final class PinnedLibraryApi {
     final Method positionHook, requesterHook, focusEvent, focusable, graphics, makeState, colorBackground;
     final Method attached, dimensions, toRoot, scaleX, scaleY;
     final Method gridState, firstIndex, firstOffset, directIndex, rawDelta, canBack, canForward;
-    final Method beforePadding, afterPadding;
+    final Method beforePadding, afterPadding, visibleItems, itemIndex, itemKey;
     final Object active, captured, unit, categoryShape, empty;
     final Method then;
 
@@ -65,6 +65,9 @@ final class PinnedLibraryApi {
         canForward = lazy.getMethod("d");
         beforePadding = layoutInfo.getMethod("d");
         afterPadding = layoutInfo.getMethod("i");
+        visibleItems = layoutInfo.getMethod("h");
+        itemIndex = type("V.m").getMethod("getIndex");
+        itemKey = type("V.m").getMethod("getKey");
     }
 
     Object position(Object modifier, InvocationHandler listener) throws ReflectiveOperationException {

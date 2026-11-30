@@ -89,6 +89,7 @@ public final class ArtistContentOwner implements View.OnAttachStateChangeListene
     private final WindowRouteCoordinator regions;
     private final RegisteredComponentAdapter adapter;
     private final ComposeFocusDrawing.WindowPresentation presentation;
+    private final ComposeMediaStack mediaStack = new ComposeMediaStack();
     private final String route;
     private final Runnable reconcile = this::reconcileSafely;
     private Map<Key, Integer> published = Collections.emptyMap();
@@ -642,6 +643,28 @@ public final class ArtistContentOwner implements View.OnAttachStateChangeListene
     private Key titleKey() { return new Key(route + "/top-songs-title", "open"); }
     private Key songKey(String nativeKey) { return new Key(route + "/top-songs", nativeKey); }
 
+    private void updateMediaStack() {
+        Key key = adapter.nativeFocusedKey();
+        Entry entry = live.get(key);
+        if (entry == null || entry.visualRole != FocusStyle.Role.MEDIA || !entry.focused || !entry.current()
+                || lazy == null || !regions.ownsInput(handle)) {
+            mediaStack.clear();
+            return;
+        }
+        Target target = shelves.target(key);
+        boolean paged = target != null && target.page() >= 0;
+        Object boundary = paged ? (target.shelf.pager == null ? null : target.shelf.pager.state) : lazy.state;
+        List<Object> peers = new ArrayList<>();
+        for (Entry peer : live.values()) {
+            if (peer != entry && peer.visualRole == FocusStyle.Role.MEDIA && key.group.equals(peer.key.group)
+                    && peer.current() && peer.isPlaced()) peers.add(peer.coordinates.get());
+        }
+        Object coordinates = entry.coordinates.get();
+        mediaStack.update(root, boundary, paged, coordinates, peers, () -> entry.control != null
+                && entry.focused && entry.current() && entry.coordinates.get() == coordinates
+                && regions.ownsInput(handle) && key.equals(adapter.nativeFocusedKey()));
+    }
+
     private void revealShelfCard() {
         if (shelfRequest == null || shelfRequest.isCancelled() || requestedPage || lazy == null) return;
         Target target = shelves.target(shelfRequest.target.key);
@@ -680,7 +703,10 @@ public final class ArtistContentOwner implements View.OnAttachStateChangeListene
             for (Entry item : live.values()) item.dispose();
             Log.w(TAG, "Artist controls became unavailable", stale);
         } finally {
-            if (lifetime.attached()) presentation.refresh(regions.ownsInput(handle));
+            if (lifetime.attached()) {
+                presentation.refresh(regions.ownsInput(handle));
+                updateMediaStack();
+            }
         }
     }
 
@@ -827,6 +853,7 @@ public final class ArtistContentOwner implements View.OnAttachStateChangeListene
         requestedEntry = false;
         shelfRequest = null;
         presentation.refresh(false);
+        mediaStack.clear();
         presentation.close();
         for (Entry item : live.values()) {
             item.dispose();
@@ -843,6 +870,7 @@ public final class ArtistContentOwner implements View.OnAttachStateChangeListene
         OWNERS.remove(root, this);
         ACTIONS.removeIf(action -> action.owner == this);
         MODELS.removeIf(model -> model.owner == this);
+        mediaStack.clear();
         presentation.close();
         root.removeOnAttachStateChangeListener(this);
     }

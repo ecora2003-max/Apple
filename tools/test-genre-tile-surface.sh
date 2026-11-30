@@ -79,20 +79,19 @@ public class GenreSurfaceTest {
         surface.show(first, 8f);
         assert !recycler.getClipChildren() && recycler.getClipToPadding();
         assert !row.getClipChildren() && !row.getClipToPadding();
-        assert first.getClipToOutline() && first.getTranslationZ() == 1f && row.getTranslationZ() == 1f;
+        assert first.getClipToOutline(); // Z is separately exercised by the production NativeMediaLayers fixture.
         Outline outline = new Outline();
         first.getOutlineProvider().getOutline(first, outline);
         assert outline.radius == 8f && outline.right == 160 && outline.bottom == 90;
         surface.show(second, 8f);
         surface.hide(first);
         assert !first.getClipToOutline() && first.getOutlineProvider() == ViewOutlineProvider.BACKGROUND;
-        assert first.getTranslationZ() == 0f && second.getTranslationZ() == 1f && row.getTranslationZ() == 1f;
         nextRow.setClipChildren(false);
         other.elevation = 4f;
         other.setClipToOutline(true);
         surface.show(other, 8f);
-        assert row.getClipChildren() && row.getClipToPadding() && row.getTranslationZ() == 0f;
-        assert other.getTranslationZ() == 0f && other.getOutlineProvider() == ViewOutlineProvider.BACKGROUND;
+        assert row.getClipChildren() && row.getClipToPadding();
+        assert other.getOutlineProvider() == ViewOutlineProvider.BACKGROUND;
         nextRow.setTranslationZ(3f);
         surface.clear();
         assert !nextRow.getClipChildren() && nextRow.getTranslationZ() == 3f && other.getClipToOutline();
@@ -105,4 +104,4 @@ JAVA
 java -m jdk.compiler/com.sun.tools.javac.Main -d classes android/graphics/*.java android/view/*.java \
     "$root/navigation/src/android/java/tv/applemusic/navigation/search/GenreTileSurface.java" GenreSurfaceTest.java
 java -ea -cp classes tv.applemusic.navigation.search.GenreSurfaceTest
-echo 'Genre focus shape, drawing order and lifecycle property checks passed.'
+echo 'Genre focus shape, local clipping and lifecycle property checks passed.'

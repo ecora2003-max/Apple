@@ -94,6 +94,15 @@ public final class ComposeTabRow {
     public static Map<String, Double> sideCentersForActions(double windowLeft, double windowRight,
             double rowLeft, double rowRight, double gap, Map<String, Double> widths,
             List<String> leading, List<String> trailing) {
+        Map<String, Double> measured = mountedSideCenters(windowLeft, windowRight, rowLeft, rowRight, gap,
+                widths, leading, trailing);
+        return measured.size() == leading.size() + trailing.size() ? measured : Collections.emptyMap();
+    }
+
+    /** A not-yet-placed peer blocks only the farther targets on its own side. */
+    static Map<String, Double> mountedSideCenters(double windowLeft, double windowRight,
+            double rowLeft, double rowRight, double gap, Map<String, Double> widths,
+            List<String> leading, List<String> trailing) {
         if (!Double.isFinite(windowLeft) || !Double.isFinite(windowRight) || !Double.isFinite(rowLeft)
                 || !Double.isFinite(rowRight) || !Double.isFinite(gap) || gap < 0 || rowRight <= rowLeft
                 || rowLeft < windowLeft || rowRight > windowRight) return Collections.emptyMap();
@@ -103,7 +112,7 @@ public final class ComposeTabRow {
             String id = leading.get(i);
             Double width = widths.get(id);
             if (width == null || !Double.isFinite(width) || width <= 0 || edge - gap - width < windowLeft
-                    || positions.containsKey(id)) return Collections.emptyMap();
+                    || positions.containsKey(id)) break;
             edge -= gap + width;
             positions.put(id, edge + width / 2);
         }
@@ -111,7 +120,7 @@ public final class ComposeTabRow {
         for (String id : trailing) {
             Double width = widths.get(id);
             if (width == null || !Double.isFinite(width) || width <= 0 || edge + gap + width > windowRight
-                    || positions.containsKey(id)) return Collections.emptyMap();
+                    || positions.containsKey(id)) break;
             edge += gap;
             positions.put(id, edge + width / 2);
             edge += width;

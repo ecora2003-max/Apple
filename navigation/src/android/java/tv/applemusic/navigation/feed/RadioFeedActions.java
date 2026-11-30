@@ -57,9 +57,10 @@ public final class RadioFeedActions implements InvocationHandler, RegisteredComp
     private WindowRouteCoordinator.Handle handle;
     private RegisteredComponentAdapter adapter;
     private FocusController focus;
-    private boolean live, posted;
+    private boolean live, posted, initialEntryOnly;
     private Pending pending;
     private NativeFeedOrigin.Watch visibility;
+    private RadioStationMedia stations;
 
     private RadioFeedActions(Activity activity, View view, Object state, Object renderer, NativeFeedOrigin origin) {
         this.activity = new WeakReference<>(activity);
@@ -91,6 +92,12 @@ public final class RadioFeedActions implements InvocationHandler, RegisteredComp
                 RadioFeedActions page = remembered instanceof RadioFeedActions ? (RadioFeedActions) remembered : null;
                 if (page == null || page.state != state || page.view.get() != view || page.origin != origin) {
                     page = new RadioFeedActions(activity, view, state, renderer, origin);
+                    if (origin != null) {
+                        try { page.stations = new RadioStationMedia(activity, view, state, origin, composer); }
+                        catch (ReflectiveOperationException | RuntimeException unavailable) {
+                            Log.w(LOG, "Native Radio station pager unavailable", unavailable);
+                        }
+                    }
                     api.remember.invoke(composer, page.observer);
                 } else if (page.renderer.get() != renderer) {
                     PAGES.remove(page.renderer.get(), page);
@@ -170,6 +177,7 @@ public final class RadioFeedActions implements InvocationHandler, RegisteredComp
             for (Column column : next.columns.values()) next.keys.addAll(column.keys);
             next.page.model = next;
             next.page.post();
+            if (next.page.stations != null) next.page.stations.update(scope, next.size, next.plainPrefix);
         } catch (ReflectiveOperationException | RuntimeException error) {
             Log.w(LOG, "Native Radio model commit unavailable", error);
         }
@@ -196,12 +204,14 @@ public final class RadioFeedActions implements InvocationHandler, RegisteredComp
             case "toString": return "NativeRadioFeedActions";
             case "d":
                 live = true;
+                if (stations != null) stations.attach();
                 if (origin != null) visibility = origin.watch(view.get(), this::post);
                 post();
                 return null;
             case "e":
             case "f":
                 live = false;
+                if (stations != null) stations.close();
                 if (visibility != null) {
                     visibility.check();
                     visibility.close();
@@ -268,10 +278,24 @@ public final class RadioFeedActions implements InvocationHandler, RegisteredComp
             }
         }
         Frame restore = origin == null ? null : origin.ready(model.keys::contains);
-        if (nativeFocus == null && restore == null && (handle == null || !focus.hasPendingFocus()
-                && (focus.confirmedFocus() == null || bound.keys.contains(focus.confirmedFocus())))) {
-            release();
-            return;
+        boolean passive = nativeFocus == null && restore == null;
+        if (passive) {
+            if (handle == null || initialEntryOnly) {
+                Column first = model.columns.firstEntry().getValue();
+                Entry entry = entries.get(first.keys.get(0));
+                if (!RadioActionOrder.startsAtTop(first.index, model.plainPrefix)
+                        || origin == null || !origin.ownsVisibleView(surface)
+                        || entry == null || !current(entry, model)) {
+                    if (initialEntryOnly) release();
+                    return;
+                }
+            } else if (!focus.hasPendingFocus()
+                    && (focus.confirmedFocus() == null || bound.keys.contains(focus.confirmedFocus()))) {
+                release();
+                return;
+            }
+        } else {
+            initialEntryOnly = false;
         }
         try {
             if (adapter == null) {
@@ -292,7 +316,7 @@ public final class RadioFeedActions implements InvocationHandler, RegisteredComp
             for (Entry entry : entries.values()) {
                 if (entry.control == null && current(entry, model)) entry.bind(adapter);
             }
-            if (changed || handle == null || !regions.isRegistered(handle)) register();
+            if (changed || handle == null || !regions.isRegistered(handle)) register(passive);
             bound = model;
             if (restore != null && regions.requestEntry(handle, restore)) origin.restored(restore);
             if (nativeFocus != null) {
@@ -307,13 +331,14 @@ public final class RadioFeedActions implements InvocationHandler, RegisteredComp
         }
     }
 
-    private void register() {
+    private void register(boolean passive) {
         NavigableMap<Integer, List<Key>> columns = new TreeMap<>();
         for (Column column : model.columns.values()) columns.put(column.index, column.keys);
         RadioActionOrder order = new RadioActionOrder(RadioFeaturedOwner.ROUTE, RadioFeaturedOwner.SCOPE,
                 columns, model.size, model.plainPrefix);
         if (handle == null || !regions.isRegistered(handle)) {
             handle = regions.registerContent(order.graph, adapter, order.entry, order.exits);
+            initialEntryOnly = passive;
         } else {
             regions.updateContent(handle, order.graph, order.entry, order.exits);
         }
@@ -324,6 +349,7 @@ public final class RadioFeedActions implements InvocationHandler, RegisteredComp
         if (handle != null) regions.remove(handle);
         for (Entry entry : entries.values()) entry.close();
         handle = null;
+        initialEntryOnly = false;
         adapter = null;
         focus = null;
         regions = null;

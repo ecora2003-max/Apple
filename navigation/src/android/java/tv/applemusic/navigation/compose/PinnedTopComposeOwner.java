@@ -11,6 +11,7 @@ import android.os.Handler;
 import android.os.Looper;
 import android.util.Log;
 import android.view.View;
+import android.view.ViewTreeObserver;
 
 import java.lang.reflect.InvocationHandler;
 import java.lang.reflect.Method;
@@ -56,9 +57,7 @@ public final class PinnedTopComposeOwner {
     private static final List<TaggedAction> SHELLS = new ArrayList<>();
     // Aa.C.o passes its remembered open action and state directly into Aa.C.g/e on this thread.
     private static WeakReference<Tag> pendingDefaultLeading = new WeakReference<>(null);
-    private static WeakReference<Object> possibleOverflow = new WeakReference<>(null);
-    private static WeakReference<Object> possibleOpenState = new WeakReference<>(null);
-    private static WeakReference<Object> possibleMenuList = new WeakReference<>(null);
+    private static final List<PendingOverflow> pendingOverflows = new ArrayList<>();
     // Native lambdas hold their own model. Tags must never hold a strong reference to the key.
     private static final List<TaggedAction> TAGS = new ArrayList<>();
     private static NativeApi nativeApi;
@@ -92,7 +91,10 @@ public final class PinnedTopComposeOwner {
 
     /** Called before the exact native f1 menu button composable. */
     public static void tagMenu(Object fragment, Object originalAction) {
-        try { tag(fragment, MENU, originalAction); }
+        try {
+            NativeNavigationDrawer.observe(activity(fragment));
+            tag(fragment, MENU, originalAction);
+        }
         catch (ReflectiveOperationException | RuntimeException error) {
             Log.w(LOG, "Native top menu unavailable", error);
         }
@@ -267,10 +269,9 @@ public final class PinnedTopComposeOwner {
         Tag tag = find(LIBRARY_MENUS, list);
         if (tag != null) {
             sideOverflow(tag.owner, action, openState, list, false);
-        } else if (Looper.myLooper() == Looper.getMainLooper()) {
-            possibleOverflow = new WeakReference<>(action);
-            possibleOpenState = new WeakReference<>(openState);
-            possibleMenuList = new WeakReference<>(list);
+        } else if (action != null && openState != null && Looper.myLooper() == Looper.getMainLooper()) {
+            pendingOverflows.removeIf(pending -> pending.action.get() == null || pending.action.get() == action);
+            pendingOverflows.add(new PendingOverflow(action, openState, list));
         }
     }
 
@@ -364,7 +365,7 @@ public final class PinnedTopComposeOwner {
         Owner owner = OWNERS.get(activity);
         if (owner == null || owner.destroyed) return null;
         Entry entry = owner.entries.get(ComposeTabRow.OVERFLOW);
-        if (entry == null || entry.view.get() != parent || !entry.visible() || !entry.enabled) return null;
+        if (entry == null || entry.view.get() != parent || !entry.mounted() || !entry.enabled) return null;
         Object state = entry.tag.openState.get();
         return state != null && Boolean.TRUE.equals(entry.api.stateValue.invoke(state)) ? entry.tag.menuSource : null;
     }
@@ -428,7 +429,9 @@ public final class PinnedTopComposeOwner {
 
     /** Bottom of the named original top Compose host, or -1 if absent in this window. */
     public static int bottomInWindow(Activity activity) {
-        View host = topHost(activity);
+        Owner owner = OWNERS.get(activity);
+        View host = owner == null ? null : owner.host.get();
+        if (host == null) host = topHost(activity);
         if (!usableTopHost(host)) return -1;
         int[] location = new int[2];
         host.getLocationInWindow(location);
@@ -527,31 +530,39 @@ public final class PinnedTopComposeOwner {
 
     /** Offset the original Box enclosing the blur renderer, the shape, the icon and the clickable. */
     public static Object placeSide(Object modifier, Object action, Object composer) {
+        if (Looper.myLooper() != Looper.getMainLooper() || action == null) return modifier;
         Tag tag = find(TAGS, action);
-        if (Looper.myLooper() != Looper.getMainLooper() || action == null
-                || (tag == null && possibleOverflow.get() != action)) return modifier;
+        PendingOverflow pending = tag == null ? PendingOverflow.forAction(action) : null;
+        if (tag == null && pending == null) return modifier;
         try {
             NativeApi api = api(composer);
             Object view = api.consume.invoke(composer, api.localView);
             if (!(view instanceof View)) return modifier;
             if (tag == null) {
-                Object state = possibleOpenState.get();
-                Object list = possibleMenuList.get();
-                possibleOverflow.clear();
-                possibleOpenState.clear();
-                possibleMenuList.clear();
+                Object state = pending.state.get();
+                Object list = pending.items.get();
+                boolean nativeDefault = pending.defaultMenu;
                 Object context = api.consume.invoke(composer, api.localActivity);
-                if (!(context instanceof Activity) || state == null || !PinnedPageToolbar.isSearchSurface(
-                        (Activity) context, (View) view)) return modifier;
+                if (!(context instanceof Activity) || state == null || (list == null && !nativeDefault)) return modifier;
+                Activity current = (Activity) context;
+                if (!PinnedPageToolbar.isSearchSurface(current, (View) view)
+                        && !(nativeDefault && PinnedPageToolbar.isDefaultMenuSurface(current, (View) view))) return modifier;
                 Owner owner = owner((Activity) context);
                 if (owner == null) return modifier;
                 sideOverflow(owner, action, state, list, false);
+                pendingOverflows.remove(pending);
                 tag = find(TAGS, action);
+                if (tag != null && nativeDefault) tag.menuSource = ToolbarMenuEntry.Source.captureDefault(action, state);
             }
             if (tag == null || tag.owner.destroyed || !tag.id.startsWith("side:")) return modifier;
-            if (tag.placement == null) {
+            if (tag.placement == null || !tag.placement.ownsSurface((View) view)) {
+                Entry prior = tag.owner.entries.get(tag.id);
+                PinnedTopPlacement existing = prior == null ? null : prior.tag.placement;
+                if (existing != null && existing.ownsSurface((View) view)) tag.placement = existing;
+            }
+            if (tag.placement == null || !tag.placement.ownsSurface((View) view)) {
                 tag.placement = new PinnedTopPlacement(drawing(composer), composer.getClass().getClassLoader(),
-                        (View) view, tag.owner::reconcileLater);
+                        (View) view, tag.owner::hasSharedDock, tag.owner::reconcileLater);
             }
             return tag.placement.modifier(modifier);
         } catch (ReflectiveOperationException | RuntimeException error) {
@@ -565,11 +576,22 @@ public final class PinnedTopComposeOwner {
         try {
             Owner owner = owner(fragment);
             if (owner == null) return modifier;
+            NativeApi nativeControls = api(composer);
+            Object surface = nativeControls.consume.invoke(composer, nativeControls.localView);
+            View host = PinnedPageToolbar.topRowHost(fragment, surface);
+            if (host == null) return modifier;
             owner.model = new WeakReference<>(nativeModel);
-            owner.observeTopHost();
-            if (owner.rowDraw == null) owner.rowDraw = new PinnedTopDraw(drawing(composer), true);
+            owner.observeTopHost(host);
+            PinnedTopDraw.Api drawApi = drawing(composer);
+            if (owner.rowDraw == null) owner.rowDraw = new PinnedTopDraw(drawApi, true);
+            if (owner.onRowPositioned == null) owner.onRowPositioned = drawApi.callback(placed -> {
+                if (owner.host.get() == host) {
+                    owner.rowCoordinates = new WeakReference<>(placed);
+                    owner.placementDirty = true;
+                }
+            });
             owner.reconcileLater();
-            return owner.rowDraw.modifier(modifier);
+            return drawApi.positionModifier(owner.rowDraw.modifier(modifier), owner.onRowPositioned);
         } catch (ReflectiveOperationException | RuntimeException error) {
             Log.w(LOG, "Native tab bubble unavailable", error);
             return modifier;
@@ -677,6 +699,28 @@ public final class PinnedTopComposeOwner {
         return result;
     }
 
+    private static final class PendingOverflow {
+        final WeakReference<Object> action, state, items;
+        final boolean defaultMenu;
+
+        PendingOverflow(Object action, Object state, Object items) {
+            this.action = new WeakReference<>(action);
+            this.state = new WeakReference<>(state);
+            this.items = new WeakReference<>(items);
+            defaultMenu = items == null;
+        }
+
+        static PendingOverflow forAction(Object action) {
+            for (Iterator<PendingOverflow> it = pendingOverflows.iterator(); it.hasNext();) {
+                PendingOverflow item = it.next();
+                Object candidate = item.action.get();
+                if (candidate == action) return item;
+                if (candidate == null) it.remove();
+            }
+            return null;
+        }
+    }
+
     private static final class TaggedAction {
         final WeakReference<Object> action;
         final Tag tag;
@@ -737,7 +781,7 @@ public final class PinnedTopComposeOwner {
                         }
                         boolean next = args[0] == api.active || args[0] == api.captured;
                         focused = next;
-                        if (control != null) control.onFocusChanged(next);
+                        publishFocus();
                         tag.owner.reconcileLater();
                         return api.unit;
                     });
@@ -785,7 +829,7 @@ public final class PinnedTopComposeOwner {
         }
 
         boolean originalAction() {
-            if (!visible() || !enabled || !focused) return false;
+            if (!visible() || !enabled || !nativeFocused()) return false;
             try {
                 api.actionInvoke.invoke(action);
                 tag.owner.syncOverflow();
@@ -798,8 +842,22 @@ public final class PinnedTopComposeOwner {
         }
 
         boolean visible() {
+            return mounted() && (tag.placement == null || tag.placement.ready());
+        }
+
+        boolean mounted() {
             View surface = view.get();
             return attached && surface != null && surface.isAttachedToWindow() && surface.isShown();
+        }
+
+        boolean nativeFocused() {
+            View surface = view.get();
+            return focused && visible() && surface.hasFocus();
+        }
+
+        void publishFocus() {
+            boolean current = nativeFocused();
+            if (control != null && control.focused() != current) control.onFocusChanged(current);
         }
 
         void closeControl() {
@@ -819,31 +877,66 @@ public final class PinnedTopComposeOwner {
                 oldTop, oldRight, oldBottom) -> reconcileLater();
         private final android.view.ViewTreeObserver.OnWindowFocusChangeListener windowFocus = focused -> reconcileLater();
         private final android.view.ViewTreeObserver.OnTouchModeChangeListener touchMode = inTouchMode -> reconcileLater();
+        private final ViewTreeObserver.OnGlobalFocusChangeListener nativeFocus = (before, after) -> reconcileLater();
+        private final ViewTreeObserver.OnPreDrawListener preDraw = this::placeBeforeDraw;
+        private boolean deferredLastDraw;
+        private boolean placementDirty = true;
+        private Object onRowPositioned;
+        private WeakReference<Object> rowCoordinates = new WeakReference<>(null);
+        private ViewTreeObserver observedTree;
+        private final View.OnAttachStateChangeListener attachedHost = new View.OnAttachStateChangeListener() {
+            @Override public void onViewAttachedToWindow(View view) {
+                if (host.get() == view) observeTree(view);
+                reconcileLater();
+            }
+            @Override public void onViewDetachedFromWindow(View view) {
+                if (host.get() == view) {
+                    unobserveTree();
+                    release();
+                }
+            }
+        };
 
-        void observeTopHost() {
-            Activity window = activity.get();
-            if (window == null) return;
+        void observeTopHost(View next) {
             View previous = host.get();
-            View next = topHost(window);
             if (previous == next) return;
             unobserveTopHost();
             host = new WeakReference<>(next);
             if (next != null) {
                 next.addOnLayoutChangeListener(layout);
-                next.getViewTreeObserver().addOnWindowFocusChangeListener(windowFocus);
-                next.getViewTreeObserver().addOnTouchModeChangeListener(touchMode);
+                next.addOnAttachStateChangeListener(attachedHost);
+                if (next.isAttachedToWindow()) observeTree(next);
             }
         }
 
+        private void observeTree(View view) {
+            unobserveTree();
+            observedTree = view.getViewTreeObserver();
+            observedTree.addOnWindowFocusChangeListener(windowFocus);
+            observedTree.addOnTouchModeChangeListener(touchMode);
+            observedTree.addOnGlobalFocusChangeListener(nativeFocus);
+            observedTree.addOnPreDrawListener(preDraw);
+        }
+
+        private void unobserveTree() {
+            if (observedTree != null && observedTree.isAlive()) {
+                observedTree.removeOnWindowFocusChangeListener(windowFocus);
+                observedTree.removeOnTouchModeChangeListener(touchMode);
+                observedTree.removeOnGlobalFocusChangeListener(nativeFocus);
+                observedTree.removeOnPreDrawListener(preDraw);
+            }
+            observedTree = null;
+            deferredLastDraw = false;
+        }
+
         void unobserveTopHost() {
+            unobserveTree();
+            rowCoordinates.clear();
+            onRowPositioned = null;
             View previous = host.get();
             if (previous == null) return;
             previous.removeOnLayoutChangeListener(layout);
-            android.view.ViewTreeObserver observer = previous.getViewTreeObserver();
-            if (observer.isAlive()) {
-                observer.removeOnWindowFocusChangeListener(windowFocus);
-                observer.removeOnTouchModeChangeListener(touchMode);
-            }
+            previous.removeOnAttachStateChangeListener(attachedHost);
             host.clear();
         }
 
@@ -851,6 +944,20 @@ public final class PinnedTopComposeOwner {
             Object nativeModel = model.get();
             return nativeModel == null ? null
                     : nativeModel.getClass().getMethod("getTopNavTabsCoordinates").invoke(nativeModel);
+        }
+
+        boolean hasSharedDock(View source) {
+            Activity window = activity.get();
+            if (destroyed || window == null) return false;
+            View current = host.get();
+            if (current != null && current.isShown() && current.isAttachedToWindow()
+                    && current.getWindowToken() == source.getWindowToken()) return true;
+            try {
+                // Content and top tabs can compose in either order. Read their actual shared fragment binding.
+                return PinnedPageToolbar.expectedTopHost(window, source) != null;
+            } catch (ReflectiveOperationException | RuntimeException error) {
+                return false;
+            }
         }
 
         final Handler handler = new Handler(Looper.getMainLooper());
@@ -896,6 +1003,7 @@ public final class PinnedTopComposeOwner {
         void fail() { failed = true; reconcileLater(); }
 
         void reconcileLater() {
+            placementDirty = true;
             if (!destroyed && !pending) {
                 pending = true;
                 handler.post(() -> { pending = false; reconcile(); });
@@ -915,10 +1023,19 @@ public final class PinnedTopComposeOwner {
                 release();
                 return;
             }
+            List<String> trailingIds = visibleTrailing();
+            List<String> left = ComposeTabRow.leadingActions(hasVisibleEntry(ComposeTabRow.LIBRARY_REFRESH),
+                    hasVisibleEntry(ComposeTabRow.LEADING));
+            boolean overflow = hasVisibleEntry(ComposeTabRow.OVERFLOW);
+            List<String> order = ComposeTabRow.order(left, centerOrder, trailingIds, overflow);
+            reconcileControls(window, decor, order);
+        }
+
+        private List<String> visibleTrailing() {
             List<Entry> trailing = new ArrayList<>();
             for (Entry entry : entries.values()) {
                 String id = entry.tag.id;
-                if (entry.visible() && id.startsWith("side:")
+                if (entry.mounted() && id.startsWith("side:")
                         && !ComposeTabRow.LEADING.equals(id) && !ComposeTabRow.LIBRARY_REFRESH.equals(id)
                         && !ComposeTabRow.OVERFLOW.equals(id)) {
                     trailing.add(entry);
@@ -928,17 +1045,18 @@ public final class PinnedTopComposeOwner {
                     .thenComparing(entry -> entry.tag.id));
             List<String> trailingIds = new ArrayList<>();
             for (Entry entry : trailing) trailingIds.add(entry.tag.id);
-            List<String> left = ComposeTabRow.leadingActions(hasVisibleEntry(ComposeTabRow.LIBRARY_REFRESH),
-                    hasVisibleEntry(ComposeTabRow.LEADING));
-            boolean overflow = hasVisibleEntry(ComposeTabRow.OVERFLOW);
-            List<String> order = ComposeTabRow.order(left, centerOrder, trailingIds, overflow);
+            return trailingIds;
+        }
+
+        private void reconcileControls(Activity window, View decor, List<String> order) {
             Entry focused = null;
             Set<String> enabled = new HashSet<>();
             for (String id : order) {
                 Entry entry = entries.get(id);
+                entry.publishFocus();
                 if (entry.visible() && entry.enabled) {
                     enabled.add(id);
-                    if (entry.focused) {
+                    if (entry.nativeFocused()) {
                         if (focused != null) return;
                         focused = entry;
                     }
@@ -949,9 +1067,10 @@ public final class PinnedTopComposeOwner {
                 return;
             }
             draw(decor, focused);
-            place(decor, left, trailingIds, overflow);
             try {
-                if (adapter == null) initialize(AndroidWindowNavigation.forActivity(window).session());
+                BoundNavigationSession session = AndroidWindowNavigation.forActivity(window).session();
+                if (regions != null && regions != session.regions()) release();
+                if (adapter == null) initialize(session);
                 update(order, enabled);
                 regions.focused(handle, focused == null ? null : ComposeTabRow.key(focused.tag.id));
                 syncOverflow();
@@ -992,40 +1111,49 @@ public final class PinnedTopComposeOwner {
 
         private boolean hasVisibleEntry(String id) {
             Entry entry = entries.get(id);
-            return entry != null && entry.visible();
+            return entry != null && entry.mounted();
         }
 
-        private void place(View decor, List<String> left, List<String> trailingIds, boolean overflow) {
-            List<String> right = new ArrayList<>(trailingIds);
-            if (overflow) right.add(ComposeTabRow.OVERFLOW);
+        private boolean placeBeforeDraw() {
+            Activity window = activity.get();
+            if (!placementDirty || destroyed || window == null || !usableTopHost(host.get())) return true;
+            placementDirty = false;
+            List<String> left = ComposeTabRow.leadingActions(hasVisibleEntry(ComposeTabRow.LIBRARY_REFRESH),
+                    hasVisibleEntry(ComposeTabRow.LEADING));
+            List<String> right = visibleTrailing();
+            if (hasVisibleEntry(ComposeTabRow.OVERFLOW)) right.add(ComposeTabRow.OVERFLOW);
             List<String> ids = new ArrayList<>(left);
             ids.addAll(right);
-            if (ids.isEmpty()) return;
+            if (ids.isEmpty()) return true;
+            View decor = window.getWindow().getDecorView();
             try {
-                if (!placeMeasured(decor, left, right, ids)) {
-                    for (String id : ids) {
-                        PinnedTopPlacement placement = entries.get(id).tag.placement;
-                        if (placement != null) placement.move(0, 0);
-                    }
+                boolean moved = placeMeasured(decor, left, right, ids);
+                if (moved && !deferredLastDraw) {
+                    deferredLastDraw = true;
+                    placementDirty = true;
+                    decor.requestLayout();
+                    return false;
                 }
             } catch (ReflectiveOperationException | RuntimeException error) {
                 Log.w(LOG, "Native side-action layout unavailable", error);
             }
+            deferredLastDraw = false;
+            return true;
         }
 
         private boolean placeMeasured(View decor, List<String> left, List<String> right, List<String> ids)
                 throws ReflectiveOperationException {
-            RectF row = PinnedTopPlacement.screenBounds(coordinates());
+            RectF row = PinnedTopPlacement.screenBounds(rowCoordinates.get());
             if (row == null) return false;
             Map<String, RectF> nativeBounds = new LinkedHashMap<>();
             Map<String, RectF> viewports = new LinkedHashMap<>();
             Map<String, Double> widths = new LinkedHashMap<>();
             for (String id : ids) {
                 PinnedTopPlacement placement = entries.get(id).tag.placement;
-                if (placement == null) return false;
+                if (placement == null) continue;
                 RectF bounds = placement.measuredButton();
                 RectF viewport = placement.measuredViewport();
-                if (bounds == null || viewport == null) return false;
+                if (bounds == null || viewport == null) continue;
                 widths.put(id, (double) bounds.width());
                 nativeBounds.put(id, bounds);
                 viewports.put(id, viewport);
@@ -1033,25 +1161,27 @@ public final class PinnedTopComposeOwner {
             int[] location = new int[2];
             decor.getLocationOnScreen(location);
             double gap = PinnedTopPlacement.GAP_DP * decor.getResources().getDisplayMetrics().density;
-            Map<String, Double> centers = ComposeTabRow.sideCentersForActions(location[0], location[0] + decor.getWidth(),
+            if (row.left < location[0] || row.right > location[0] + decor.getWidth()) return false;
+            // Obtain the requested slot even if it exceeds a clipping parent, to distinguish a
+            // measured impossible placement from a merely absent coordinate or neighbor.
+            Map<String, Double> centers = ComposeTabRow.mountedSideCenters(-Float.MAX_VALUE, Float.MAX_VALUE,
                     row.left, row.right, gap, widths, left, right);
-            if (centers.size() != ids.size()) return false;
-            Map<String, RectF> targets = new LinkedHashMap<>();
-            for (String id : ids) {
+            boolean moved = false;
+            for (String id : centers.keySet()) {
                 RectF original = nativeBounds.get(id);
                 float x = centers.get(id).floatValue() - original.width() / 2;
                 float y = row.centerY() - original.height() / 2;
                 RectF target = new RectF(x, y, x + original.width(), y + original.height());
-                if (!viewports.get(id).contains(target)) return false;
-                targets.put(id, target);
-            }
-            for (String id : ids) {
-                RectF original = nativeBounds.get(id);
-                RectF target = targets.get(id);
-                entries.get(id).tag.placement.move(Math.round(target.left - original.left),
+                RectF viewport = viewports.get(id);
+                PinnedTopPlacement slot = entries.get(id).tag.placement;
+                if (!viewport.contains(target) || target.left < location[0] || target.right > location[0] + decor.getWidth()) {
+                    moved |= slot.outsideViewport(target, viewport);
+                    continue;
+                }
+                moved |= slot.move(Math.round(target.left - original.left),
                         Math.round(target.top - original.top));
             }
-            return true;
+            return moved;
         }
 
         private void initialize(BoundNavigationSession session) {
@@ -1091,7 +1221,7 @@ public final class PinnedTopComposeOwner {
                     entry.control = new NativeComposeControl(adapter, ComposeTabRow.key(id), ROUTE, SCOPE,
                             () -> entry.visible() && entry.enabled, entry::originalAction,
                             new PinnedComposeRequester(entry.requester));
-                    entry.control.onFocusChanged(entry.focused);
+                    entry.publishFocus();
                 }
             }
             if (handle == null || changed) {
@@ -1110,7 +1240,7 @@ public final class PinnedTopComposeOwner {
         void syncOverflow() {
             if (handle == null) return;
             Entry overflow = entries.get(ComposeTabRow.OVERFLOW);
-            Object state = overflow == null || !overflow.visible() ? null : overflow.tag.openState.get();
+            Object state = overflow == null || !overflow.mounted() ? null : overflow.tag.openState.get();
             try {
                 regions.setNativeInput(handle, state != null && Boolean.TRUE.equals(overflow.api.stateValue.invoke(state)));
             } catch (ReflectiveOperationException | RuntimeException error) {

@@ -316,6 +316,14 @@ public final class SearchLandingOwner implements AutoCloseable,
                 return true;
             }
             if (!headerPosition.settle(PinnedTopComposeOwner.bottomInWindow(activity))) return false;
+            // A committed holder/layout can arrive in the same traversal as the posted refresh.
+            // Prove the original row before painting its first content frame, not one frame later.
+            if (handler.hasCallbacks(refreshTask) && (model == null || model.tiles().isEmpty()
+                    || !recycler.canScrollVertically(-1))) {
+                handler.removeCallbacks(refreshTask);
+                refreshSafely();
+            }
+            if (closed) return true;
             if (model != null) {
                 updateClip();
                 if (!settleFirstGenreRow()) return false;
@@ -648,26 +656,34 @@ public final class SearchLandingOwner implements AutoCloseable,
         activeClip = next;
     }
 
-    /** Correct the original leading padding once at the natural start, before drawing. */
+    /** Reserve the full final scaled first row at the native start, before drawing. */
     private boolean settleFirstGenreRow() {
-        if (activeClip == null || model.tiles().isEmpty() || recycler.canScrollVertically(-1)) return true;
-        GenreLandingModel.Tile first = model.tiles().get(0);
+        if (activeClip == null || activeClip.isEmpty() || model.tiles().isEmpty()
+                || recycler.canScrollVertically(-1)) return true;
+        if (recycler.isLayoutRequested()) return false;
+        int firstIndex = model.tiles().get(0).index;
+        double scaledTop = Double.POSITIVE_INFINITY;
         for (TileBinding binding : targets.values()) {
-            if (!binding.key.equals(first.key) || !binding.ready()
-                    || !(binding.view.getParent() instanceof View)) continue;
-            View row = (View) binding.view.getParent();
-            if (recycler.getPaddingTop() != baseTopPadding + addedTopPadding) {
-                baseTopPadding = recycler.getPaddingTop();
-                addedTopPadding = 0;
-            }
-            int next = Math.max(0, recycler.getPaddingTop() + activeClip.top - unscaledTop(row, recycler));
-            if (next == recycler.getPaddingTop()) return true;
-            addedTopPadding = next - baseTopPadding;
-            recycler.setPadding(recycler.getPaddingLeft(), next, recycler.getPaddingRight(),
-                    recycler.getPaddingBottom());
-            return false;
+            if (binding.index != firstIndex || !binding.verified || binding.disposed
+                    || !binding.view.isLaidOut() || binding.view.getHeight() <= 0
+                    || !(binding.view.getParent() instanceof View)
+                    || ((View) binding.view.getParent()).getParent() != recycler) continue;
+            int top = unscaledTop(binding.view, recycler);
+            scaledTop = Math.min(scaledTop, GenreViewportReserve.scaled(top,
+                    binding.view.getHeight(), binding.view.getPivotY()).leading);
         }
-        return true;
+        if (!Double.isFinite(scaledTop)) return true;
+        if (recycler.getPaddingTop() != baseTopPadding + addedTopPadding) {
+            baseTopPadding = recycler.getPaddingTop();
+            addedTopPadding = 0;
+        }
+        int next = GenreViewportReserve.firstPadding(baseTopPadding, recycler.getPaddingTop(),
+                activeClip.top, scaledTop);
+        if (next == recycler.getPaddingTop()) return true;
+        addedTopPadding = next - baseTopPadding;
+        recycler.setPadding(recycler.getPaddingLeft(), next, recycler.getPaddingRight(),
+                recycler.getPaddingBottom());
+        return false;
     }
 
     private void planPlacement(RegisteredComponentAdapter.Control control,
@@ -694,14 +710,17 @@ public final class SearchLandingOwner implements AutoCloseable,
         }
         int tileTop = unscaledTop(tile, recycler);
         PositionPlanner.Span viewport = new PositionPlanner.Span(activeClip.top, activeClip.bottom);
-        PositionPlanner.Span bounds = new PositionPlanner.Span(tileTop, tileTop + tile.getHeight());
+        PositionPlanner.Span bounds = GenreViewportReserve.scaled(tileTop, tile.getHeight(), tile.getPivotY());
         double current = offset();
         double max = maximum();
         int artTop = unscaledTop(artwork, recycler);
         PositionPlanner.AxisSnapshot axis = new PositionPlanner.AxisSnapshot(viewport, 0, max, current);
-        double preferred = PositionPlanner.gridArtworkCenter(axis,
+        TileBinding target = targets.get(tile);
+        boolean firstAtStart = target != null && !model.tiles().isEmpty()
+                && target.index == model.tiles().get(0).index && !recycler.canScrollVertically(-1);
+        double preferred = GenreViewportReserve.position(axis,
                 new PositionPlanner.Span(artTop, artTop + artwork.getHeight()), bounds,
-                request.horizontalWithinRow, FocusStyle.FOCUSED_SCALE);
+                request.horizontalWithinRow, firstAtStart);
         if ((preferred < current && !recycler.canScrollVertically(-1))
                 || (preferred > current && !recycler.canScrollVertically(1))) {
             preferred = current;
@@ -847,7 +866,8 @@ public final class SearchLandingOwner implements AutoCloseable,
                     };
             control.bindPresentation(presentation, index < 0 ? FocusStyle.Role.TEXT_FIELD
                     : FocusStyle.Role.MEDIA, index < 0 ? null : view,
-                    () -> new AndroidViewFocusBinding.Flags(view.isSelected(), false, false, false), drawing);
+                    () -> new AndroidViewFocusBinding.Flags(view.isSelected(), false, false, false), drawing,
+                    index >= 0 && view.getParent() instanceof View ? (View) view.getParent() : null);
             reportBound();
         }
 

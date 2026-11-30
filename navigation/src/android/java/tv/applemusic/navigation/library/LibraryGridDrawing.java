@@ -14,7 +14,6 @@ import tv.applemusic.navigation.visual.FocusStyle;
 final class LibraryGridDrawing implements AndroidViewFocusBinding.Drawing {
     private final View holder;
     private final ImageView artwork;
-    private final LibraryGridElevation elevation = new LibraryGridElevation();
     private final ColorFilter dim;
     private boolean applied;
 
@@ -27,8 +26,6 @@ final class LibraryGridDrawing implements AndroidViewFocusBinding.Drawing {
     }
 
     @Override public void present(FocusStyle.Presentation style) {
-        // The policy's visualScale already includes route, real native focus and input mode.
-        updateElevation(style.visualScale > 1);
         if (style.contentBrightness >= 1 || holder.isPressed() || artwork.isPressed()) {
             clearFilter();
             return;
@@ -42,12 +39,6 @@ final class LibraryGridDrawing implements AndroidViewFocusBinding.Drawing {
             // A stock drawable-state change may have cleared just the drawable's filter.
             current.setColorFilter(dim);
         }
-    }
-
-    private void updateElevation(boolean focused) {
-        float current = holder.getTranslationZ();
-        float next = elevation.update(holder.getElevation(), current, focused);
-        if (current != next) holder.setTranslationZ(next);
     }
 
     private void clearFilter() {
@@ -64,7 +55,6 @@ final class LibraryGridDrawing implements AndroidViewFocusBinding.Drawing {
     }
 
     @Override public void clear() {
-        updateElevation(false);
         clearFilter();
     }
 }

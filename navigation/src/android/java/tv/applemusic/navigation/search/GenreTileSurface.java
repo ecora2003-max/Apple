@@ -10,7 +10,7 @@ final class GenreTileSurface {
     private final ViewGroup recycler;
     private View tile;
     private ViewGroup row;
-    private boolean recyclerClipped, rowClipped, rowPadded, tileRaised, rowRaised;
+    private boolean recyclerClipped, rowClipped, rowPadded;
     private ViewOutlineProvider previousOutline, roundedOutline;
 
     GenreTileSurface(ViewGroup recycler) {
@@ -45,16 +45,6 @@ final class GenreTileSurface {
             tile.setOutlineProvider(roundedOutline);
             tile.setClipToOutline(true);
         }
-        // Zero-Z siblings are in adapter order. One physical pixel establishes drawing order
-        // without reparenting or altering native layout, filtering, activation or input order.
-        tileRaised = raiseIfFlat(tile);
-        rowRaised = raiseIfFlat(row);
-    }
-
-    private static boolean raiseIfFlat(View view) {
-        if (view.getTranslationZ() != 0f || view.getElevation() != 0f) return false;
-        view.setTranslationZ(1f);
-        return true;
     }
 
     void hide(View previous) {
@@ -63,8 +53,6 @@ final class GenreTileSurface {
 
     void clear() {
         if (tile == null) return;
-        if (tileRaised && tile.getTranslationZ() == 1f) tile.setTranslationZ(0f);
-        if (rowRaised && row.getTranslationZ() == 1f) row.setTranslationZ(0f);
         if (roundedOutline != null && tile.getOutlineProvider() == roundedOutline) {
             tile.setClipToOutline(false);
             tile.setOutlineProvider(previousOutline);
