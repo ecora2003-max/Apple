@@ -21,6 +21,7 @@ import android.widget.LinearLayout;
 import android.widget.FrameLayout;
 import android.view.ViewTreeObserver;
 import android.widget.ImageView;
+import android.widget.TextView;
 
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
@@ -69,6 +70,7 @@ public final class SearchLandingOwner implements AutoCloseable,
     private static final int SEARCH_FIELD = 0x7f0a032b;
     private static final int FIELD_BACKGROUND = 0x7f0a0993;
     private static final int ARTWORK = 0x7f0a097c;
+    private static final int TILE_TITLE = 0x7f0a097d;
     private static final int GRID_GUTTER = 0x7f07012d;
     private static final String ROW = "com.apple.android.music.Y0";
     private static final String CONTROLLER = "com.apple.android.music.search2.SearchLandingEpoxyController";
@@ -829,8 +831,10 @@ public final class SearchLandingOwner implements AutoCloseable,
                         if (index < 0 && !clicked) openingEditor = false;
                         return clicked;
                     });
+            View title = index < 0 ? null : view.findViewById(TILE_TITLE);
+            TextView tileTitle = title instanceof TextView && title.getParent() == view ? (TextView) title : null;
             AndroidViewFocusBinding.Drawing drawing = artwork instanceof ImageView
-                    ? new ArtworkDrawing((ImageView) artwork) : index < 0
+                    ? new TileDrawing((ImageView) artwork, tileTitle) : index < 0
                     ? new AndroidViewFocusTint(fieldBackground, ColorStateList.valueOf(Color.rgb(96, 96, 96)))
                     : new AndroidViewFocusBinding.Drawing() {
                         @Override public void present(FocusStyle.Presentation value) {}
@@ -891,34 +895,69 @@ public final class SearchLandingOwner implements AutoCloseable,
         }
     }
 
-    /** Native ImageView content filter, never an overlaid frame or separate focus indicator. */
-    private static final class ArtworkDrawing implements AndroidViewFocusBinding.Drawing {
+    /** Dims the native artwork and title without replacing other view state. */
+    private static final class TileDrawing implements AndroidViewFocusBinding.Drawing {
         private final ImageView image;
+        private final TextView title;
         private android.graphics.ColorFilter previous;
         private android.graphics.ColorFilter applied;
         private Drawable drawable;
+        private ColorStateList originalTitleColors;
+        private ColorStateList dimmedTitleColors;
 
-        ArtworkDrawing(ImageView image) { this.image = image; }
+        TileDrawing(ImageView image, TextView title) {
+            this.image = image;
+            this.title = title;
+        }
 
         @Override public void present(FocusStyle.Presentation value) {
             if (value.contentBrightness >= 1) {
                 clear();
                 return;
             }
+            dimTitle(value.contentBrightness);
+            dimArtwork(value.contentBrightness);
+        }
+
+        private void dimTitle(double brightness) {
+            if (title == null) return;
+            ColorStateList colors = title.getTextColors();
+            if (colors == dimmedTitleColors) return;
+            originalTitleColors = null;
+            dimmedTitleColors = null;
+            if (colors.isStateful()) return;
+            int nativeColor = colors.getDefaultColor();
+            int dimmedColor = GenreTileTitleColor.dim(nativeColor, brightness);
+            if (dimmedColor == nativeColor) return;
+            originalTitleColors = colors;
+            dimmedTitleColors = new ColorStateList(new int[][]{new int[0]}, new int[]{dimmedColor});
+            title.setTextColor(dimmedTitleColors);
+        }
+
+        private void dimArtwork(double brightness) {
             if (applied != null && drawable == image.getDrawable() && image.getColorFilter() == applied) return;
-            clear();
+            clearArtwork();
             // Preserve a pre-existing original color treatment instead of overwriting it.
             if (image.getColorFilter() != null) return;
             previous = image.getColorFilter();
             drawable = image.getDrawable();
-            float brightness = (float) value.contentBrightness;
+            float factor = (float) brightness;
             ColorMatrix matrix = new ColorMatrix();
-            matrix.setScale(brightness, brightness, brightness, 1);
+            matrix.setScale(factor, factor, factor, 1);
             applied = new ColorMatrixColorFilter(matrix);
             image.setColorFilter(applied);
         }
 
         @Override public void clear() {
+            if (dimmedTitleColors != null && title.getTextColors() == dimmedTitleColors) {
+                title.setTextColor(originalTitleColors);
+            }
+            originalTitleColors = null;
+            dimmedTitleColors = null;
+            clearArtwork();
+        }
+
+        private void clearArtwork() {
             if (applied != null && image.getColorFilter() == applied) image.setColorFilter(previous);
             drawable = null;
             applied = null;

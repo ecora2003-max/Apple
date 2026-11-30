@@ -53,6 +53,15 @@ public final class FocusPresentationGroup {
         refresh();
     }
 
+    /** Reconcile a route's exact native focus and drawing context in one refresh. */
+    public void context(NativeFocusBinding.Item expected, boolean activeScope, boolean tvAppearance,
+            boolean reducedMotion) {
+        NativeFocusBinding.Item next = activeScope && items.containsKey(expected) ? expected : null;
+        if (focused == next && active == activeScope && tv == tvAppearance && reduced == reducedMotion) return;
+        focused = next;
+        context(activeScope, tvAppearance, reducedMotion);
+    }
+
     /** Item model (selection, playback, busy, pressed) event; independent of focus. */
     public void refreshItem(NativeFocusBinding.Item item) {
         // If a focused item's availability changed while its native focus is

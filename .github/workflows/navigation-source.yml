@@ -21,6 +21,10 @@ on:
       - 'tools/test_build_wave19_incremental.py'
       - 'tools/build_wave20_incremental.py'
       - 'tools/test_build_wave20_incremental.py'
+      - 'tools/build_u21_incremental.py'
+      - 'tools/test_build_u21_incremental.py'
+      - 'tools/build_u22_incremental.py'
+      - 'tools/test_build_u22_incremental.py'
       - 'tools/native_renderer_contract.py'
       - 'tools/test_song_credits_contract.py'
       - 'tools/test_lyrics_share_line_contract.py'
@@ -50,6 +54,10 @@ on:
       - 'tools/test_build_wave19_incremental.py'
       - 'tools/build_wave20_incremental.py'
       - 'tools/test_build_wave20_incremental.py'
+      - 'tools/build_u21_incremental.py'
+      - 'tools/test_build_u21_incremental.py'
+      - 'tools/build_u22_incremental.py'
+      - 'tools/test_build_u22_incremental.py'
       - 'tools/native_renderer_contract.py'
       - 'tools/test_song_credits_contract.py'
       - 'tools/test_lyrics_share_line_contract.py'
@@ -92,6 +100,8 @@ jobs:
           python3 -B tools/test_build_wave18_incremental.py
           python3 -B tools/test_build_wave19_incremental.py
           python3 -B tools/test_build_wave20_incremental.py
+          python3 -B tools/test_build_u21_incremental.py
+          python3 -B tools/test_build_u22_incremental.py
       - name: Check original-hook contract verifier on synthetic controls
         run: |
           python3 -B tools/test_lyrics_share_line_contract.py

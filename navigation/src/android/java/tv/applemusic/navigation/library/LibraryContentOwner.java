@@ -15,13 +15,21 @@ import android.animation.AnimatorListenerAdapter;
 import android.animation.ValueAnimator;
 import android.app.Activity;
 import android.content.res.Configuration;
+import android.graphics.Canvas;
+import android.graphics.ColorMatrix;
+import android.graphics.ColorMatrixColorFilter;
+import android.graphics.Paint;
 import android.graphics.RectF;
 import android.os.Handler;
 import android.os.Looper;
 import android.util.Log;
 import android.view.View;
+import android.view.ViewTreeObserver;
 
+import java.lang.ref.WeakReference;
 import java.lang.reflect.InvocationHandler;
+import java.lang.reflect.InvocationTargetException;
+import java.lang.reflect.Method;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.EnumMap;
@@ -65,6 +73,7 @@ public final class LibraryContentOwner {
     private static final Handler MAIN = new Handler(Looper.getMainLooper());
     private static final Map<Object, Owner> OWNERS = new WeakHashMap<>();
     private static PinnedLibraryApi api;
+    private static ArtworkDrawApi artworkDrawApi;
 
     private LibraryContentOwner() {}
 
@@ -76,7 +85,10 @@ public final class LibraryContentOwner {
             Object fragment = field(builder, "c");
             Object activity = call(fragment, "getActivity");
             if (!(activity instanceof Activity) || !isTv((Activity) activity)) return modifier;
-            if (api == null) api = new PinnedLibraryApi(composer.getClass().getClassLoader());
+            if (api == null) {
+                api = new PinnedLibraryApi(composer.getClass().getClassLoader());
+                artworkDrawApi = ArtworkDrawApi.optional();
+            }
             owner = OWNERS.get(fragment);
             if (owner == null || owner.disposed || owner.grid != grid) {
                 if (owner != null) owner.close();
@@ -206,10 +218,11 @@ public final class LibraryContentOwner {
             throws ReflectiveOperationException {
         Item item = owner == null ? null : owner.find(section, model);
         if (item == null) return modifier;
-        return api.position(modifier, (proxy, method, args) -> {
+        Object positioned = api.position(modifier, (proxy, method, args) -> {
             owner.artwork.put(item.key, args[0]);
             return api.unit;
         });
+        return artworkDrawApi == null ? positioned : owner.mediaDrawing(item.key).modifier(positioned);
     }
 
     private static Object decorate(Object modifier, Object composer, Owner owner, Section section,
@@ -345,21 +358,29 @@ public final class LibraryContentOwner {
 
     private static final class Owner implements InvocationHandler, IndexedContainer.NativeLayout {
         final Activity activity;
+        final View decor;
         final Object grid, observer;
         final WindowRouteCoordinator regions;
         final RegisteredComponentAdapter adapter;
         final IndexedContainer container;
         final Map<Key, Entry> live = new HashMap<>();
         final Map<Key, Object> artwork = new HashMap<>();
+        final Map<Key, WeakReference<ArtworkDrawing>> mediaDrawing = new HashMap<>();
         final Map<Section, FocusPresentationGroup> presentation = new EnumMap<>(Section.class);
         final Axis axis = new Axis(this);
+        final Runnable visualRefresh = this::refreshPresentation;
+        final ViewTreeObserver.OnWindowFocusChangeListener windowFocus = focused -> scheduleVisualRefresh();
+        final ViewTreeObserver.OnTouchModeChangeListener touchMode = touch -> scheduleVisualRefresh();
+        ViewTreeObserver visualObserver;
         Object coordinates;
         Snapshot model, installed;
         WindowRouteCoordinator.Handle handle;
+        Entry presented;
         boolean remembered, hidden, scheduled, disposed;
 
         Owner(Object fragment, Activity activity, Object grid) {
             this.activity = activity;
+            decor = activity.getWindow().getDecorView();
             this.grid = grid;
             observer = observer(this);
             AndroidWindowNavigation window = AndroidWindowNavigation.forActivity(activity);
@@ -371,9 +392,7 @@ public final class LibraryContentOwner {
             container = new IndexedContainer(this);
             adapter.registerContainer(GRID, container);
             for (Section section : Section.values()) {
-                FocusPresentationGroup group = new FocusPresentationGroup();
-                group.context(true, true, !ValueAnimator.areAnimatorsEnabled());
-                presentation.put(section, group);
+                presentation.put(section, new FocusPresentationGroup());
             }
         }
 
@@ -402,6 +421,7 @@ public final class LibraryContentOwner {
                 removeHandle();
                 return;
             }
+            observePresentation();
             Snapshot next = model;
             boolean changed = !sameLayout(installed, next);
             adapter.setModel(next.layout.slots);
@@ -418,6 +438,9 @@ public final class LibraryContentOwner {
                 }
             }
             artwork.keySet().retainAll(next.layout.slots.keySet());
+            // A keyed Compose node may survive a temporarily absent model. Keep its shared
+            // draw state until both the modifier and the corresponding remembered entry let go.
+            mediaDrawing.values().removeIf(reference -> reference.get() == null);
             if (!regions.isRegistered(handle)) handle = null;
             WindowRouteCoordinator.Exits exits = new WindowRouteCoordinator.Exits(next.layout.shortUp,
                     next.layout.groups, Collections.emptyList(), next.layout.groups);
@@ -427,6 +450,53 @@ public final class LibraryContentOwner {
                 regions.updateContent(handle, next.layout.graph, next.layout.entry, exits);
             }
             regions.reconcile();
+            refreshPresentation();
+        }
+
+        ArtworkDrawing mediaDrawing(Key key) throws ReflectiveOperationException {
+            WeakReference<ArtworkDrawing> reference = mediaDrawing.get(key);
+            ArtworkDrawing drawing = reference == null ? null : reference.get();
+            if (drawing == null) {
+                drawing = new ArtworkDrawing();
+                mediaDrawing.put(key, new WeakReference<>(drawing));
+            }
+            return drawing;
+        }
+
+        private void observePresentation() {
+            ViewTreeObserver next = decor.getViewTreeObserver();
+            if (visualObserver == next || !next.isAlive()) return;
+            stopObservingPresentation();
+            visualObserver = next;
+            next.addOnWindowFocusChangeListener(windowFocus);
+            next.addOnTouchModeChangeListener(touchMode);
+        }
+
+        private void stopObservingPresentation() {
+            if (visualObserver != null && visualObserver.isAlive()) {
+                visualObserver.removeOnWindowFocusChangeListener(windowFocus);
+                visualObserver.removeOnTouchModeChangeListener(touchMode);
+            }
+            visualObserver = null;
+            MAIN.removeCallbacks(visualRefresh);
+        }
+
+        private void scheduleVisualRefresh() {
+            MAIN.removeCallbacks(visualRefresh);
+            MAIN.post(visualRefresh);
+        }
+
+        void refreshPresentation() {
+            boolean usable = !disposed && remembered && !hidden && decor.isAttachedToWindow()
+                    && decor.hasWindowFocus() && !decor.isInTouchMode() && regions.ownsInput(handle);
+            Entry focused = usable ? live.get(adapter.nativeFocusedKey()) : null;
+            presented = focused != null && focused.visualItem != null && focused.positioned() ? focused : null;
+            boolean active = presented != null;
+            boolean reduced = !active || !ValueAnimator.areAnimatorsEnabled();
+            for (Map.Entry<Section, FocusPresentationGroup> group : presentation.entrySet()) {
+                NativeFocusBinding.Item peer = active && presented.section == group.getKey() ? presented.visualItem : null;
+                group.getValue().context(peer, active, true, reduced);
+            }
         }
 
         private boolean sameLayout(Snapshot previous, Snapshot next) {
@@ -461,19 +531,21 @@ public final class LibraryContentOwner {
         }
 
         void removeHandle() {
-            if (handle == null) return;
             WindowRouteCoordinator.Handle old = handle;
             handle = null;
-            regions.remove(old);
+            refreshPresentation();
+            if (old != null) regions.remove(old);
         }
 
         void close() {
             if (disposed) return;
             disposed = true;
+            stopObservingPresentation();
             removeHandle();
             live.values().forEach(Entry::closeControl);
             live.clear();
             artwork.clear();
+            mediaDrawing.clear();
             model = installed = null;
         }
 
@@ -609,16 +681,117 @@ public final class LibraryContentOwner {
         }
     }
 
+    /** Same Compose state drives full-card scale and the isolated native artwork draw. */
+    private static final class ArtworkDrawing {
+        final Object presentation;
+        private final Object drawing;
+        private Paint paint;
+        private float filteredBrightness = 1;
+        private boolean unavailable;
+
+        ArtworkDrawing() throws ReflectiveOperationException {
+            presentation = api.makeState.invoke(null, Appearance.DEFAULT);
+            drawing = api.proxy(api.function, (proxy, method, args) -> {
+                artworkDrawApi.draw(this, args[0]);
+                return api.unit;
+            });
+        }
+
+        Object modifier(Object modifier) {
+            try {
+                return artworkDrawApi.drawWithContent.invoke(null, modifier, drawing);
+            } catch (ReflectiveOperationException | RuntimeException failure) {
+                unavailable(failure);
+                return modifier;
+            }
+        }
+
+        Paint filter(float brightness) {
+            if (paint == null) paint = new Paint();
+            if (filteredBrightness != brightness) {
+                ColorMatrix color = new ColorMatrix();
+                color.setScale(brightness, brightness, brightness, 1f);
+                paint.setColorFilter(new ColorMatrixColorFilter(color));
+                filteredBrightness = brightness;
+            }
+            return paint;
+        }
+
+        void unavailable(Exception failure) {
+            if (!unavailable) Log.w(LOG, "Native Library artwork focus drawing unavailable", failure);
+            unavailable = true;
+        }
+    }
+
+    private static final class ArtworkDrawApi {
+        final Method drawWithContent, drawContent, drawContext, drawCanvas, androidCanvas, drawSize;
+
+        static ArtworkDrawApi optional() {
+            try {
+                return new ArtworkDrawApi();
+            } catch (ReflectiveOperationException | RuntimeException failure) {
+                Log.w(LOG, "Pinned Library artwork drawing unavailable", failure);
+                return null;
+            }
+        }
+
+        private ArtworkDrawApi() throws ReflectiveOperationException {
+            Class<?> scope = api.type("X0.e");
+            drawWithContent = api.type("S0.l").getMethod("c", api.type("O0.i"), api.function);
+            drawContent = api.type("X0.c").getMethod("Z1");
+            drawContext = scope.getMethod("G1");
+            drawCanvas = api.type("X0.a$b").getMethod("a");
+            androidCanvas = api.type("V0.c").getMethod("b", api.type("V0.x"));
+            drawSize = scope.getMethod("c");
+        }
+
+        void draw(ArtworkDrawing artwork, Object scope) throws ReflectiveOperationException {
+            Canvas canvas = null;
+            int layer = -1;
+            if (!artwork.unavailable) {
+                try {
+                    Appearance frame = (Appearance) api.value.invoke(artwork.presentation);
+                    if (frame.brightness < 1) {
+                        long size = (Long) drawSize.invoke(scope);
+                        float width = Float.intBitsToFloat((int) (size >>> 32));
+                        float height = Float.intBitsToFloat((int) size);
+                        if (Float.isFinite(width) && Float.isFinite(height) && width > 0 && height > 0) {
+                            Object context = drawContext.invoke(scope);
+                            canvas = (Canvas) androidCanvas.invoke(null, drawCanvas.invoke(context));
+                            layer = canvas.saveLayer(0, 0, width, height, artwork.filter(frame.brightness));
+                        }
+                    }
+                } catch (ReflectiveOperationException | RuntimeException failure) {
+                    artwork.unavailable(failure);
+                }
+            }
+            try {
+                drawContent.invoke(scope);
+            } catch (InvocationTargetException failure) {
+                // Preserve the native renderer's exception and never draw its content twice.
+                Throwable cause = failure.getCause();
+                if (cause instanceof RuntimeException) throw (RuntimeException) cause;
+                if (cause instanceof Error) throw (Error) cause;
+                throw failure;
+            } finally {
+                if (layer >= 0) canvas.restoreToCount(layer);
+            }
+        }
+    }
+
     private static final class Entry implements InvocationHandler, NativeFocusBinding.Component {
         final Owner owner;
         final Key key;
         final Section section;
         final Object observer, requester, onFocus, layer, presentation;
+        final ArtworkDrawing artworkDrawing;
+        final NativeFocusBinding visual = new NativeFocusBinding(this);
         final InvocationHandler onPosition;
         Object action, model, coordinates;
         Item item;
         boolean attached, focused;
         NativeComposeControl control;
+        NativeFocusBinding.Item visualItem;
         Appearance appearance = Appearance.DEFAULT;
         Appearance target = Appearance.DEFAULT;
         ValueAnimator drawMotion;
@@ -629,7 +802,8 @@ public final class LibraryContentOwner {
             this.section = section;
             observer = observer(this);
             requester = api.requester.getConstructor().newInstance();
-            presentation = api.makeState.invoke(null, appearance);
+            artworkDrawing = section == Section.CATEGORIES ? null : owner.mediaDrawing(key);
+            presentation = artworkDrawing == null ? api.makeState.invoke(null, appearance) : artworkDrawing.presentation;
             onFocus = api.proxy(api.function, (proxy, method, args) -> {
                 focused = args[0] == api.active || args[0] == api.captured;
                 if (control != null) control.onFocusChanged(focused);
@@ -640,13 +814,13 @@ public final class LibraryContentOwner {
             onPosition = (proxy, method, args) -> {
                 coordinates = args[0];
                 if (control == null) owner.schedule();
+                else if (focused && owner.presented != this) owner.scheduleVisualRefresh();
                 return api.unit;
             };
             layer = api.proxy(api.function, (proxy, method, args) -> {
                 Appearance frame = (Appearance) api.value.invoke(presentation);
                 api.scaleX.invoke(args[0], frame.scale);
                 api.scaleY.invoke(args[0], frame.scale);
-                api.alpha.invoke(args[0], frame.brightness);
                 return api.unit;
             });
         }
@@ -667,7 +841,10 @@ public final class LibraryContentOwner {
                 FocusStyle.Role role = section == Section.CATEGORIES ? FocusStyle.Role.ACTION : FocusStyle.Role.MEDIA;
                 control = new NativeComposeControl(owner.adapter, key, ROUTE, SCOPE, this::usable,
                         this::activate, new PinnedComposeRequester(requester));
-                control.bindPresentation(owner.presentation.get(section), role, this);
+                NativeFocusBinding.Item bound = visual.bind(ROUTE, SCOPE, key.group, key.item, role);
+                visualItem = bound;
+                owner.presentation.get(section).bind(bound, (peer, active, tv, reduced) ->
+                        visual.present(bound, peer, active, tv, reduced));
                 if (focused) control.onFocusChanged(true);
                 owner.container.onItemBound(key, item.index);
             }
@@ -685,6 +862,11 @@ public final class LibraryContentOwner {
             NativeComposeControl old = control;
             control = null;
             if (old != null) old.close();
+            if (visualItem != null) {
+                owner.presentation.get(section).unbind(visualItem);
+                visual.detach(visualItem);
+                visualItem = null;
+            }
         }
 
         boolean usable() {
@@ -704,17 +886,18 @@ public final class LibraryContentOwner {
 
         @Override public FocusStyle.State readNativeState(NativeFocusBinding.Item ignored) {
             // The existing clickable/scroll modifiers continue to own native interaction states.
-            boolean present = usable();
-            return new FocusStyle.State(present, present, present, focused, false, false, false, false, false);
+            boolean present = usable() && positioned();
+            return new FocusStyle.State(present, present, present, focused && owner.presented == this,
+                    false, false, false, false, false);
         }
 
         @Override public void present(FocusStyle.Presentation style) {
             Appearance next = new Appearance((float) style.visualScale, (float) style.contentBrightness,
                     style.highlight == FocusStyle.Highlight.NATIVE_GRAY_FILL ? 1f : 0f);
-            if (target.same(next)) return;
+            int duration = section == Section.CATEGORIES ? style.fillDurationMs : style.scaleDurationMs;
+            if (target.same(next) && (duration > 0 || appearance.same(next))) return;
             cancelDrawMotion();
             target = next;
-            int duration = section == Section.CATEGORIES ? style.fillDurationMs : style.scaleDurationMs;
             if (!attached || duration == 0 || appearance.same(next)) {
                 draw(next);
                 return;

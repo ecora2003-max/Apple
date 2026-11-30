@@ -50,7 +50,7 @@ final class NewEditorialPage extends NewEditorialShelfOwner.Lifecycle {
     private final Map<String, Shelf> registered = new LinkedHashMap<>();
     private Map<Object, Integer> indexes = Collections.emptyMap();
     private int firstIndex;
-    private boolean plainPrefix, posted;
+    private boolean plainPrefix, posted, initialEntryOnly;
     private WindowRouteCoordinator regions;
     private WindowRouteCoordinator.Handle handle;
     private RegisteredComponentAdapter adapter;
@@ -184,14 +184,24 @@ final class NewEditorialPage extends NewEditorialShelfOwner.Lifecycle {
             }
         }
         Frame restore = origin == null ? null : origin.ready(this::knows);
-        if (nativeFocus == null && restore == null) {
-            if (handle == null) return;
-            Key lastConfirmed = focus.confirmedFocus();
-            if (!focus.hasPendingFocus() && (lastConfirmed == null || isInBoundSection(lastConfirmed))) {
-                // A registered shelf lost focus to a native owner outside this graph.
-                closeGraph();
-                return;
+        boolean passive = nativeFocus == null && restore == null;
+        if (passive) {
+            if (handle == null || initialEntryOnly) {
+                // An initial Down edge is safe only when its exact original entry is already bound.
+                if (!hasInitialEntry(surface)) {
+                    if (initialEntryOnly) closeGraph();
+                    return;
+                }
+            } else {
+                Key lastConfirmed = focus.confirmedFocus();
+                if (!focus.hasPendingFocus() && (lastConfirmed == null || isInBoundSection(lastConfirmed))) {
+                    // A registered shelf lost focus to a native owner outside this graph.
+                    closeGraph();
+                    return;
+                }
             }
+        } else {
+            initialEntryOnly = false;
         }
         try {
             if (adapter == null) {
@@ -231,6 +241,7 @@ final class NewEditorialPage extends NewEditorialShelfOwner.Lifecycle {
                 WindowRouteCoordinator.Exits exits = boundaries(next);
                 if (handle == null || !regions.isRegistered(handle)) {
                     handle = regions.registerContent(graph, adapter, entry, exits);
+                    initialEntryOnly = passive;
                 } else {
                     regions.updateContent(handle, graph, entry, exits);
                 }
@@ -247,6 +258,18 @@ final class NewEditorialPage extends NewEditorialShelfOwner.Lifecycle {
             Log.w(LOG, "Native New editorial page unavailable", error);
             closeGraph();
         }
+    }
+
+    private boolean hasInitialEntry(View surface) {
+        Map.Entry<Integer, Shelf> first = shelves.firstEntry();
+        if (first == null || !EditorialShelfOrder.startsAtTop(first.getKey(), firstIndex, plainPrefix)
+                || origin == null || !origin.ownsVisibleView(surface)) return false;
+        Shelf shelf = first.getValue();
+        ListBinding list = shelf.current();
+        if (list == null) return false;
+        if (shelf.model.heading != null) return shelf.heading(list) != null;
+        Row row = list.mounted.get(shelf.model.entry());
+        return row != null && row.usable();
     }
 
     private boolean knows(Key key) {
@@ -276,7 +299,7 @@ final class NewEditorialPage extends NewEditorialShelfOwner.Lifecycle {
             List<Key> keys = model.cards;
             String group = keys.get(0).group;
             combinedClicks.addAll(keys);
-            boolean first = index == firstIndex && plainPrefix;
+            boolean first = EditorialShelfOrder.startsAtTop(index, firstIndex, plainPrefix);
             if (first) {
                 if (model.heading == null) shortUp.addAll(keys);
                 else shortUp.add(model.heading);
@@ -297,8 +320,9 @@ final class NewEditorialPage extends NewEditorialShelfOwner.Lifecycle {
                 for (Key key : keys) unbound.put(key, directions);
             }
         }
+        boolean initialEntry = EditorialShelfOrder.startsAtTop(known.firstKey(), firstIndex, plainPrefix);
         return new WindowRouteCoordinator.Exits(shortUp, heldUp, Collections.emptySet(), heldDown,
-                null, combinedClicks, unbound);
+                null, combinedClicks, unbound, initialEntry);
     }
 
     private void closeGraph() {
@@ -313,6 +337,7 @@ final class NewEditorialPage extends NewEditorialShelfOwner.Lifecycle {
             }
         }
         handle = null;
+        initialEntryOnly = false;
         adapter = null;
         focus = null;
         regions = null;

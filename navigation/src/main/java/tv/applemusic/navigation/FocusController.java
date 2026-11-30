@@ -196,18 +196,23 @@ public final class FocusController {
     }
 
     public boolean reservesHold(NavigationGraph.Direction direction) {
-        return graph != null && graph.hasHold(logicalFocus(), direction, this::remembered);
+        return graph != null && destination(direction, true) != null;
     }
 
     boolean hasShortMove(NavigationGraph.Direction direction) {
-        return graph != null && graph.move(logicalFocus(), direction, false, this::remembered) != null;
+        return graph != null && destination(direction, false) != null;
+    }
+
+    private NavigationGraph.Destination destination(NavigationGraph.Direction direction, boolean held) {
+        return graph.move(logicalFocus(), direction, held, this::remembered,
+                zone -> history.exactlyRemembered(graph, zone));
     }
 
     public boolean move(NavigationGraph.Direction direction, boolean held) {
         if (graph == null) {
             return false;
         }
-        NavigationGraph.Destination move = graph.move(logicalFocus(), direction, held, this::remembered);
+        NavigationGraph.Destination move = destination(direction, held);
         if (move == null || move.node.key.equals(logicalFocus())) {
             return false;
         }

@@ -31,6 +31,7 @@ public final class WindowRouteCoordinator {
         final Key activeTabDown;
         final Map<Key, Set<Direction>> nativeDirections;
         final Predicate<Key> beforeNativeOk;
+        final boolean initialTopEntry;
         public Exits(Collection<Key> shortUp, Collection<String> heldUpGroups,
                 Collection<Key> shortDown, Collection<String> heldDownGroups) {
             this(shortUp, heldUpGroups, shortDown, heldDownGroups, null);
@@ -53,12 +54,28 @@ public final class WindowRouteCoordinator {
             this(shortUp, heldUpGroups, shortDown, heldDownGroups, activeTabDown, nativeOkKeys,
                     nativeDirections, key -> true);
         }
+        /** A partial region may require an exact remembered origin for Top Down. */
+        public Exits(Collection<Key> shortUp, Collection<String> heldUpGroups,
+                Collection<Key> shortDown, Collection<String> heldDownGroups, Key activeTabDown,
+                Collection<Key> nativeOkKeys, Map<Key, ? extends Collection<Direction>> nativeDirections,
+                boolean initialTopEntry) {
+            this(shortUp, heldUpGroups, shortDown, heldDownGroups, activeTabDown, nativeOkKeys,
+                    nativeDirections, key -> true, initialTopEntry);
+        }
         /** A native OK owner may validate and capture the exact live binding before delegation. */
         public Exits(Collection<Key> shortUp, Collection<String> heldUpGroups,
                 Collection<Key> shortDown, Collection<String> heldDownGroups, Key activeTabDown,
                 Collection<Key> nativeOkKeys, Map<Key, ? extends Collection<Direction>> nativeDirections,
                 Predicate<Key> beforeNativeOk) {
+            this(shortUp, heldUpGroups, shortDown, heldDownGroups, activeTabDown, nativeOkKeys,
+                    nativeDirections, beforeNativeOk, true);
+        }
+        private Exits(Collection<Key> shortUp, Collection<String> heldUpGroups,
+                Collection<Key> shortDown, Collection<String> heldDownGroups, Key activeTabDown,
+                Collection<Key> nativeOkKeys, Map<Key, ? extends Collection<Direction>> nativeDirections,
+                Predicate<Key> beforeNativeOk, boolean initialTopEntry) {
             this.beforeNativeOk = Objects.requireNonNull(beforeNativeOk);
+            this.initialTopEntry = initialTopEntry;
             this.shortUp = immutable(shortUp);
             this.shortDown = immutable(shortDown);
             this.heldUp = immutable(heldUpGroups);
@@ -475,9 +492,10 @@ public final class WindowRouteCoordinator {
             builder.rememberZone(CONTENT_ZONE, main.graph.regionGroups());
             Edge restore = Edge.returnTo(CONTENT_ZONE, main.entry.group);
             if (top != null) {
+                Edge topRestore = main.exits.initialTopEntry ? restore : Edge.returnToRemembered(CONTENT_ZONE);
                 for (Key key : top.graph.regionKeys()) {
                     Edge down = key.equals(top.entry) && main.exits.activeTabDown != null
-                            ? Edge.to(main.exits.activeTabDown) : restore;
+                            ? Edge.to(main.exits.activeTabDown) : topRestore;
                     builder.connectItem(key, Direction.DOWN, down);
                 }
                 for (Key key : main.exits.shortUp) builder.connectItem(key, Direction.UP, Edge.to(top.entry));
@@ -564,8 +582,9 @@ public final class WindowRouteCoordinator {
                             && main.exits.shortUp.contains(current)) {
                         return confirmedNativeTarget ? InputRouter.Policy.DELEGATE : InputRouter.Policy.CONSUME;
                     }
-                    if (key == InputRouter.Key.DOWN && main == null && top != null
-                            && top.graph.available(current) != null) {
+                    if (key == InputRouter.Key.DOWN && top != null && top.graph.available(current) != null
+                            && (main == null || !main.exits.initialTopEntry
+                                    && !session.focus().hasShortMove(Direction.DOWN))) {
                         return confirmedNativeTarget ? InputRouter.Policy.DELEGATE : InputRouter.Policy.CONSUME;
                     }
                     if (key == InputRouter.Key.UP && main == null && bottom != null

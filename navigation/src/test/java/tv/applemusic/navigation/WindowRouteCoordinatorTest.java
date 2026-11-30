@@ -125,6 +125,7 @@ public final class WindowRouteCoordinatorTest {
         duplicateRegionCannotCorruptLiveOwner();
         nativeCombinedClickOnlyAtConfirmedKey();
         nativeBoundaryOnlyWithoutRegisteredMoveOrHold();
+        partialContentRequiresExactRememberedTopEntry();
         readingViewportKeepsOuterRegionsAndPressesIsolated();
         absentRegionBoundaryRequiresConfirmedNativeTarget();
         System.out.println("WindowRouteCoordinatorTest: cross-region model scenarios passed");
@@ -724,6 +725,53 @@ public final class WindowRouteCoordinatorTest {
         w.regions.focused(handle, main.key("one"));
         check(!input.handle(InputRouter.Key.UP, InputRouter.Phase.DOWN, 200), "confirmed boundary delegates");
         check(!input.handle(InputRouter.Key.UP, InputRouter.Phase.UP, 250), "native owns release");
+    }
+
+    private static void partialContentRequiresExactRememberedTopEntry() {
+        Window w = new Window();
+        Region top = new Region(w, "top", "tabs", "new");
+        Region main = new Region(w, "new", "shelf", "first", "remembered");
+        WindowRouteCoordinator.Handle toolbar = w.regions.registerTop(
+                top.graph(Layout.HORIZONTAL, "new"), top.adapter, top.key("new"));
+        top.nativeFocus("new", toolbar);
+
+        WindowRouteCoordinator.Exits partial = new WindowRouteCoordinator.Exits(
+                Collections.emptySet(), Collections.emptySet(), Collections.emptySet(), Collections.emptySet(),
+                null, Collections.emptySet(), Collections.emptyMap(), false);
+        WindowRouteCoordinator.Handle content = w.regions.registerContent(
+                main.graph(Layout.HORIZONTAL, "first"), main.adapter, main.key("first"), partial);
+        InputRouter input = w.session.router();
+        check(!w.session.focus().move(Direction.DOWN, false), "unresolved first section has no implicit graph fallback");
+        check(!input.handle(InputRouter.Key.DOWN, InputRouter.Phase.DOWN, 0), "unresolved entry delegates from Top");
+        check(!input.handle(InputRouter.Key.DOWN, InputRouter.Phase.UP, 50), "native release remains delegated");
+
+        main.nativeFocus("remembered", content);
+        main.offset = 21;
+        top.nativeFocus("new", toolbar);
+        check(input.handle(InputRouter.Key.DOWN, InputRouter.Phase.DOWN, 100), "exact remembered content owns Down");
+        check(input.handle(InputRouter.Key.DOWN, InputRouter.Phase.UP, 150), "modeled release stays owned");
+        check(main.key("remembered").equals(w.session.focus().confirmedFocus()), "restored the exact shelf item");
+        check(main.restored != null && main.restored.scrollOffsets.get(main.group) == 21,
+                "preserved the actual content origin offsets");
+
+        top.nativeFocus("new", toolbar);
+        main.controls.get(main.key("remembered")).available = false;
+        w.regions.updateContent(content, main.graph(Layout.HORIZONTAL, "first"), main.key("first"), partial);
+        check(!input.handle(InputRouter.Key.DOWN, InputRouter.Phase.DOWN, 200),
+                "a stale memory cannot substitute the adjacent item");
+        check(!input.handle(InputRouter.Key.DOWN, InputRouter.Phase.UP, 250), "native release remains delegated");
+        check(top.key("new").equals(w.session.focus().confirmedFocus()), "delegation leaves modeled focus alone");
+
+        Region different = new Region(w, "radio", "shelf", "first", "remembered");
+        WindowRouteCoordinator.Handle other = w.regions.registerContent(different.graph(Layout.HORIZONTAL, "first"),
+                different.adapter, different.key("first"), partial);
+        check(!input.handle(InputRouter.Key.DOWN, InputRouter.Phase.DOWN, 300), "another route cannot borrow history");
+        check(!input.handle(InputRouter.Key.DOWN, InputRouter.Phase.UP, 350), "native release remains delegated");
+        w.regions.updateContent(other, different.graph(Layout.HORIZONTAL, "first"), different.key("first"),
+                WindowRouteCoordinator.Exits.none());
+        check(input.handle(InputRouter.Key.DOWN, InputRouter.Phase.DOWN, 400), "known default entry remains modeled");
+        check(input.handle(InputRouter.Key.DOWN, InputRouter.Phase.UP, 450), "modeled release stays owned");
+        check(different.key("first").equals(w.session.focus().confirmedFocus()), "default-entry route is unchanged");
     }
 
     private static void independentNativeFocusCapturesContentOrigin() {

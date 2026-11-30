@@ -118,6 +118,11 @@ public final class NavigationGraph {
             return new Edge(null, id(defaultGroup), id(zone), false);
         }
 
+        /** Return only to the exact available zone key, without an initial group fallback. */
+        static Edge returnToRemembered(String zone) {
+            return new Edge(null, null, id(zone), false);
+        }
+
         /** Consume the logical edge at this boundary, even when a group edge exists. */
         public static Edge stop() {
             return new Edge(null, null, null, false);
@@ -395,7 +400,7 @@ public final class NavigationGraph {
                             || edge.zone != null && !zones.containsKey(edge.zone)) {
                         throw new IllegalArgumentException("Unknown edge destination");
                     }
-                    if (edge.zone != null && !zones.get(edge.zone).contains(edge.group)) {
+                    if (edge.zone != null && edge.group != null && !zones.get(edge.zone).contains(edge.group)) {
                         throw new IllegalArgumentException("Default group is outside the zone");
                     }
                 }
@@ -484,27 +489,32 @@ public final class NavigationGraph {
     }
 
     public boolean hasHold(Key key, Direction direction, Function<String, Key> remembered) {
-        return available(key) != null && resolve(holdEdge(key, direction), remembered) != null;
+        return available(key) != null && resolve(holdEdge(key, direction), remembered, ignored -> null) != null;
     }
 
     public Destination move(Key key, Direction direction, boolean held, Function<String, Key> remembered) {
+        return move(key, direction, held, remembered, ignored -> null);
+    }
+
+    Destination move(Key key, Direction direction, boolean held, Function<String, Key> remembered,
+            Function<String, Key> exactlyRemembered) {
         Node node = available(key);
         if (node == null) {
             Node first = entry(remembered);
             return !held && first != null ? new Destination(first, false) : null;
         }
         if (held) {
-            return resolve(holdEdge(key, direction), remembered);
+            return resolve(holdEdge(key, direction), remembered, exactlyRemembered);
         }
         Edge explicit = edge(itemEdges, key, direction);
         if (explicit != null) {
-            return resolve(explicit, remembered);
+            return resolve(explicit, remembered, exactlyRemembered);
         }
         Node neighbor = groups.get(key.group).neighbor(node, direction);
         if (neighbor != null) {
             return new Destination(neighbor, false);
         }
-        return resolve(edge(boundaryEdges, key.group, direction), remembered);
+        return resolve(edge(boundaryEdges, key.group, direction), remembered, exactlyRemembered);
     }
 
     private Edge holdEdge(Key key, Direction direction) {
@@ -517,13 +527,14 @@ public final class NavigationGraph {
         return fromEdges == null ? null : fromEdges.get(direction);
     }
 
-    private Destination resolve(Edge edge, Function<String, Key> remembered) {
+    private Destination resolve(Edge edge, Function<String, Key> remembered,
+            Function<String, Key> exactlyRemembered) {
         if (edge == null) {
             return null;
         }
         Node target = null;
         if (edge.zone != null) {
-            Key prior = remembered.apply(edge.zone);
+            Key prior = (edge.group == null ? exactlyRemembered : remembered).apply(edge.zone);
             if (prior != null && zones.get(edge.zone).contains(prior.group)) {
                 target = available(prior);
             }

@@ -12,7 +12,7 @@ final class PinnedLibraryApi {
     final Class<?> observer, function, requester;
     final Method start, remembered, remember, end, action, value, setValue, keyAction;
     final Method positionHook, requesterHook, focusEvent, focusable, graphics, makeState, colorBackground;
-    final Method attached, dimensions, toRoot, scaleX, scaleY, alpha;
+    final Method attached, dimensions, toRoot, scaleX, scaleY;
     final Method gridState, firstIndex, firstOffset, directIndex, rawDelta, canBack, canForward;
     final Method beforePadding, afterPadding;
     final Object active, captured, unit, categoryShape;
@@ -53,7 +53,6 @@ final class PinnedLibraryApi {
         toRoot = coordinates.getMethod("J", long.class);
         scaleX = layer.getMethod("t0", float.class);
         scaleY = layer.getMethod("g1", float.class);
-        alpha = layer.getMethod("r", float.class);
         gridState = lazy.getMethod("i");
         firstIndex = lazy.getMethod("g");
         firstOffset = lazy.getMethod("h");

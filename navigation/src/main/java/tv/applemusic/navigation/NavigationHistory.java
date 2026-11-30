@@ -60,10 +60,18 @@ public final class NavigationHistory {
     }
 
     public NavigationGraph.Key remembered(NavigationGraph graph, String group) {
-        NavigationGraph.Cursor cursor = groups.getOrDefault(graph.route, Collections.emptyMap())
-                .getOrDefault(graph.scope, Collections.emptyMap()).get(group);
-        NavigationGraph.Node node = graph.restoreWithinGroup(cursor);
+        NavigationGraph.Node node = graph.restoreWithinGroup(rememberedCursor(graph, group));
         return node == null ? null : node.key;
+    }
+
+    NavigationGraph.Key exactlyRemembered(NavigationGraph graph, String zone) {
+        NavigationGraph.Cursor cursor = rememberedCursor(graph, zone);
+        return cursor != null && graph.available(cursor.key) != null ? cursor.key : null;
+    }
+
+    private NavigationGraph.Cursor rememberedCursor(NavigationGraph graph, String group) {
+        return groups.getOrDefault(graph.route, Collections.emptyMap())
+                .getOrDefault(graph.scope, Collections.emptyMap()).get(group);
     }
 
     void captureZone(String zone, Frame frame) {

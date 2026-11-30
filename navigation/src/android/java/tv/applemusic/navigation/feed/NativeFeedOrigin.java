@@ -3,6 +3,7 @@ package tv.applemusic.navigation.feed;
 import android.app.Activity;
 import android.util.Log;
 import android.view.View;
+import android.view.ViewParent;
 import android.view.ViewTreeObserver;
 
 import java.lang.ref.WeakReference;
@@ -85,18 +86,33 @@ final class NativeFeedOrigin {
         for (Watch watch : new ArrayList<>(watchers)) watch.changed.run();
     }
 
-    private boolean visible() {
+    boolean ownsVisibleView(View surface) {
+        View root = visibleRoot();
+        if (root == null) return false;
+        if (root == surface) return true;
+        for (ViewParent parent = surface.getParent(); parent instanceof View; parent = parent.getParent()) {
+            if (root == parent) return true;
+        }
+        return false;
+    }
+
+    private boolean visible() { return visibleRoot() != null; }
+
+    private View visibleRoot() {
         Object source = fragment.get();
         Activity owner = activity.get();
-        if (destroyed || source == null || owner == null) return false;
+        if (destroyed || source == null || owner == null) return null;
         try {
             Object view = getView.invoke(source);
-            return getActivity.invoke(source) == owner && Boolean.TRUE.equals(isResumed.invoke(source))
-                    && !Boolean.TRUE.equals(isHidden.invoke(source)) && view instanceof View
-                    && ((View) view).isAttachedToWindow() && ((View) view).isShown();
+            if (!(view instanceof View) || getActivity.invoke(source) != owner
+                    || !Boolean.TRUE.equals(isResumed.invoke(source)) || Boolean.TRUE.equals(isHidden.invoke(source))) {
+                return null;
+            }
+            View root = (View) view;
+            return root.isAttachedToWindow() && root.isShown() ? root : null;
         } catch (ReflectiveOperationException error) {
             Log.w(TAG, "Original feed visibility unavailable", error);
-            return false;
+            return null;
         }
     }
 

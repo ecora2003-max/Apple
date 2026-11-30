@@ -17,6 +17,10 @@ import tv.applemusic.navigation.NavigationGraph.Node;
 public final class EditorialShelfOrder {
     private EditorialShelfOrder() {}
 
+    static boolean startsAtTop(int index, int firstIndex, boolean plainPrefix) {
+        return plainPrefix && index == firstIndex;
+    }
+
     public static final class Section {
         public final Key heading;
         public final List<Key> cards;
