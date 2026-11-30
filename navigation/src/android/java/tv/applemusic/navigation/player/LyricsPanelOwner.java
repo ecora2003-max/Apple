@@ -5,12 +5,16 @@ import android.app.Activity;
 import android.content.Context;
 import android.content.ContextWrapper;
 import android.content.res.Configuration;
+import android.graphics.Rect;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.ViewTreeObserver;
+import android.view.accessibility.AccessibilityManager;
+import android.widget.TextView;
 
 import java.lang.reflect.Field;
 import java.util.ArrayList;
+import java.util.EnumMap;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.IdentityHashMap;
@@ -21,6 +25,7 @@ import java.util.function.Consumer;
 
 import tv.applemusic.navigation.BoundNavigationSession;
 import tv.applemusic.navigation.FocusController;
+import tv.applemusic.navigation.NavigationGraph;
 import tv.applemusic.navigation.NavigationGraph.Key;
 import tv.applemusic.navigation.NavigationGraph.Node;
 import tv.applemusic.navigation.NavigationHistory;
@@ -32,6 +37,7 @@ import tv.applemusic.navigation.host.NativeViewControl;
 import tv.applemusic.navigation.host.PinnedRecyclerLayout;
 import tv.applemusic.navigation.input.InputRouter;
 import tv.applemusic.navigation.mode.LyricsScrollMode;
+import tv.applemusic.navigation.mode.NativeEditMode;
 import tv.applemusic.navigation.position.IndexedContainer;
 import tv.applemusic.navigation.position.PositionController;
 import tv.applemusic.navigation.position.PositionPlanner;
@@ -39,9 +45,11 @@ import tv.applemusic.navigation.visual.AndroidViewFocusBinding;
 import tv.applemusic.navigation.visual.FocusPresentationGroup;
 import tv.applemusic.navigation.visual.FocusStyle;
 
+import static tv.applemusic.navigation.player.LyricsPanelNavigation.ARTIST;
 import static tv.applemusic.navigation.player.LyricsPanelNavigation.AUXILIARY;
 import static tv.applemusic.navigation.player.LyricsPanelNavigation.LINES;
 import static tv.applemusic.navigation.player.LyricsPanelNavigation.PLAY;
+import static tv.applemusic.navigation.player.LyricsPanelNavigation.SEEK;
 import static tv.applemusic.navigation.player.LyricsPanelNavigation.TITLE;
 import static tv.applemusic.navigation.player.LyricsPanelNavigation.TRANSPORT;
 
@@ -69,6 +77,13 @@ public final class LyricsPanelOwner implements View.OnAttachStateChangeListener,
     private final Map<Key, Control> controls = new HashMap<>();
     private final FocusPresentationGroup presentation = new FocusPresentationGroup();
     private final LyricsScrollMode following;
+    private final LyricsNativeControls nativeControls;
+    private final BottomHost bottomHost = new BottomHost();
+    private final LyricsControlsMode controlsMode = new LyricsControlsMode(bottomHost);
+    private final NativeEditMode seekEdit = new NativeEditMode();
+    private NavigationHistory.Frame verseOrigin;
+    private long originSong;
+    private boolean bottomGraph, rendererReady, returning;
 
     private BoundNavigationSession session;
     private RegisteredComponentAdapter adapter;
@@ -80,9 +95,12 @@ public final class LyricsPanelOwner implements View.OnAttachStateChangeListener,
     private boolean lastRtl;
     private boolean hidden;
     private boolean manual;
+    private FocusController.Request realizingVerse;
+    private LyricsVerseFollow.PlaybackStep playbackStep;
+    private boolean returningWindow;
     private boolean needsModel = true;
 
-    private LyricsPanelOwner(View root, ViewGroup recycler, Activity activity, Object sheet,
+    private LyricsPanelOwner(Object fragment, View root, ViewGroup recycler, Activity activity, Object sheet,
             Field state, LyricsNativeLines nativeLines) {
         this.root = root;
         this.recycler = recycler;
@@ -98,7 +116,10 @@ public final class LyricsPanelOwner implements View.OnAttachStateChangeListener,
             };
         });
         playerControls = root.findViewById(PLAYER_CONTROLS);
+        nativeControls = LyricsNativeControls.bind(fragment, root, playerControls, this::seekEligible);
+        if (nativeControls != null) fixed.add(new Entry(SEEK, nativeControls.seek));
         fixed(TITLE, "artwork", 0x7f0a0741);
+        fixed(TITLE, ARTIST.item, 0x7f0a0793);
         fixed(TITLE, "favorite", 0x7f0a06fb);
         fixed(TITLE, "more", 0x7f0a0700);
         fixed(TRANSPORT, "previous", 0x7f0a08ec);
@@ -124,7 +145,7 @@ public final class LyricsPanelOwner implements View.OnAttachStateChangeListener,
             Field state = sheet.getClass().getField("n0");
             if (state.getType() != int.class) return;
             LyricsNativeLines lines = new LyricsNativeLines((ViewGroup) list, fragment);
-            LyricsPanelOwner owner = new LyricsPanelOwner(root, (ViewGroup) list, activity, sheet, state, lines);
+            LyricsPanelOwner owner = new LyricsPanelOwner(fragment, root, (ViewGroup) list, activity, sheet, state, lines);
             owner.hidden = (boolean) fragment.getClass().getMethod("isHidden").invoke(fragment);
             detach(fragment);
             OWNERS.put(fragment, owner);
@@ -132,6 +153,70 @@ public final class LyricsPanelOwner implements View.OnAttachStateChangeListener,
             if (root.isAttachedToWindow()) owner.onViewAttachedToWindow(root);
         } catch (ReflectiveOperationException | IllegalArgumentException ignored) {
             // Pin mismatch preserves original native input.
+        }
+    }
+
+    /** Only the original timeout and the original Recycler's automatic animation call these gates. */
+    public static boolean holdNativeTimer(Object fragment) {
+        return holdNativeVisibility(fragment, View.INVISIBLE);
+    }
+
+    public static boolean holdNativeVisibility(Object fragment, int visibility) {
+        if (visibility != View.INVISIBLE) return false;
+        LyricsPanelOwner owner = OWNERS.get(fragment);
+        if (owner == null || !owner.controlsMode.holds() || !owner.tvInput() || owner.nativeControls == null
+                || !owner.nativeControls.ownsTimeline() || owner.handle == null) return false;
+        // While opening, the native confirmed line still owns input. Once open, require a real controls key.
+        return owner.session.regions().ownsInput(owner.handle) && (owner.controlsMode.opening()
+                || owner.lowerKey(owner.session.focus().confirmedFocus()));
+    }
+
+    private boolean tvInput() {
+        AccessibilityManager service = activity.getSystemService(AccessibilityManager.class);
+        return session != null && expanded() && !hidden && root.isShown() && root.hasWindowFocus()
+                && !root.isInTouchMode() && (service == null || !service.isTouchExplorationEnabled());
+    }
+
+    private boolean lowerKey(Key key) {
+        return key != null && (SEEK.equals(key) || TRANSPORT.equals(key.group) || AUXILIARY.equals(key.group));
+    }
+
+    private boolean seekEligible() {
+        return nativeControls != null && controlsMode.holds() && tvInput() && nativeControls.ownsTimeline()
+                && nativeControls.visible(nativeControls.seek) && (!seekEdit.isActive() || exact(SEEK));
+    }
+
+    private boolean exact(Key key) {
+        return key != null && handle != null && tvInput() && session.regions().ownsInput(handle)
+                && !session.focus().hasPendingFocus() && key.equals(session.focus().confirmedFocus())
+                && key.equals(adapter.nativeFocusedKey());
+    }
+
+    private final class BottomHost implements LyricsControlsMode.Host {
+        @Override public boolean canOpenFromLine() {
+            Key key = session == null ? null : session.focus().confirmedFocus();
+            return !returning && key != null && LINES.equals(key.group) && exact(key) && nativeControls != null
+                    && nativeControls.ownsTimeline();
+        }
+        @Override public boolean onSeek() { return exact(SEEK); }
+        @Override public void nextLine() { session.focus().move(NavigationGraph.Direction.DOWN, false); }
+        @Override public boolean show() {
+            verseOrigin = manual ? session.regions().captureFocusedOrigin() : null;
+            if (manual && verseOrigin == null) return false;
+            playbackStep = null;
+            originSong = nativeLines.generation();
+            rendererReady = false;
+            return nativeControls.reveal(() -> {
+                rendererReady = true;
+                schedule();
+            });
+        }
+        @Override public void hide() {
+            seekEdit.invalidate();
+            rendererReady = false;
+            returning = true;
+            nativeControls.hide();
+            schedule();
         }
     }
 
@@ -167,7 +252,19 @@ public final class LyricsPanelOwner implements View.OnAttachStateChangeListener,
     /** Called exactly at the original playback-driven positioning operation. */
     public static boolean followsPlayback(Object fragment) {
         LyricsPanelOwner owner = OWNERS.get(fragment);
-        return owner == null || !owner.manual;
+        if (owner == null) return true;
+        if (!owner.manual && (owner.realizingVerse == null || owner.realizingVerse.isCancelled())) {
+            owner.onNativePlaybackPosition();
+            return true;
+        }
+        try {
+            if (owner.nativeLines.isCurrent()) return false;
+        } catch (ReflectiveOperationException stale) {
+            // The next playback model must retain its own original positioning.
+        }
+        owner.realizingVerse = null;
+        owner.following.resumeFollowing();
+        return true;
     }
 
     private static Activity activity(Context context) {
@@ -208,7 +305,9 @@ public final class LyricsPanelOwner implements View.OnAttachStateChangeListener,
                 });
         indexed = new IndexedContainer(new IndexedContainer.NativeLayout() {
             @Override public void realizeIndex(int index, FocusController.Request request) {
-                following.beginManualNavigation();
+                if (LyricsVerseFollow.isVerseStep(request.source, request.target.key, request.direction)) {
+                    realizingVerse = request;
+                }
                 nativeLayout.realizeIndex(index, request);
             }
             @Override public PositionController.Motion scheduleRealizationTimeout(Runnable timeout) {
@@ -216,9 +315,13 @@ public final class LyricsPanelOwner implements View.OnAttachStateChangeListener,
             }
             @Override public void plan(RegisteredComponentAdapter.Control control, FocusController.Request request,
                     Consumer<RegisteredComponentAdapter.Plan> ready) {
-                nativeLayout.plan(control, request, ready);
+                realizingVerse = null;
+                positionConfirmedVerse(nativeLayout, control, request, ready);
             }
-            @Override public void cancel(FocusController.Request request) { nativeLayout.cancel(request); }
+            @Override public void cancel(FocusController.Request request) {
+                if (realizingVerse == request) realizingVerse = null;
+                nativeLayout.cancel(request);
+            }
             @Override public int offset() { return nativeLayout.offset(); }
         });
         adapter.registerContainer(SCROLL, indexed);
@@ -245,7 +348,12 @@ public final class LyricsPanelOwner implements View.OnAttachStateChangeListener,
     @Override public void onGlobalLayout() { refresh(); }
 
     @Override public void onWindowFocusChanged(boolean focused) {
-        if (!focused) following.resumeFollowing();
+        if (!focused) {
+            seekEdit.invalidate();
+            realizingVerse = null;
+            playbackStep = null;
+            returningWindow = true;
+        } else schedule();
         context();
     }
 
@@ -254,8 +362,11 @@ public final class LyricsPanelOwner implements View.OnAttachStateChangeListener,
         Key key = adapter.nativeFocusedKey();
         if (key != null) {
             session.regions().focused(handle, key);
-            if (LINES.equals(key.group)) following.beginManualNavigation();
-            else if (!session.focus().hasPendingFocus()) following.resumeFollowing();
+            if (!LINES.equals(key.group)) playbackStep = null;
+            Control binding = controls.get(key);
+            if (manual && LINES.equals(key.group) && before != after && binding != null && binding.view == after
+                    && root.hasWindowFocus() && session.regions().ownsInput(handle)
+                    && !session.focus().hasPendingFocus()) returnedToVerse(key);
         }
         context();
     }
@@ -274,10 +385,18 @@ public final class LyricsPanelOwner implements View.OnAttachStateChangeListener,
         }
         boolean registering = handle == null || !session.regions().isRegistered(handle);
         if (registering && !session.regions().canRegisterPanel()) return;
+        // A native dialog, focus handoff or suspended window owns its own controls and return.
+        if ((controlsMode.holds() || returning) && !registering
+                && (!root.hasWindowFocus() || !session.regions().ownsInput(handle))) return;
+        seekEdit.modelChanged();
+        if (seekEdit.isActive()) nativeControls.seekBinding.refreshTint();
         try {
-            long priorSong = nativeLines.generation();
             boolean modelChanged = nativeLines.refresh();
-            if (priorSong != nativeLines.generation()) following.resumeFollowing();
+            if (modelChanged) {
+                realizingVerse = null;
+                playbackStep = null;
+                following.resumeFollowing();
+            }
             if (nativeLines.lineIds().isEmpty()) {
                 if (handle != null) removePanel();
                 return;
@@ -287,23 +406,31 @@ public final class LyricsPanelOwner implements View.OnAttachStateChangeListener,
             Set<Key> availability = new HashSet<>();
             List<Node> title = new ArrayList<>(), lyrics = new ArrayList<>(),
                     transport = new ArrayList<>(), auxiliary = new ArrayList<>();
+            boolean lower = controlsMode.holds() && rendererReady && seekEligible()
+                    && nativeControls.seekBinding.snapshot() != null;
+            if (controlsMode.holds() && rendererReady && !lower && root.hasWindowFocus()) {
+                controlsMode.reset();
+                bottomHost.hide();
+            }
             for (Entry entry : fixed) {
-                boolean active = clickable(entry.key, entry.view);
+                if (lower != lowerKey(entry.key)) continue;
+                boolean active = SEEK.equals(entry.key) || clickable(entry.key, entry.view)
+                        && (!lower || nativeControls.visible(entry.view));
                 List<Node> row = TITLE.equals(entry.key.group) ? title
                         : TRANSPORT.equals(entry.key.group) ? transport : auxiliary;
-                row.add(new Node(entry.key, "lyrics-control", active));
+                if (!SEEK.equals(entry.key)) row.add(new Node(entry.key, "lyrics-control", active));
                 if (active) {
                     mounted.put(entry.key, entry.view);
                     availability.add(entry.key);
                 }
             }
-            for (int i = 0; i < recycler.getChildCount(); i++) {
+            if (!lower) for (int i = 0; i < recycler.getChildCount(); i++) {
                 // These direct children are the RecyclerView's native holder mounts.
                 View child = recycler.getChildAt(i);
                 int index = nativeLines.boundIndex(child);
                 if (index >= 0) mounted.put(line(nativeLines.lineIds().get(index)), child);
             }
-            nativeLines.lineIds().forEach((index, id) -> {
+            if (!lower) nativeLines.lineIds().forEach((index, id) -> {
                 Key key = line(id);
                 View child = mounted.get(key);
                 boolean available = child == null || clickable(key, child);
@@ -313,20 +440,41 @@ public final class LyricsPanelOwner implements View.OnAttachStateChangeListener,
             mounted.keySet().retainAll(availability);
             bindControls(mounted);
 
-            Key entry = availability.contains(PLAY) ? PLAY : firstAvailable(title, lyrics, transport, auxiliary);
+            Key currentKey = lower ? null : playingLine();
+            NavigationHistory.Frame saved = returning ? LyricsControlsMode.returnOrigin(verseOrigin, originSong,
+                    nativeLines.generation(), availability) : null;
+            Key entry;
+            if (lower) entry = SEEK;
+            else if (saved != null) entry = saved.focus.key;
+            else if (currentKey != null && availability.contains(currentKey)) entry = currentKey;
+            else entry = firstAvailable(lyrics, title);
             if (entry == null) {
                 if (handle != null) removePanel();
                 return;
             }
             boolean rtl = root.getLayoutDirection() == View.LAYOUT_DIRECTION_RTL;
+            NavigationGraph graph = lower ? LyricsPanelNavigation.controlsGraph(
+                    new Node(SEEK, "lyrics-seek", true), transport, auxiliary, rtl)
+                    : LyricsPanelNavigation.graph(title, lyrics, List.of(), List.of(), entry, rtl);
+            boolean switched = bottomGraph != lower;
+            bottomGraph = lower;
             if (registering) {
-                handle = session.regions().registerPanel(
-                        LyricsPanelNavigation.graph(title, lyrics, transport, auxiliary, entry, rtl),
-                        adapter, entry, new ManualMode());
+                handle = session.regions().registerPanel(graph, adapter, entry,
+                        new LyricsPanelInput(session.focus(), new ManualMode()));
                 if (session.regions().requestEntry(handle, restore)) restore = null;
-            } else if (modelChanged || !lastAvailable.equals(availability) || rtl != lastRtl) {
-                session.regions().updatePanel(handle,
-                        LyricsPanelNavigation.graph(title, lyrics, transport, auxiliary, entry, rtl), entry);
+            } else if (switched || returning || modelChanged || !lastAvailable.equals(availability) || rtl != lastRtl) {
+                session.regions().updatePanel(handle, graph, entry);
+            }
+            if (lower && controlsMode.opening()) {
+                controlsMode.confirmed();
+                if (!session.regions().requestEntry(handle) || !SEEK.equals(session.focus().confirmedFocus())) {
+                    controlsMode.reset();
+                    bottomHost.hide();
+                }
+            } else if (!lower && returning && tvInput()) {
+                returning = false;
+                verseOrigin = null;
+                session.regions().requestEntry(handle, saved);
             }
             lastAvailable = availability;
             lastRtl = rtl;
@@ -335,6 +483,7 @@ public final class LyricsPanelOwner implements View.OnAttachStateChangeListener,
                 if (mounted.containsKey(key)) indexed.onItemBound(key, slot.getKey());
             }
             context();
+            afterNativeLayout();
         } catch (ReflectiveOperationException | IllegalArgumentException ignored) {
             removePanel();
         }
@@ -350,6 +499,70 @@ public final class LyricsPanelOwner implements View.OnAttachStateChangeListener,
 
     private Key line(long id) { return LyricsPanelNavigation.line(nativeLines.generation(), id); }
 
+    private Key playingLine() throws ReflectiveOperationException {
+        Long id = nativeLines.currentLineId();
+        return id == null ? null : line(id);
+    }
+
+    private void returnedToVerse(Key key) {
+        try {
+            LyricsVerseFollow.returned(following, key, playingLine());
+        } catch (ReflectiveOperationException stale) {
+            // A missing or replaced model cannot establish a return to the playing verse.
+        }
+    }
+
+    private boolean verseInputAvailable() {
+        return !controlsMode.holds() && !returning && session != null && root.hasWindowFocus() && !hidden && expanded()
+                && session.regions().ownsInput(handle) && !session.focus().hasPendingFocus();
+    }
+
+    private void onNativePlaybackPosition() {
+        if (!verseInputAvailable()) {
+            playbackStep = null;
+            return;
+        }
+        Key from = session.focus().confirmedFocus();
+        try {
+            Key to = playingLine();
+            if (session.focus().hasConfirmedNativeFocus(from)) {
+                playbackStep = LyricsVerseFollow.PlaybackStep.from(from, to);
+            } else if (playbackStep != null && !playbackStep.target.equals(to)) {
+                playbackStep = null;
+            }
+        } catch (ReflectiveOperationException stale) {
+            playbackStep = null;
+        }
+    }
+
+    /** Complete only the native clock event whose real row the Recycler has now exposed. */
+    private void afterNativeLayout() throws ReflectiveOperationException {
+        if (!verseInputAvailable()) {
+            playbackStep = null;
+            return;
+        }
+        Key nativeFocus = adapter.nativeFocusedKey();
+        if (returningWindow && session.focus().hasConfirmedNativeFocus(nativeFocus)) {
+            returningWindow = false;
+            if (manual) returnedToVerse(nativeFocus);
+        }
+        LyricsVerseFollow.PlaybackStep step = playbackStep;
+        if (step == null) return;
+        View focusedView = activity.getCurrentFocus();
+        if (manual || !step.stillCurrent(session.focus().confirmedFocus(), nativeFocus,
+                focusedView == null || focusedView == recycler, playingLine())) {
+            playbackStep = null;
+            return;
+        }
+        Control next = controls.get(step.target);
+        if (recycler.isLayoutRequested() || next == null || !next.control.usable()) return;
+        Rect visible = new Rect();
+        if (!next.view.getLocalVisibleRect(visible) || visible.top != 0 || visible.bottom != next.view.getHeight()) return;
+        playbackStep = null;
+        // Native K.b owns the scroll. This already visible holder needs focus only.
+        next.view.requestFocus();
+    }
+
     private void installSlots() {
         Map<Key, RegisteredComponentAdapter.Slot> slots = new HashMap<>();
         for (int i = 0; i < fixed.size(); i++) {
@@ -363,7 +576,7 @@ public final class LyricsPanelOwner implements View.OnAttachStateChangeListener,
 
     private void bindControls(Map<Key, View> mounted) {
         controls.entrySet().removeIf(entry -> {
-            if (mounted.get(entry.getKey()) == entry.getValue().view) return false;
+            if (mounted.get(entry.getKey()) == entry.getValue().view && entry.getValue().control.realized()) return false;
             entry.getValue().close();
             return true;
         });
@@ -371,24 +584,54 @@ public final class LyricsPanelOwner implements View.OnAttachStateChangeListener,
     }
 
     private boolean clickable(Key key, View view) {
+        if (ARTIST.equals(key) && (!(view instanceof TextView) || ((TextView) view).length() == 0)) return false;
         return view.isAttachedToWindow() && view.isShown() && view.isEnabled() && view.getAlpha() > 0
                 && view.isClickable() && (view.hasOnClickListeners()
                 || "output".equals(key.item) && CAST.equals(view.getClass().getName()));
     }
 
-    private boolean activate(Key key, View view) {
-        if (!expanded() || hidden || !clickable(key, view)) return false;
-        if (LINES.equals(key.group)) {
-            try {
-                int index = nativeLines.boundIndex(view);
-                if (!nativeLines.isCurrent() || index < 0 || !key.equals(line(nativeLines.lineIds().get(index)))) {
-                    return false;
-                }
-            } catch (ReflectiveOperationException ignored) {
-                return false;
-            }
+    private boolean boundToModel(Key key, View view) {
+        if (!LINES.equals(key.group)) return true;
+        try {
+            if (!nativeLines.isCurrent()) return false;
+            int index = nativeLines.boundIndex(view);
+            return index >= 0 && key.equals(line(nativeLines.lineIds().get(index)));
+        } catch (ReflectiveOperationException stale) {
+            return false;
         }
-        return view.performClick();
+    }
+
+    private boolean activate(Key key, View view) {
+        if (SEEK.equals(key)) return exact(SEEK) && seekEligible() && seekEdit.begin(nativeControls.seekBinding,
+                NativeEditMode.Rules.range(NativeEditMode.Axis.HORIZONTAL, 5, 200, 800, 3));
+        if (lowerKey(key) && (!controlsMode.holds() || controlsMode.opening() || !exact(key)
+                || !nativeControls.visible(view))) return false;
+        return expanded() && !hidden && clickable(key, view) && boundToModel(key, view) && view.performClick();
+    }
+
+    private void positionConfirmedVerse(PinnedRecyclerLayout layout, RegisteredComponentAdapter.Control control,
+            FocusController.Request request, Consumer<RegisteredComponentAdapter.Plan> ready) {
+        Key target = request.target.key;
+        try {
+            if (request.isCancelled() || !control.focused()) {
+                ready.accept(null);
+                return;
+            }
+            Key playing = playingLine();
+            LyricsVerseFollow.confirmed(following, request.source, target, request.direction, playing);
+            if (request.restoreFrame != null) LyricsVerseFollow.returned(following, target, playing);
+            if (manual) {
+                layout.plan(control, request, ready);
+            } else if (request.direction != null && !target.equals(playing)) {
+                // A scope entry may need to expose its real target while native playback continues.
+                ready.accept(position(request));
+            } else {
+                // Native K.b owns the playing line's position, including the first tick after a return.
+                ready.accept(null);
+            }
+        } catch (ReflectiveOperationException stale) {
+            ready.accept(null);
+        }
     }
 
     private RegisteredComponentAdapter.Plan position(FocusController.Request request) {
@@ -396,7 +639,6 @@ public final class LyricsPanelOwner implements View.OnAttachStateChangeListener,
         if (control == null || request.isCancelled() || !control.view.isFocused()) {
             return new RegisteredComponentAdapter.Plan(null, null, false);
         }
-        following.beginManualNavigation();
         int top = recycler.getPaddingTop();
         int bottom = recycler.getHeight() - recycler.getPaddingBottom();
         if (playerControls != null && playerControls.isShown() && playerControls.getHeight() > 0) {
@@ -415,7 +657,7 @@ public final class LyricsPanelOwner implements View.OnAttachStateChangeListener,
         Integer previous = request.restoreFrame == null ? null : request.restoreFrame.scrollOffsets.get(SCROLL);
         double target;
         if (previous == null) {
-            target = PositionPlanner.readingCenter(axis, bounds, bounds);
+            target = manual ? PositionPlanner.readingCenter(axis, bounds, bounds) : PositionPlanner.ensureVisible(axis, bounds);
         } else {
             int restored = Math.max(0, Math.min(maximum, previous));
             int delta = current - restored;
@@ -429,6 +671,14 @@ public final class LyricsPanelOwner implements View.OnAttachStateChangeListener,
     }
 
     private void removePanel() {
+        realizingVerse = null;
+        playbackStep = null;
+        returningWindow = false;
+        seekEdit.invalidate();
+        controlsMode.reset();
+        if (nativeControls != null) nativeControls.forgetAnimation();
+        rendererReady = bottomGraph = returning = false;
+        verseOrigin = null;
         following.resumeFollowing();
         if (handle != null) session.regions().remove(handle);
         handle = null;
@@ -442,14 +692,39 @@ public final class LyricsPanelOwner implements View.OnAttachStateChangeListener,
     private void context() { presentation.context(handle != null && session.regions().ownsInput(handle), true, false); }
 
     private final class ManualMode implements InputRouter.Target {
+        private final Map<InputRouter.Key, InputRouter.Target> owners = new EnumMap<>(InputRouter.Key.class);
         @Override public InputRouter.Policy policy(InputRouter.Key key) {
-            return manual && key == InputRouter.Key.BACK ? InputRouter.Policy.PRESS : InputRouter.Policy.DELEGATE;
+            if (returning && (key.isDirection() || key == InputRouter.Key.OK || key == InputRouter.Key.BACK)) {
+                owners.remove(key);
+                return InputRouter.Policy.CONSUME;
+            }
+            InputRouter.Target owner = seekEdit.isActive() ? seekEdit : controlsMode;
+            InputRouter.Policy result = owner.policy(key);
+            if (result != InputRouter.Policy.DELEGATE) {
+                owners.put(key, owner);
+                return result;
+            }
+            owners.remove(key);
+            return manual && !controlsMode.holds() && key == InputRouter.Key.BACK
+                    ? InputRouter.Policy.PRESS : InputRouter.Policy.DELEGATE;
         }
 
         @Override public void onInput(InputRouter.Key key, InputRouter.Gesture gesture, int repeats, long heldMillis) {
-            if (key != InputRouter.Key.BACK || gesture != InputRouter.Gesture.PRESS) return;
-            following.resumeFollowing();
-            if (handle != null && lastAvailable.contains(PLAY)) session.regions().requestEntry(handle);
+            InputRouter.Target owner = owners.get(key);
+            if (owner != null) {
+                if (owner == (seekEdit.isActive() ? seekEdit : controlsMode))
+                    owner.onInput(key, gesture, repeats, heldMillis);
+            } else if (!returning && !controlsMode.holds() && key == InputRouter.Key.BACK && gesture == InputRouter.Gesture.PRESS) {
+                following.resumeFollowing();
+                verseOrigin = null;
+                returning = true;
+                schedule();
+            }
+        }
+
+        @Override public long repeatIntervalMillis(InputRouter.Key key, int repeats, long heldMillis) {
+            InputRouter.Target owner = owners.get(key);
+            return owner == null ? 0 : owner.repeatIntervalMillis(key, repeats, heldMillis);
         }
     }
 
@@ -463,10 +738,13 @@ public final class LyricsPanelOwner implements View.OnAttachStateChangeListener,
             originalFocusable = view.getFocusable();
             if (!view.isFocusable()) view.setFocusable(true);
             control = new NativeViewControl(adapter, key, LyricsPanelNavigation.ROUTE,
-                    LyricsPanelNavigation.SCOPE, view, () -> activate(key, view));
-            control.bindPresentation(presentation, LINES.equals(key.group) ? FocusStyle.Role.LYRICS : FocusStyle.Role.ACTION,
-                    null, () -> new AndroidViewFocusBinding.Flags(view.isSelected(), view.isActivated(), false, false),
-                    new PlayerFocusBackground(view, !LINES.equals(key.group)));
+                    LyricsPanelNavigation.SCOPE, view, () -> activate(key, view), () -> boundToModel(key, view));
+            FocusStyle.Role role = LINES.equals(key.group) ? FocusStyle.Role.LYRICS
+                    : ARTIST.equals(key) ? FocusStyle.Role.LINK : FocusStyle.Role.ACTION;
+            control.bindPresentation(presentation, role, null,
+                    () -> new AndroidViewFocusBinding.Flags(view.isSelected(), view.isActivated(), false, false),
+                    role == FocusStyle.Role.LINK ? LyricsArtistDrawing.bind(view)
+                            : new PlayerFocusBackground(view, role == FocusStyle.Role.ACTION));
         }
 
         @Override public void close() {

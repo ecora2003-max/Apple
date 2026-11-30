@@ -14,6 +14,7 @@ import tv.applemusic.navigation.visual.AndroidViewFocusBinding;
 import tv.applemusic.navigation.visual.FocusPresentationGroup;
 import tv.applemusic.navigation.visual.FocusStyle;
 import tv.applemusic.navigation.visual.NativeFocusBinding;
+import tv.applemusic.navigation.visual.NativeMediaLayers;
 
 /** One explicitly bound View or Recycler/Epoxy holder; never replaces original click listeners. */
 public final class NativeViewControl implements RegisteredComponentAdapter.Control, AutoCloseable,
@@ -59,7 +60,7 @@ public final class NativeViewControl implements RegisteredComponentAdapter.Contr
      */
     public void bindPresentation(FocusPresentationGroup group, FocusStyle.Role role,
             View scaleContent, Supplier<AndroidViewFocusBinding.Flags> flags,
-            AndroidViewFocusBinding.Drawing nativeDrawing) {
+            AndroidViewFocusBinding.Drawing nativeDrawing, View... mediaAncestors) {
         if (closed || visual != null) throw new IllegalStateException("Control already disposed or styled");
         visualGroup = Objects.requireNonNull(group);
         Objects.requireNonNull(flags);
@@ -73,7 +74,8 @@ public final class NativeViewControl implements RegisteredComponentAdapter.Contr
             @Override public void onNativeFocusChanged(NativeFocusBinding.Item item, boolean focused) {
                 group.onNativeFocusChanged(item, focused);
             }
-        }, nativeDrawing);
+        }, role == FocusStyle.Role.MEDIA && scaleContent != null
+                ? new NativeMediaLayers(nativeDrawing, scaleContent, this::focused, mediaAncestors) : nativeDrawing);
         visualItem = visual.bind(route, scope, binding.key.group, binding.key.item, role);
         group.bind(visualItem, (peer, active, tv, reduced) ->
                 visual.refresh(visualItem, peer, active, tv, reduced));

@@ -12,7 +12,6 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.EnumSet;
 import java.util.HashSet;
-import java.util.IdentityHashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -49,7 +48,7 @@ final class NewEditorialPage extends NewEditorialShelfOwner.Lifecycle {
     private final NavigableMap<Integer, Shelf> shelves = new TreeMap<>();
     private final Map<String, Shelf> registered = new LinkedHashMap<>();
     private Map<Object, Integer> indexes = Collections.emptyMap();
-    private int firstIndex;
+    private int firstIndex, nativeCount;
     private boolean plainPrefix, posted, initialEntryOnly;
     private WindowRouteCoordinator regions;
     private WindowRouteCoordinator.Handle handle;
@@ -82,26 +81,16 @@ final class NewEditorialPage extends NewEditorialShelfOwner.Lifecycle {
     }
 
     void update(List<?> nativeSections, int prefix, boolean plainPrefix) throws ReflectiveOperationException {
-        Map<Object, Integer> next = new IdentityHashMap<>();
-        Set<String> ids = new HashSet<>();
-        for (int index = 0; index < nativeSections.size(); index++) {
-            Object item = nativeSections.get(index);
-            if (item == null || !"com.apple.android.music.mediaapi.models.EditorialElement"
-                    .equals(item.getClass().getName())) {
-                next.clear();
-                break;
-            }
-            String id = (String) item.getClass().getMethod("getId").invoke(item);
-            if (id == null || id.isEmpty() || !ids.add(id)) {
-                next.clear();
-                break;
-            }
-            next.put(item, prefix + index);
-        }
-        if (prefix != firstIndex || this.plainPrefix != plainPrefix || !sameIndex(next)) {
+        Class<?> editorial = Class.forName("com.apple.android.music.mediaapi.models.EditorialElement",
+                false, state.getClass().getClassLoader());
+        Map<Object, Integer> next = EditorialSectionIndex.build(nativeSections, prefix, editorial,
+                editorial.getMethod("getId"));
+        if (prefix != firstIndex || this.plainPrefix != plainPrefix || nativeCount != nativeSections.size()
+                || !sameIndex(next)) {
             closeGraph();
             shelves.clear();
             firstIndex = prefix;
+            nativeCount = nativeSections.size();
             this.plainPrefix = plainPrefix;
             indexes = next;
         }
@@ -254,11 +243,19 @@ final class NewEditorialPage extends NewEditorialShelfOwner.Lifecycle {
                 regions.focused(handle, nativeFocus);
             }
             regions.reconcile();
+            for (Shelf shelf : shelves.values()) {
+                ListBinding list = shelf.binding.get();
+                if (list != null) list.updateStack();
+            }
             if (pending != null) pending.advance();
         } catch (RuntimeException error) {
             Log.w(LOG, "Native New editorial page unavailable", error);
             closeGraph();
         }
+    }
+
+    boolean ownsCard(Key key) {
+        return live && regions != null && regions.ownsInput(handle) && focus.hasConfirmedNativeFocus(key);
     }
 
     private boolean hasInitialEntry(View surface) {
@@ -292,7 +289,7 @@ final class NewEditorialPage extends NewEditorialShelfOwner.Lifecycle {
         Set<String> heldDown = new HashSet<>();
         Map<Key, Set<Direction>> unbound = new LinkedHashMap<>();
         Set<Key> combinedClicks = new HashSet<>();
-        int lastIndex = firstIndex + indexes.size() - 1;
+        int lastIndex = firstIndex + nativeCount - 1;
         for (Map.Entry<Integer, Section> shelf : known.entrySet()) {
             int index = shelf.getKey();
             Section model = shelf.getValue();
@@ -331,6 +328,7 @@ final class NewEditorialPage extends NewEditorialShelfOwner.Lifecycle {
         for (Shelf shelf : shelves.values()) {
             ListBinding binding = shelf.binding.get();
             if (binding != null) {
+                binding.mediaStack.clear();
                 Heading heading = binding.source.heading.get();
                 if (heading != null) heading.close();
                 for (Row row : binding.mounted.values()) row.close();

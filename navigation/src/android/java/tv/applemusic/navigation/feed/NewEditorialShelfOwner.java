@@ -30,6 +30,7 @@ import tv.applemusic.navigation.RegisteredComponentAdapter;
 import tv.applemusic.navigation.WindowRouteCoordinator;
 import tv.applemusic.navigation.compose.LinkedTextFocus;
 import tv.applemusic.navigation.compose.ComposePagerAlignment;
+import tv.applemusic.navigation.compose.ComposeMediaStack;
 import tv.applemusic.navigation.host.AndroidWindowNavigation;
 import tv.applemusic.navigation.host.NativeComposeControl;
 import tv.applemusic.navigation.host.PinnedComposeRequester;
@@ -389,6 +390,7 @@ public final class NewEditorialShelfOwner {
         final Handler handler = new Handler(Looper.getMainLooper());
         final Source source;
         final Object state;
+        final ComposeMediaStack mediaStack = new ComposeMediaStack();
         private ComposePagerAlignment horizontal;
         final WeakReference<View> view;
         final NewEditorialPage page;
@@ -468,6 +470,7 @@ public final class NewEditorialShelfOwner {
                 }
                 if (nativeFocus != null) regions.focused(scope, nativeFocus);
                 regions.reconcile();
+                updateStack();
             } catch (RuntimeException error) {
                 Log.w(LOG, "Native New editorial region unavailable", error);
                 release();
@@ -484,7 +487,33 @@ public final class NewEditorialShelfOwner {
             adapter.setModel(slots);
         }
 
+        private boolean ownsCard(NavigationGraph.Key key) {
+            return page != null ? page.ownsCard(key) : regions != null && regions.ownsInput(scope)
+                    && adapter != null && key.equals(adapter.nativeFocusedKey());
+        }
+
+        void updateStack() {
+            Row focused = null;
+            List<Object> peers = new ArrayList<>();
+            for (Row row : mounted.values()) {
+                if (!row.usable()) continue;
+                if (row.focused) {
+                    if (focused != null) { mediaStack.clear(); return; }
+                    focused = row;
+                } else peers.add(row.bounds.coordinates.get());
+            }
+            Row selected = focused;
+            View root = view.get();
+            if (selected == null || root == null || !ownsCard(selected.key)) { mediaStack.clear(); return; }
+            Object coordinates = selected.bounds.coordinates.get();
+            mediaStack.update(root, state, true, coordinates, peers, () -> ownsCard(selected.key) && selected.focused
+                    && selected.control != null && selected.control.focused() && selected.usable()
+                    && mounted.get(selected.key) == selected && source.binding.get() == this
+                    && selected.bounds.coordinates.get() == coordinates);
+        }
+
         void release() {
+            mediaStack.clear();
             if (scope != null) regions.remove(scope);
             for (Row row : mounted.values()) row.close();
             scope = null;
@@ -558,13 +587,14 @@ public final class NewEditorialShelfOwner {
         final NavigationGraph.Key key;
         final int index;
         final Object requester, focus, layer, scale;
-        final Bounds bounds = new Bounds();
+        final Bounds bounds;
         Object action;
         NativeComposeControl control;
         boolean focused;
 
         Row(ListBinding list, NavigationGraph.Key key, int index, Object action) throws ReflectiveOperationException {
             this.list = list;
+            bounds = new Bounds(() -> list.handler.post(list::reconcile));
             this.key = key;
             this.index = index;
             this.action = action;
@@ -628,10 +658,17 @@ public final class NewEditorialShelfOwner {
     /** Observe the real, unscaled clickable before its focus-only drawing transforms. */
     static final class Bounds {
         WeakReference<Object> coordinates = new WeakReference<>(null);
-        private final Object placed = api.callback((proxy, method, args) -> {
-            coordinates = new WeakReference<>(args[0]);
-            return api.unit;
-        });
+        private final Object placed;
+        Bounds() { this(null); }
+        Bounds(Runnable changed) {
+            placed = api.callback((proxy, method, args) -> {
+                if (coordinates.get() != args[0]) {
+                    coordinates = new WeakReference<>(args[0]);
+                    if (changed != null) changed.run();
+                }
+                return api.unit;
+            });
+        }
 
         Object observe(Object modifier) throws ReflectiveOperationException {
             return api.position == null ? modifier : api.position.onPlaced.invoke(null, modifier, placed);

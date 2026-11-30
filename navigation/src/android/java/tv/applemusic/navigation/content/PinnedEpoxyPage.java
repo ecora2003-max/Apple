@@ -689,7 +689,8 @@ public final class PinnedEpoxyPage implements AutoCloseable, View.OnAttachStateC
             view.setFocusable(View.FOCUSABLE);
             boolean isCard = target.column >= 0;
             control = new NativeViewControl(adapter, target.key, route, "content", view, this::activate,
-                    isCard ? this::matchesLiveMount : () -> true);
+                    target.fixed == null && (target.role == FocusStyle.Role.MEDIA || isCard)
+                            ? this::matchesLiveMount : () -> true);
             // The click may be nested in the card (for example the Power Swoosh). Scale the
             // verified card holder so its native artwork, labels and card surface move together.
             View scaleContent = isCard ? mount.holder : view;
@@ -707,7 +708,7 @@ public final class PinnedEpoxyPage implements AutoCloseable, View.OnAttachStateC
                             false, this::headingBounds);
             control.bindPresentation(presentation, target.role, scaleContent,
                     () -> new AndroidViewFocusBinding.Flags(view.isSelected(), view.isActivated(), false, false),
-                    appearance);
+                    appearance, mount.holder, mount.row);
         }
 
         private Rect headingBounds() {

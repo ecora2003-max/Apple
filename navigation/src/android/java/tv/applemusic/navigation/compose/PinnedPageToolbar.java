@@ -5,6 +5,19 @@ import android.view.View;
 
 /** Exact search view binding and AndroidX fragment association for the stock Aa.C.o overflow. */
 final class PinnedPageToolbar {
+    /** MusicContentFragment installs the actual top row on its own q8.Q4.g0 ComposeView. */
+    static View topRowHost(Object fragment, Object surface) throws ReflectiveOperationException {
+        if (!(surface instanceof View) || fragment == null) return null;
+        ClassLoader loader = fragment.getClass().getClassLoader();
+        Class<?> producer = Class.forName("com.apple.android.music.common.fragment.MusicContentFragment", false, loader);
+        if (!producer.isInstance(fragment)) return null;
+        Object binding = producer.getField("a").get(fragment);
+        if (binding == null) return null;
+        Object host = Class.forName("q8.Q4", false, loader).getField("g0").get(binding);
+        if (!(host instanceof View) || (host != surface && ((View) surface).getParent() != host)) return null;
+        return (View) host;
+    }
+
     private static final int SEARCH_TOOLBAR = 0x7f0a03f4;
     private static final int SEARCH_ROOT = 0x7f0a0746;
     private static final int FRAGMENT_VIEW_TAG = 0x7f0a03ff;

@@ -21,6 +21,10 @@ public final class RadioActionOrder {
     public final Key entry;
     public final WindowRouteCoordinator.Exits exits;
 
+    static boolean startsAtTop(int first, boolean staticPrefix) {
+        return first == 0 || first == 1 && staticPrefix;
+    }
+
     public RadioActionOrder(String route, String scope, NavigableMap<Integer, List<Key>> columns,
             int nativeCount, boolean staticPrefix) {
         entry = columns.firstEntry().getValue().get(0);
@@ -42,7 +46,7 @@ public final class RadioActionOrder {
             if (before != null) {
                 graph.boundary(first.group, Direction.UP, NavigationGraph.Edge.to(before.get(before.size() - 1)));
                 heldUp.add(first.group);
-            } else if (index == 0 || index == 1 && staticPrefix) {
+            } else if (startsAtTop(index, staticPrefix)) {
                 shortUp.add(first);
                 heldUp.add(first.group);
             } else {
@@ -59,6 +63,6 @@ public final class RadioActionOrder {
         }
         this.graph = graph.entryItem(entry).build();
         exits = new WindowRouteCoordinator.Exits(shortUp, heldUp, Collections.emptySet(),
-                heldDown, null, Collections.emptySet(), nativeDirections);
+                heldDown, null, Collections.emptySet(), nativeDirections, startsAtTop(columns.firstKey(), staticPrefix));
     }
 }

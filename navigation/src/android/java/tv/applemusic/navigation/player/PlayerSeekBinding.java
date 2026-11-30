@@ -11,7 +11,7 @@ import tv.applemusic.navigation.mode.NativeEditMode;
 
 /** Original audio seek command with explicit edits on the live native seek bar. */
 final class PlayerSeekBinding implements NativeEditMode.Binding {
-    private static final String CONTEXT = PlayerPanelNavigation.SCOPE;
+    private final String context;
     private static final String TARGET = "progress";
     private static final ColorStateList EDIT_TINT = ColorStateList.valueOf(0xff9fc8ff);
 
@@ -35,7 +35,8 @@ final class PlayerSeekBinding implements NativeEditMode.Binding {
     private boolean tintApplied;
 
     private PlayerSeekBinding(Object fragment, Object progressBinding, Field itemField,
-            Field controllerField, Method nativeSeek, Method mediaBrowser, SeekBar bar, BooleanSupplier eligible) {
+            Field controllerField, Method nativeSeek, Method mediaBrowser, SeekBar bar, BooleanSupplier eligible, String context) {
+        this.context = context;
         this.fragment = fragment;
         this.progressBinding = progressBinding;
         this.itemField = itemField;
@@ -47,6 +48,10 @@ final class PlayerSeekBinding implements NativeEditMode.Binding {
     }
 
     static PlayerSeekBinding create(Object fragment, Object controls, SeekBar bar, BooleanSupplier eligible) {
+        return create(fragment, controls, bar, eligible, PlayerPanelNavigation.SCOPE);
+    }
+
+    static PlayerSeekBinding create(Object fragment, Object controls, SeekBar bar, BooleanSupplier eligible, String context) {
         if (!bar.getClass().getName().equals("com.apple.android.music.common.MinimalSeekBar")) return null;
         try {
             Field item = fragment.getClass().getField("c");
@@ -58,7 +63,7 @@ final class PlayerSeekBinding implements NativeEditMode.Binding {
                     || seek.getReturnType() != void.class) return null;
             Method browser = controller.getType().getMethod("getMediaBrowser");
             if (!browser.getReturnType().getName().equals("J4.w")) return null;
-            return new PlayerSeekBinding(fragment, progress, item, controller, seek, browser, bar, eligible);
+            return new PlayerSeekBinding(fragment, progress, item, controller, seek, browser, bar, eligible, context);
         } catch (ReflectiveOperationException ignored) {
             return null;
         }
@@ -89,7 +94,7 @@ final class PlayerSeekBinding implements NativeEditMode.Binding {
                 revision++;
             }
             long value = proposed == null ? bar.getProgress() : proposed;
-            return new NativeEditMode.Snapshot(CONTEXT, TARGET, revision,
+            return new NativeEditMode.Snapshot(context, TARGET, revision,
                     Math.max(minimum, Math.min(maximum, value)), minimum, maximum);
         } catch (ReflectiveOperationException ignored) {
             return null;

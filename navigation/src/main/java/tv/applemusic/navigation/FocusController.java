@@ -329,7 +329,7 @@ public final class FocusController {
         }
     }
 
-    private boolean isCurrent(Request request) {
+    boolean isCurrent(Request request) {
         return current == request && awaitingFocus;
     }
 

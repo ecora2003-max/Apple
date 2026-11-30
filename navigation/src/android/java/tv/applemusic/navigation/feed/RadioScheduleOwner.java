@@ -31,6 +31,7 @@ import tv.applemusic.navigation.host.NativeComposeControl;
 import tv.applemusic.navigation.host.PinnedComposeRequester;
 import tv.applemusic.navigation.position.IndexedContainer;
 import tv.applemusic.navigation.position.PositionController;
+import tv.applemusic.navigation.compose.ComposeMediaStack;
 
 /** Binds the original Radio schedule's chronological list and station grid renderers. */
 public final class RadioScheduleOwner {
@@ -158,7 +159,8 @@ public final class RadioScheduleOwner {
                 }
                 Object requested = api.requesterModifier.invoke(null, modifier, row.requester);
                 Object observed = api.focusModifier.invoke(null, requested, row.focus);
-                return api.graphics.invoke(null, observed, row.layer);
+                Object placed = api.placed == null ? observed : api.placed.invoke(null, observed, row.placed);
+                return api.graphics.invoke(null, placed, row.layer);
             } finally {
                 api.end.invoke(composer);
             }
@@ -251,6 +253,7 @@ public final class RadioScheduleOwner {
         final WeakReference<View> view;
         final Map<NavigationGraph.Key, Row> mounted = new LinkedHashMap<>();
         final IndexedContainer container = new IndexedContainer(this);
+        final ComposeMediaStack mediaStack = new ComposeMediaStack();
         List<NavigationGraph.Key> bound = Collections.emptyList();
         Set<NavigationGraph.Key> enabled = Collections.emptySet();
         WindowRouteCoordinator regions;
@@ -308,6 +311,7 @@ public final class RadioScheduleOwner {
                 }
                 if (nativeFocus != null) regions.focused(scope, nativeFocus);
                 regions.reconcile();
+                updateStack(nativeFocus);
             } catch (RuntimeException error) {
                 Log.w(LOG, "Native schedule region unavailable", error);
                 release();
@@ -328,7 +332,27 @@ public final class RadioScheduleOwner {
             adapter.setModel(slots);
         }
 
+        void updateStack(NavigationGraph.Key key) {
+            View root = view.get();
+            Row selected = mounted.get(key);
+            if (root == null || selected == null || !selected.focused || !selected.usable() || regions == null
+                    || !regions.ownsInput(scope) || !key.equals(adapter.nativeFocusedKey())) {
+                mediaStack.clear();
+                return;
+            }
+            List<Object> peers = new ArrayList<>();
+            for (Row peer : mounted.values()) {
+                if (peer != selected && peer.usable()) peers.add(peer.coordinates.get());
+            }
+            Object coordinates = selected.coordinates.get();
+            mediaStack.update(root, state, false, coordinates, peers, () -> regions != null && regions.ownsInput(scope)
+                    && selected.focused && selected.usable() && selected.control != null && selected.control.focused()
+                    && mounted.get(key) == selected && key.equals(adapter.nativeFocusedKey())
+                    && selected.coordinates.get() == coordinates && source.binding.get() == this);
+        }
+
         void release() {
+            mediaStack.clear();
             if (scope != null) regions.remove(scope);
             for (Row row : mounted.values()) row.close();
             scope = null;
@@ -364,7 +388,8 @@ public final class RadioScheduleOwner {
         final ListBinding list;
         final NavigationGraph.Key key;
         final int modelIndex, lazyIndex;
-        final Object requester, focus, layer, scale;
+        final Object requester, focus, layer, scale, placed;
+        WeakReference<Object> coordinates = new WeakReference<>(null);
         Object action;
         NativeComposeControl control;
         boolean focused;
@@ -375,6 +400,13 @@ public final class RadioScheduleOwner {
             this.modelIndex = modelIndex;
             lazyIndex = RadioScheduleLayout.lazyIndex(modelIndex, list.source.columns);
             this.action = action;
+            placed = api.callback((proxy, method, args) -> {
+                if (coordinates.get() != args[0]) {
+                    coordinates = new WeakReference<>(args[0]);
+                    list.handler.post(list::reconcile);
+                }
+                return api.unit;
+            });
             requester = api.requester.getConstructor().newInstance();
             scale = api.createState.invoke(null, 1f);
             focus = api.callback((proxy, method, args) -> {
@@ -452,12 +484,17 @@ public final class RadioScheduleOwner {
     }
 
     private static final class Api extends FeedRetryOwner.Api {
-        final Method directIndex, firstOffset;
+        final Method directIndex, firstOffset, placed;
         Api(ClassLoader loader) throws ReflectiveOperationException {
             super(loader);
             Class<?> lazy = Class.forName("U.P", false, loader);
             directIndex = lazy.getMethod("l", int.class, int.class, boolean.class);
             firstOffset = lazy.getMethod("i");
+            Method optional = null;
+            try {
+                optional = loader.loadClass("m1.n0").getMethod("a", loader.loadClass("O0.i"), loader.loadClass("pi.l"));
+            } catch (ReflectiveOperationException unavailable) { /* Native radio navigation still works. */ }
+            placed = optional;
         }
     }
 }

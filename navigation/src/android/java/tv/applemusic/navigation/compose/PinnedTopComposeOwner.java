@@ -11,6 +11,7 @@ import android.os.Handler;
 import android.os.Looper;
 import android.util.Log;
 import android.view.View;
+import android.view.ViewTreeObserver;
 
 import java.lang.reflect.InvocationHandler;
 import java.lang.reflect.Method;
@@ -92,7 +93,10 @@ public final class PinnedTopComposeOwner {
 
     /** Called before the exact native f1 menu button composable. */
     public static void tagMenu(Object fragment, Object originalAction) {
-        try { tag(fragment, MENU, originalAction); }
+        try {
+            NativeNavigationDrawer.observe(activity(fragment));
+            tag(fragment, MENU, originalAction);
+        }
         catch (ReflectiveOperationException | RuntimeException error) {
             Log.w(LOG, "Native top menu unavailable", error);
         }
@@ -428,7 +432,9 @@ public final class PinnedTopComposeOwner {
 
     /** Bottom of the named original top Compose host, or -1 if absent in this window. */
     public static int bottomInWindow(Activity activity) {
-        View host = topHost(activity);
+        Owner owner = OWNERS.get(activity);
+        View host = owner == null ? null : owner.host.get();
+        if (host == null) host = topHost(activity);
         if (!usableTopHost(host)) return -1;
         int[] location = new int[2];
         host.getLocationInWindow(location);
@@ -565,8 +571,12 @@ public final class PinnedTopComposeOwner {
         try {
             Owner owner = owner(fragment);
             if (owner == null) return modifier;
+            NativeApi nativeControls = api(composer);
+            Object surface = nativeControls.consume.invoke(composer, nativeControls.localView);
+            View host = PinnedPageToolbar.topRowHost(fragment, surface);
+            if (host == null) return modifier;
             owner.model = new WeakReference<>(nativeModel);
-            owner.observeTopHost();
+            owner.observeTopHost(host);
             if (owner.rowDraw == null) owner.rowDraw = new PinnedTopDraw(drawing(composer), true);
             owner.reconcileLater();
             return owner.rowDraw.modifier(modifier);
@@ -737,7 +747,7 @@ public final class PinnedTopComposeOwner {
                         }
                         boolean next = args[0] == api.active || args[0] == api.captured;
                         focused = next;
-                        if (control != null) control.onFocusChanged(next);
+                        publishFocus();
                         tag.owner.reconcileLater();
                         return api.unit;
                     });
@@ -785,7 +795,7 @@ public final class PinnedTopComposeOwner {
         }
 
         boolean originalAction() {
-            if (!visible() || !enabled || !focused) return false;
+            if (!visible() || !enabled || !nativeFocused()) return false;
             try {
                 api.actionInvoke.invoke(action);
                 tag.owner.syncOverflow();
@@ -800,6 +810,16 @@ public final class PinnedTopComposeOwner {
         boolean visible() {
             View surface = view.get();
             return attached && surface != null && surface.isAttachedToWindow() && surface.isShown();
+        }
+
+        boolean nativeFocused() {
+            View surface = view.get();
+            return focused && visible() && surface.hasFocus();
+        }
+
+        void publishFocus() {
+            boolean current = nativeFocused();
+            if (control != null && control.focused() != current) control.onFocusChanged(current);
         }
 
         void closeControl() {
@@ -819,31 +839,56 @@ public final class PinnedTopComposeOwner {
                 oldTop, oldRight, oldBottom) -> reconcileLater();
         private final android.view.ViewTreeObserver.OnWindowFocusChangeListener windowFocus = focused -> reconcileLater();
         private final android.view.ViewTreeObserver.OnTouchModeChangeListener touchMode = inTouchMode -> reconcileLater();
+        private final ViewTreeObserver.OnGlobalFocusChangeListener nativeFocus = (before, after) -> reconcileLater();
+        private ViewTreeObserver observedTree;
+        private final View.OnAttachStateChangeListener attachedHost = new View.OnAttachStateChangeListener() {
+            @Override public void onViewAttachedToWindow(View view) {
+                if (host.get() == view) observeTree(view);
+                reconcileLater();
+            }
+            @Override public void onViewDetachedFromWindow(View view) {
+                if (host.get() == view) {
+                    unobserveTree();
+                    release();
+                }
+            }
+        };
 
-        void observeTopHost() {
-            Activity window = activity.get();
-            if (window == null) return;
+        void observeTopHost(View next) {
             View previous = host.get();
-            View next = topHost(window);
             if (previous == next) return;
             unobserveTopHost();
             host = new WeakReference<>(next);
             if (next != null) {
                 next.addOnLayoutChangeListener(layout);
-                next.getViewTreeObserver().addOnWindowFocusChangeListener(windowFocus);
-                next.getViewTreeObserver().addOnTouchModeChangeListener(touchMode);
+                next.addOnAttachStateChangeListener(attachedHost);
+                if (next.isAttachedToWindow()) observeTree(next);
             }
         }
 
+        private void observeTree(View view) {
+            unobserveTree();
+            observedTree = view.getViewTreeObserver();
+            observedTree.addOnWindowFocusChangeListener(windowFocus);
+            observedTree.addOnTouchModeChangeListener(touchMode);
+            observedTree.addOnGlobalFocusChangeListener(nativeFocus);
+        }
+
+        private void unobserveTree() {
+            if (observedTree != null && observedTree.isAlive()) {
+                observedTree.removeOnWindowFocusChangeListener(windowFocus);
+                observedTree.removeOnTouchModeChangeListener(touchMode);
+                observedTree.removeOnGlobalFocusChangeListener(nativeFocus);
+            }
+            observedTree = null;
+        }
+
         void unobserveTopHost() {
+            unobserveTree();
             View previous = host.get();
             if (previous == null) return;
             previous.removeOnLayoutChangeListener(layout);
-            android.view.ViewTreeObserver observer = previous.getViewTreeObserver();
-            if (observer.isAlive()) {
-                observer.removeOnWindowFocusChangeListener(windowFocus);
-                observer.removeOnTouchModeChangeListener(touchMode);
-            }
+            previous.removeOnAttachStateChangeListener(attachedHost);
             host.clear();
         }
 
@@ -936,9 +981,10 @@ public final class PinnedTopComposeOwner {
             Set<String> enabled = new HashSet<>();
             for (String id : order) {
                 Entry entry = entries.get(id);
+                entry.publishFocus();
                 if (entry.visible() && entry.enabled) {
                     enabled.add(id);
-                    if (entry.focused) {
+                    if (entry.nativeFocused()) {
                         if (focused != null) return;
                         focused = entry;
                     }
@@ -951,7 +997,9 @@ public final class PinnedTopComposeOwner {
             draw(decor, focused);
             place(decor, left, trailingIds, overflow);
             try {
-                if (adapter == null) initialize(AndroidWindowNavigation.forActivity(window).session());
+                BoundNavigationSession session = AndroidWindowNavigation.forActivity(window).session();
+                if (regions != null && regions != session.regions()) release();
+                if (adapter == null) initialize(session);
                 update(order, enabled);
                 regions.focused(handle, focused == null ? null : ComposeTabRow.key(focused.tag.id));
                 syncOverflow();
@@ -1091,7 +1139,7 @@ public final class PinnedTopComposeOwner {
                     entry.control = new NativeComposeControl(adapter, ComposeTabRow.key(id), ROUTE, SCOPE,
                             () -> entry.visible() && entry.enabled, entry::originalAction,
                             new PinnedComposeRequester(entry.requester));
-                    entry.control.onFocusChanged(entry.focused);
+                    entry.publishFocus();
                 }
             }
             if (handle == null || changed) {

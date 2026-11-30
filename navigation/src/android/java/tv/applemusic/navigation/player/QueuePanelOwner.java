@@ -454,7 +454,7 @@ public final class QueuePanelOwner implements View.OnAttachStateChangeListener,
             if (dragHandle || clickable(row.key, row.action)) ensureFocusable(row.action);
             if (nativeRows.containsKey(row.key)) continue;
             row.control = bind(row.key, row.action, row.row.track && !dragHandle, () -> dragHandle
-                    ? beginReorder(row) : canActivateRow(row.key, row.action) && row.action.performClick());
+                    ? beginReorder(row) : canActivateRow(row.key, row.action) && row.action.performClick(), row.itemView);
             nativeRows.put(row.key, row);
         }
         return mounted;
@@ -512,14 +512,14 @@ public final class QueuePanelOwner implements View.OnAttachStateChangeListener,
     }
 
     private NativeViewControl bind(NavigationGraph.Key key, View view, boolean media,
-            java.util.function.BooleanSupplier action) {
+            java.util.function.BooleanSupplier action, View... mediaAncestors) {
         NativeViewControl control = new NativeViewControl(adapter, key, QueuePanelNavigation.ROUTE,
                 QueuePanelNavigation.SCOPE, view, action);
         FocusPresentationGroup group = presentation.computeIfAbsent(key.group, ignored -> new FocusPresentationGroup());
         control.bindPresentation(group, media ? FocusStyle.Role.MEDIA : FocusStyle.Role.ACTION,
                 media ? view : null, () -> new AndroidViewFocusBinding.Flags(
                         view.isSelected(), view.isActivated(), false, false),
-                media ? new RowDrawing(view) : new PlayerFocusBackground(view, false));
+                media ? new RowDrawing(view) : new PlayerFocusBackground(view, false), mediaAncestors);
         return control;
     }
 

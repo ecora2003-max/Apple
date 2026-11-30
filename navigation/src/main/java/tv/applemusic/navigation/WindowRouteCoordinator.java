@@ -298,6 +298,13 @@ public final class WindowRouteCoordinator {
                 && handle.graph.available(session.focus().logicalFocus()) != null;
     }
 
+    /** Also valid during a synchronous first focus request inside session.enter, before it returns its scope. */
+    public boolean ownsFocusRequest(Handle handle, FocusController.Request request) {
+        return request != null && isVisibleRegion(handle) && handoff == null && session.canAcquireNativeFocus()
+                && session.focus().isCurrent(request) && session.focus().ownsAdapter(handle.adapter)
+                && handle.graph.available(request.target.key) != null;
+    }
+
     /** A delayed native action cannot run under another route, panel, or modal suspension. */
     public boolean ownsNativeInput(Handle handle) {
         return isVisibleRegion(handle) && handoff == handle && session.ownsNativeInput(scope);

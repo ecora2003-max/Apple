@@ -56,7 +56,6 @@ import tv.applemusic.navigation.library.LibraryLayout.Item;
 import tv.applemusic.navigation.library.LibraryLayout.Section;
 import tv.applemusic.navigation.position.IndexedContainer;
 import tv.applemusic.navigation.position.PositionController;
-import tv.applemusic.navigation.position.PositionPlanner;
 import tv.applemusic.navigation.position.PositionPlanner.AxisSnapshot;
 import tv.applemusic.navigation.position.PositionPlanner.Span;
 import tv.applemusic.navigation.visual.FocusPresentationGroup;
@@ -77,6 +76,7 @@ public final class LibraryContentOwner {
     private static PinnedLibraryApi api;
     private static ArtworkDrawApi artworkDrawApi;
     private static LibraryMediaModifiers mediaModifiers;
+    private static PinnedLibraryFocusNode libraryFocusNode;
     private static final float PEER_ARTWORK_BRIGHTNESS = 0.65f;
 
     private LibraryContentOwner() {}
@@ -92,6 +92,13 @@ public final class LibraryContentOwner {
             if (api == null) {
                 api = new PinnedLibraryApi(composer.getClass().getClassLoader());
                 artworkDrawApi = ArtworkDrawApi.optional();
+                try {
+                    libraryFocusNode = new PinnedLibraryFocusNode(api.type("O0.i$c"), api.type("B0.c"), api.requester,
+                            api.type("T0.F"), api.type("K.b"));
+                }
+                catch (ReflectiveOperationException failure) {
+                    Log.w(LOG, "Native Library focus-scroll identity unavailable", failure);
+                }
                 try { mediaModifiers = new LibraryMediaModifiers(api); }
                 catch (ReflectiveOperationException | RuntimeException failure) {
                     Log.w(LOG, "Native Library stacking and click indication unavailable", failure);
@@ -424,7 +431,7 @@ public final class LibraryContentOwner {
         }
     }
 
-    private static final class Owner implements InvocationHandler, IndexedContainer.NativeLayout {
+    private static final class Owner implements InvocationHandler, IndexedContainer.NativeLayout, LibraryGridPosition.Grid {
         final Activity activity;
         final WeakReference<Object> fragment;
         final LibraryMediaOrigin origin;
@@ -441,6 +448,7 @@ public final class LibraryContentOwner {
         final Map<Key, ArtworkDrawing> pinLayers = new HashMap<>();
         final Map<Section, FocusPresentationGroup> presentation = new EnumMap<>(Section.class);
         final Axis axis = new Axis(this);
+        final LibraryGridPosition gridPosition = new LibraryGridPosition();
         final Runnable visualRefresh = this::refreshPresentation;
         final ViewTreeObserver.OnWindowFocusChangeListener windowFocus = focused -> {
             scheduleVisualRefresh();
@@ -505,6 +513,7 @@ public final class LibraryContentOwner {
             observePresentation();
             Snapshot next = model;
             boolean changed = !sameLayout(installed, next);
+            if (changed) gridPosition.discard();
             adapter.setModel(next.layout.slots);
             installed = next;
             for (Iterator<Entry> iterator = live.values().iterator(); iterator.hasNext();) {
@@ -718,7 +727,7 @@ public final class LibraryContentOwner {
                 return;
             }
             try {
-                if (!restoreViewport(request)) api.directIndex.invoke(grid, index, 0, true);
+                if (!restoreViewport(request)) gridPosition.materialize(request, this, index, decor.getWidth(), decor.getHeight());
             }
             catch (ReflectiveOperationException | RuntimeException failure) {
                 Log.w(LOG, "Native Library index unavailable", failure);
@@ -746,7 +755,10 @@ public final class LibraryContentOwner {
 
         private Plan placement(Entry entry, FocusController.Request request) throws ReflectiveOperationException {
             boolean reduced = !ValueAnimator.areAnimatorsEnabled();
-            if (request.alignToStart) {
+            gridPosition.capture(request, this, decor.getWidth(), decor.getHeight());
+            if (gridPosition.restore(request, this, decor.getWidth(), decor.getHeight())) return null;
+            if (request.alignToStart && request.source != null && entry.section == Section.CATEGORIES
+                    && Section.RECENT.group.equals(request.source.group)) {
                 if (!Boolean.TRUE.equals(api.canBack.invoke(grid))) return null;
                 if ((Integer) api.firstIndex.invoke(grid) == 0) {
                     return new Plan(null, new PositionController.Placement(axis, axis.currentOffset() - offset()), reduced);
@@ -772,20 +784,30 @@ public final class LibraryContentOwner {
             if (request.restoreFrame != null && focused.top >= top && focused.bottom <= bottom) {
                 return null;
             }
-            double offset;
-            if (entry.section == Section.CATEGORIES) {
-                offset = PositionPlanner.ensureVisible(metrics, target);
-            } else {
-                RectF image = api.bounds(artwork.get(entry.key));
-                if (image == null) return null;
-                offset = PositionPlanner.gridArtworkCenter(metrics, new Span(image.top, image.bottom), target,
-                        request.horizontalWithinRow, FocusStyle.FOCUSED_SCALE);
-            }
-            return new Plan(null, new PositionController.Placement(axis, offset), reduced);
+            RectF image = entry.section == Section.CATEGORIES ? null : api.bounds(artwork.get(entry.key));
+            Span artworkBounds = image == null ? null : new Span(image.top, image.bottom);
+            double offset = LibraryGridPosition.placement(request, entry.section, metrics, target, artworkBounds,
+                    FocusStyle.FOCUSED_SCALE);
+            return offset == current ? null : new Plan(null, new PositionController.Placement(axis, offset), reduced);
         }
 
         @Override public void cancel(FocusController.Request request) {
             // V.Y.j is synchronous. Any post-layout plan also checks this request's cancellation.
+        }
+
+        @Override public int first() throws ReflectiveOperationException { return (Integer) api.firstIndex.invoke(grid); }
+        @Override public int firstOffset() throws ReflectiveOperationException {
+            return (Integer) api.firstOffset.invoke(grid);
+        }
+        @Override public void jump(int index, int offset) throws ReflectiveOperationException {
+            api.directIndex.invoke(grid, index, offset, true);
+        }
+        @Override public boolean displays(int index, String key) throws ReflectiveOperationException {
+            Object info = api.gridState.invoke(grid);
+            for (Object item : (List<?>) api.visibleItems.invoke(info)) {
+                if ((Integer) api.itemIndex.invoke(item) == index && key.equals(api.itemKey.invoke(item))) return true;
+            }
+            return false;
         }
 
         @Override public int offset() {
@@ -945,13 +967,14 @@ public final class LibraryContentOwner {
         }
     }
 
-    private static final class Entry implements InvocationHandler, NativeFocusBinding.Component {
+    private static final class Entry implements InvocationHandler, NativeFocusBinding.Component, NativeComposeControl.Requester {
         final Owner owner;
         final Key key;
         final Section section;
         final Object observer, requester, onFocus, layer, presentation;
         final ArtworkDrawing artworkDrawing;
         final Object interactions;
+        final PinnedComposeRequester focusTransfer;
         final NativeFocusBinding visual = new NativeFocusBinding(this);
         final InvocationHandler onPosition;
         Object action, model, coordinates;
@@ -969,6 +992,7 @@ public final class LibraryContentOwner {
             this.section = section;
             observer = observer(this);
             requester = api.requester.getConstructor().newInstance();
+            focusTransfer = new PinnedComposeRequester(requester);
             interactions = section == Section.RECENT && mediaModifiers != null ? mediaModifiers.source(api) : null;
             artworkDrawing = section == Section.CATEGORIES ? null : owner.mediaDrawing(key);
             presentation = artworkDrawing == null ? api.makeState.invoke(null, appearance) : artworkDrawing.presentation;
@@ -1011,7 +1035,7 @@ public final class LibraryContentOwner {
             if (control == null && attached && positioned()) {
                 FocusStyle.Role role = section == Section.CATEGORIES ? FocusStyle.Role.ACTION : FocusStyle.Role.MEDIA;
                 control = new NativeComposeControl(owner.adapter, key, ROUTE, SCOPE, this::usable,
-                        this::activate, new PinnedComposeRequester(requester));
+                        this::activate, this);
                 NativeFocusBinding.Item bound = visual.bind(ROUTE, SCOPE, key.group, key.item, role);
                 visualItem = bound;
                 owner.presentation.get(section).bind(bound, (peer, active, tv, reduced) ->
@@ -1020,6 +1044,26 @@ public final class LibraryContentOwner {
                 owner.container.onItemBound(key, item.index);
             }
         }
+
+        @Override public void request(FocusController.Request request, Consumer<Boolean> result) {
+            try { owner.gridPosition.capture(request, owner, owner.decor.getWidth(), owner.decor.getHeight()); }
+            catch (ReflectiveOperationException failure) { owner.gridPosition.discard(); }
+            LibraryFocusScroll.requesting(node -> ownsGain(request, node), () -> focusTransfer.request(request, result));
+        }
+
+        private boolean ownsGain(FocusController.Request request, Object node) {
+            Item current = owner.find(section, model);
+            if (libraryFocusNode == null || request.isCancelled() || !request.target.key.equals(key)
+                    || current == null || !key.equals(current.key) || item.index != current.index
+                    || owner.live.get(key) != this || !attached || owner.hidden || !owner.remembered
+                    || !owner.decor.isAttachedToWindow() || !owner.decor.hasWindowFocus()
+                    || owner.decor.isInTouchMode() || !owner.regions.ownsFocusRequest(owner.handle, request)) return false;
+            try { return libraryFocusNode.matches(requester, node); }
+            catch (ReflectiveOperationException | RuntimeException failure) { return false; }
+        }
+
+        @Override public void nativeFocusChanged(boolean hasFocus) { focusTransfer.nativeFocusChanged(hasFocus); }
+        @Override public void cancel(FocusController.Request request) { focusTransfer.cancel(request); }
 
         boolean positioned() {
             if (coordinates == null) return false;

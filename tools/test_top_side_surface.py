@@ -8,6 +8,10 @@ OWNER = (Path(__file__).resolve().parents[1] / 'navigation/src/android/java/tv/a
          'compose/PinnedPageToolbar.java')
 
 SOURCES = {
+    'q8/Q4.java': '''package q8;
+        public class Q4 { public android.view.View g0; }''',
+    'com/apple/android/music/common/fragment/MusicContentFragment.java': '''package com.apple.android.music.common.fragment;
+        public class MusicContentFragment { public q8.Q4 a; }''',
     'android/view/View.java': '''package android.view;
         public class View {
             public int id; public View parent; public Object fragment, token; public boolean shown = true;
@@ -48,6 +52,17 @@ SOURCES = {
                 root.fragment = new Object(); check(!PinnedPageToolbar.isSearchSurface(activity, local));
                 root.fragment = fragment; fragment.root = other; check(!PinnedPageToolbar.isSearchSurface(activity, local));
                 Aa.u back = new Aa.u(); back.c = local;
+                com.apple.android.music.common.fragment.MusicContentFragment music =
+                    new com.apple.android.music.common.fragment.MusicContentFragment();
+                music.a = new q8.Q4();
+                music.a.g0 = toolbar;
+                check(PinnedPageToolbar.topRowHost(music, local) == toolbar);
+                check(PinnedPageToolbar.topRowHost(music, other) == null);
+                check(PinnedPageToolbar.topRowHost(fragment, local) == null);
+                music.a.g0 = other;
+                check(PinnedPageToolbar.topRowHost(music, local) == null);
+                music.a = null;
+                check(PinnedPageToolbar.topRowHost(music, local) == null);
                 check(PinnedPageToolbar.isDefaultBack(back, local));
                 check(!PinnedPageToolbar.isDefaultBack(back, toolbar));
                 back.b = new Object(); check(!PinnedPageToolbar.isDefaultBack(back, local));
