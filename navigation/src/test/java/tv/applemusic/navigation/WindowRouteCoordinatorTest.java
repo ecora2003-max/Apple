@@ -108,6 +108,8 @@ public final class WindowRouteCoordinatorTest {
         }
         topMainBottomRestoreExactOrigin();
         selectedTabIsNotFocusAndSearchOverride();
+        freshPressAcquiresRegisteredFocusWithoutPositioning();
+        freshPressUsesLiveFocusAndRespectsNativeHandoff();
         staleHandlesAndNativeHandoff();
         suspendedWindowCannotRunPendingNativeAction();
         explicitDetailEntryAndModalRestore();
@@ -287,6 +289,62 @@ public final class WindowRouteCoordinatorTest {
         check(w.regions.updateTop(hi, top.graph(Layout.HORIZONTAL, "library"), top.key("library")),
                 "active selection update");
         move(w, Direction.UP, true, top.key("library"));
+    }
+
+    private static void freshPressAcquiresRegisteredFocusWithoutPositioning() {
+        Window w = new Window();
+        Region top = new Region(w, "top", "tabs", "library", "search", "overflow");
+        Region main = new Region(w, "library", "items", "one", "two");
+        w.regions.registerTop(top.graph(Layout.HORIZONTAL, "library"), top.adapter, top.key("library"));
+        // Compose learns focus before its posted row/region reconciliation runs.
+        w.focus(top.controls.get(top.key("search")));
+        check(!w.session.hasActiveScope(), "no owner notification has run");
+        w.session.prepareNavigationPress();
+        check(top.key("search").equals(w.session.focus().confirmedFocus()), "first press sees registered focus");
+        check(top.positioned == null, "passive acquisition cannot schedule scroll");
+        check(w.session.router().handle(InputRouter.Key.RIGHT, InputRouter.Phase.DOWN, 10),
+                "the first real direction belongs to the graph");
+        check(top.key("overflow").equals(w.session.focus().confirmedFocus()), "native overflow binding received focus");
+        FocusController.Request beforePublication = top.positioned;
+        check(beforePublication != null, "the requested move still uses ordinary positioning");
+        w.regions.registerContent(main.graph(Layout.VERTICAL, "one"), main.adapter, main.key("one"), exits(main, null));
+        check(top.key("overflow").equals(w.session.focus().confirmedFocus()) && top.positioned == beforePublication,
+                "a new modelled route adopts still-focused top control without moving it");
+        check(w.session.router().handle(InputRouter.Key.RIGHT, InputRouter.Phase.UP, 20),
+                "scope publication does not leak the original key release");
+        w.session.close();
+    }
+
+    private static void freshPressUsesLiveFocusAndRespectsNativeHandoff() {
+        Window w = new Window();
+        Region main = new Region(w, "home", "cards", "one", "two", "three");
+        WindowRouteCoordinator.Handle handle = w.regions.registerContent(main.graph(Layout.VERTICAL, "one"),
+                main.adapter, main.key("one"), exits(main, null));
+        main.nativeFocus("one", handle);
+        w.focus(main.controls.get(main.key("two")));
+        w.session.prepareNavigationPress();
+        check(w.session.router().handle(InputRouter.Key.DOWN, InputRouter.Phase.DOWN, 10), "registered focus owns Down");
+        check(main.key("three").equals(w.session.focus().confirmedFocus()), "moves from live native focus, not stale cursor");
+        check(w.regions.setNativeInput(handle, true), "actual native child takes input");
+        w.focus(main.controls.get(main.key("one")));
+        w.session.prepareNavigationPress();
+        check(!w.session.router().handle(InputRouter.Key.OK, InputRouter.Phase.DOWN, 20),
+                "native handoff still receives new presses");
+        check(w.session.router().handle(InputRouter.Key.DOWN, InputRouter.Phase.UP, 30),
+                "handoff retains previously captured release");
+        check(w.regions.setNativeInput(handle, false), "actual native child returns input");
+        w.focus(null);
+        w.session.prepareNavigationPress();
+        check(!w.session.router().handle(InputRouter.Key.DOWN, InputRouter.Phase.DOWN, 40),
+                "an unregistered native control never inherits the previous graph");
+        w.session.suspend();
+        w.focus(main.controls.get(main.key("two")));
+        w.session.prepareNavigationPress();
+        check(!w.session.hasActiveScope(), "a suspended window cannot adopt a new native binding");
+        w.session.resume();
+        w.session.prepareNavigationPress();
+        check(main.key("two").equals(w.session.focus().confirmedFocus()), "live focus returns after window resume");
+        w.session.close();
     }
 
     private static void staleHandlesAndNativeHandoff() {

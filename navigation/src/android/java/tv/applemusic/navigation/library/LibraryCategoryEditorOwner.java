@@ -1,5 +1,9 @@
 package tv.applemusic.navigation.library;
 
+import static tv.applemusic.navigation.compose.PinnedRememberObserver.ABANDONED;
+import static tv.applemusic.navigation.compose.PinnedRememberObserver.FORGOTTEN;
+import static tv.applemusic.navigation.compose.PinnedRememberObserver.REMEMBERED;
+
 import static tv.applemusic.navigation.library.PinnedLibraryApi.call;
 import static tv.applemusic.navigation.library.PinnedLibraryApi.field;
 
@@ -220,9 +224,9 @@ public final class LibraryCategoryEditorOwner {
 
         @Override public Object invoke(Object proxy, Method method, Object[] args) {
             switch (method.getName()) {
-                case "f": attached = true; schedule(); return null;
-                case "d":
-                case "e": close(); return null;
+                case REMEMBERED: attached = true; schedule(); return null;
+                case FORGOTTEN:
+                case ABANDONED: close(); return null;
                 default: return proxyObject(proxy, method, args);
             }
         }
@@ -387,9 +391,9 @@ public final class LibraryCategoryEditorOwner {
 
         @Override public Object invoke(Object proxy, Method method, Object[] args) {
             switch (method.getName()) {
-                case "f": attached = true; owner.add(this); return null;
-                case "d":
-                case "e": attached = false; owner.remove(this); return null;
+                case REMEMBERED: attached = true; owner.add(this); return null;
+                case FORGOTTEN:
+                case ABANDONED: attached = false; owner.remove(this); return null;
                 default: return proxyObject(proxy, method, args);
             }
         }

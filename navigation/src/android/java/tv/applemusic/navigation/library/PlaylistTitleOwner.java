@@ -1,5 +1,9 @@
 package tv.applemusic.navigation.library;
 
+import static tv.applemusic.navigation.compose.PinnedRememberObserver.ABANDONED;
+import static tv.applemusic.navigation.compose.PinnedRememberObserver.FORGOTTEN;
+import static tv.applemusic.navigation.compose.PinnedRememberObserver.REMEMBERED;
+
 import static tv.applemusic.navigation.library.PinnedLibraryApi.call;
 import static tv.applemusic.navigation.library.PinnedLibraryApi.field;
 
@@ -446,14 +450,14 @@ public final class PlaylistTitleOwner implements ViewTreeObserver.OnPreDrawListe
 
         @Override public Object invoke(Object proxy, Method method, Object[] args) {
             switch (method.getName()) {
-                case "f":
+                case REMEMBERED:
                     if (!owner.closed) {
                         owner.tree = owner.root.getViewTreeObserver();
                         owner.tree.addOnPreDrawListener(owner);
                     }
                     return null;
-                case "d":
-                case "e":
+                case FORGOTTEN:
+                case ABANDONED:
                     owner.dispose();
                     return null;
                 case "hashCode": return System.identityHashCode(proxy);

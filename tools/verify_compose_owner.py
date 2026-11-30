@@ -185,7 +185,27 @@ def verify_pair(build_tools, original, patched, expected):
                 f"Original Compose instructions or branch targets changed: {description}")
 
 
+# The exact native trace areas surrounding the three RememberObserver calls.
+REMEMBER_DISPATCH = {
+    ("LH0/p;", "b", "()V"): ((0x0E, "abandons", 0x26, "e"),),
+    ("LH0/p;", "c", "()V"): ((0x10, "onForgotten", 0x2D, "f"), (0x69, "onRemembered", 0x83, "d")),
+}
+
+
+def verify_remember_dispatch(build_tools, classes_dex):
+    _, methods = dump(build_tools, classes_dex, REMEMBER_DISPATCH)
+    for key, anchors in REMEMBER_DISPATCH.items():
+        _, code = methods[key]
+        instructions = dict(code)
+        for trace_pc, trace, callback_pc, callback in anchors:
+            require(re.fullmatch(r'const-string v\d+, "Compose:' + trace + '"', instructions.get(trace_pc, ""))
+                    and re.fullmatch(r"invoke-interface \{v\d+\}, Lz0/Z0;\." + callback + r":\(\)V",
+                                     instructions.get(callback_pc, "")),
+                    f"Native RememberObserver contract changed for Compose:{trace}")
+
+
 def verify_compose_owner(build_tools, original1, patched1, original2, patched2, original3=None, patched3=None):
+    verify_remember_dispatch(build_tools, original1)
     verify_pair(build_tools, original1, patched1, DISPATCH_HOOKS)
     verify_pair(build_tools, original2, patched2, REFRESH_HOOKS)
     if original3 is not None and patched3 is not None:

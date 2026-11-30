@@ -1,5 +1,9 @@
 package tv.applemusic.navigation.compose;
 
+import static tv.applemusic.navigation.compose.PinnedRememberObserver.ABANDONED;
+import static tv.applemusic.navigation.compose.PinnedRememberObserver.FORGOTTEN;
+import static tv.applemusic.navigation.compose.PinnedRememberObserver.REMEMBERED;
+
 import android.app.Activity;
 import android.content.res.Configuration;
 import android.graphics.RectF;
@@ -555,15 +559,13 @@ public final class PinnedTopComposeOwner {
 
         @Override public Object invoke(Object proxy, Method method, Object[] args) {
             if (method.getDeclaringClass() == Object.class) return objectMethod(proxy, method, args);
-            // Native RememberObserver dispatch traces identify d=onRemembered,
-            // e=onAbandoned and f=onForgotten on the pinned DEX.
             switch (method.getName()) {
-                case "d":
+                case REMEMBERED:
                     attached = true;
                     tag.owner.add(this);
                     break;
-                case "e":
-                case "f":
+                case ABANDONED:
+                case FORGOTTEN:
                     attached = false;
                     tag.owner.remove(this);
                     if (draw != null) draw.dispose();

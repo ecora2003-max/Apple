@@ -351,7 +351,8 @@ public final class WindowRouteCoordinator {
                 session.leave(scope);
                 scope = null;
             }
-        } else if (nativeKey != null && handoff == null && !session.hasActiveScope()) {
+        } else if (nativeKey != null && handoff == null && !session.hasActiveScope()
+                && session.canAcquireNativeFocus()) {
             refresh();
         }
     }
@@ -503,24 +504,24 @@ public final class WindowRouteCoordinator {
                 composed = null;
                 return;
             }
-            Key nativeKey = nativeKey();
-            NavigationGraph graph = compose(regions, panel == null ? content() : null, nativeKey);
             // Native work belonging to the old key→adapter mapping must be cancelled
             // before publishing a new mapping; late callbacks cannot enter a removed region.
             boolean active = session.isActive(scope);
             if (active) session.focus().invalidateNativeModel(adapter);
+            Key nativeKey = nativeKey();
+            NavigationGraph graph = compose(regions, panel == null ? content() : null, nativeKey);
             adapter.replace(regions);
             NavigationGraph old = composed;
             composed = graph;
             if (panel == null && panelReturn != null && !panelReturn.matches(graph)) panelReturn = null;
             if (!active) {
                 if (nativeKey != null && handoff == null && !session.hasActiveScope()) {
-                    scope = session.enter(graph, adapter, null, inputMode(), null);
+                    scope = session.enterFocused(graph, adapter, inputMode(), nativeKey);
                 }
             } else if (old != null && old.route.equals(graph.route) && old.scope.equals(graph.scope)) {
                 session.update(scope, graph);
-            } else if (nativeKey != null && handoff == null) {
-                scope = session.enter(graph, adapter, null, inputMode(), null);
+            } else if (nativeKey != null && handoff == null && session.canAcquireNativeFocus()) {
+                scope = session.enterFocused(graph, adapter, inputMode(), nativeKey);
             } else {
                 session.leave(scope);
                 scope = null;

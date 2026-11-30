@@ -53,6 +53,44 @@ public final class BoundNavigationSession {
 
     public Scope enter(NavigationGraph graph, FocusController.Adapter adapter,
             Runnable scopedBack, InputRouter.Target mode, NavigationHistory.Frame restore) {
+        Scope next = replaceScope(graph, adapter, scopedBack, mode);
+        if (isSuspended()) {
+            next.deferred = true;
+            next.deferredRestore = restore;
+        } else {
+            focus.bind(graph, adapter, restore);
+            if (isInputOwned(next)) {
+                applyInput(next.input);
+            }
+        }
+        return next;
+    }
+
+    /** Reconcile only new direction/OK sequences; repeats and releases keep their owner. */
+    public void prepareNavigationPress() {
+        if (canAcquireNativeFocus()) regions.reconcile();
+    }
+
+    boolean canAcquireNativeFocus() {
+        return !closed && !isSuspended();
+    }
+
+    Scope enterFocused(NavigationGraph graph, FocusController.Adapter adapter,
+            InputRouter.Target mode, NavigationGraph.Key key) {
+        if (!canAcquireNativeFocus() || graph.available(key) == null) return null;
+        Scope next = replaceScope(graph, adapter, null, mode);
+        // Replacing a scope cancels its native work, which can itself change focus.
+        if (!isActive(next) || !canAcquireNativeFocus() || !key.equals(adapter.nativeFocusedKey())) {
+            leave(next);
+            return null;
+        }
+        focus.bindNativeFocus(graph, adapter, key);
+        applyInput(next.input);
+        return next;
+    }
+
+    private Scope replaceScope(NavigationGraph graph, FocusController.Adapter adapter,
+            Runnable scopedBack, InputRouter.Target mode) {
         if (closed) {
             throw new IllegalStateException("Window session is closed");
         }
@@ -66,15 +104,6 @@ public final class BoundNavigationSession {
         // An old owner cannot suspend the newly entered scope.
         nativeScope = null;
         focus.setNativeAdoptionEnabled(!isSuspended());
-        if (isSuspended()) {
-            next.deferred = true;
-            next.deferredRestore = restore;
-        } else {
-            focus.bind(graph, adapter, restore);
-            if (isInputOwned(next)) {
-                applyInput(next.input);
-            }
-        }
         return next;
     }
 

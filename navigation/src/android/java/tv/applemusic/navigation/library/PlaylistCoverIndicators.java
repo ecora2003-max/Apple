@@ -1,5 +1,9 @@
 package tv.applemusic.navigation.library;
 
+import static tv.applemusic.navigation.compose.PinnedRememberObserver.ABANDONED;
+import static tv.applemusic.navigation.compose.PinnedRememberObserver.FORGOTTEN;
+import static tv.applemusic.navigation.compose.PinnedRememberObserver.REMEMBERED;
+
 import android.app.Activity;
 import android.content.res.Configuration;
 import android.os.Looper;
@@ -240,7 +244,7 @@ public final class PlaylistCoverIndicators {
 
         @Override public Object invoke(Object proxy, Method method, Object[] args) {
             switch (method.getName()) {
-                case "f":
+                case REMEMBERED:
                     if (closed || row != null) return null;
                     row = ROWS.computeIfAbsent(root, unused -> new IdentityHashMap<>())
                             .computeIfAbsent(pager, unused -> new CoverIndicatorRow());
@@ -249,8 +253,8 @@ public final class PlaylistCoverIndicators {
                     tree.addOnWindowFocusChangeListener(this);
                     if (active) scheduleFocusCheck();
                     return null;
-                case "d":
-                case "e":
+                case FORGOTTEN:
+                case ABANDONED:
                     closed = true;
                     if (tree != null && tree.isAlive()) {
                         tree.removeOnWindowFocusChangeListener(this);

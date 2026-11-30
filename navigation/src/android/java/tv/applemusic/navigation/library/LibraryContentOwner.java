@@ -1,5 +1,9 @@
 package tv.applemusic.navigation.library;
 
+import static tv.applemusic.navigation.compose.PinnedRememberObserver.ABANDONED;
+import static tv.applemusic.navigation.compose.PinnedRememberObserver.FORGOTTEN;
+import static tv.applemusic.navigation.compose.PinnedRememberObserver.REMEMBERED;
+
 import static tv.applemusic.navigation.library.LibraryLayout.GRID;
 import static tv.applemusic.navigation.library.LibraryLayout.ROUTE;
 import static tv.applemusic.navigation.library.LibraryLayout.SCOPE;
@@ -374,10 +378,10 @@ public final class LibraryContentOwner {
         }
 
         @Override public Object invoke(Object proxy, java.lang.reflect.Method method, Object[] args) {
-            if ("f".equals(method.getName())) {
+            if (REMEMBERED.equals(method.getName())) {
                 remembered = true;
                 schedule();
-            } else if ("d".equals(method.getName()) || "e".equals(method.getName())) {
+            } else if (FORGOTTEN.equals(method.getName()) || ABANDONED.equals(method.getName())) {
                 close();
             }
             return null;
@@ -648,10 +652,10 @@ public final class LibraryContentOwner {
         }
 
         @Override public Object invoke(Object proxy, java.lang.reflect.Method method, Object[] args) {
-            if ("f".equals(method.getName())) {
+            if (REMEMBERED.equals(method.getName())) {
                 attached = true;
                 owner.add(this);
-            } else if ("d".equals(method.getName()) || "e".equals(method.getName())) {
+            } else if (FORGOTTEN.equals(method.getName()) || ABANDONED.equals(method.getName())) {
                 attached = false;
                 owner.remove(this);
             }

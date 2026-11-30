@@ -98,6 +98,9 @@ public final class AndroidWindowNavigation implements AutoCloseable,
         // DPAD click. An already claimed sequence still owes its release.
         if (!window.session.router().ownsSequence(InputRouter.Key.OK)
                 && SearchEditorOwner.hasNativeEnter(activity, event)) return false;
+        if (AndroidInputDispatcher.beginsFocusNavigationPress(event)) {
+            window.session.prepareNavigationPress();
+        }
         // The router retains ownership of cancelled key sequences until release.
         return window.dispatcher.dispatch(event);
     }

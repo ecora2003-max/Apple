@@ -122,6 +122,14 @@ public final class FocusController {
         confirmed = null;
     }
 
+    /** Initialize a newly bound scope from an already confirmed native control. */
+    void bindNativeFocus(NavigationGraph next, Adapter nextAdapter, NavigationGraph.Key key) {
+        graph = next;
+        adapter = nextAdapter;
+        confirmed = key;
+        history.remember(graph, key);
+    }
+
     public boolean ownsAdapter(Adapter candidate) {
         return adapter != null && adapter.owns(candidate);
     }

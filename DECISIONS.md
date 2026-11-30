@@ -240,6 +240,10 @@ Die Anhänge erfassen die Änderungen nach `4a8b3f8`. Ihr Prüfstand bezieht sic
 
 | NAV-121 | Philips-U19-Bericht: Kernnavigation und tatsächliche visuelle Fokusdarstellung vor weiteren Sonderrouten; animiertes Scrollen erhalten. Aktionsbezogene risiko-/fokusgebundene Kalibrierung separat vom historischen strikten Survey, keine veränderbaren/ungeklärten Aktionen. | [U19-Regression und visuelle Abnahme](docs/decision-notes/philips-u19-visual-regression.md); Nutzerbericht, noch keine reproduzierte Einzelstrecke oder Korrekturabnahme. |
 
+| NAV-122 | Korrektur des Compose-Lebenszyklus anhand der Original-Dispatcher; Mount d(), Abbruch e(), Unmount f(); gemeinsame versionierte Konstanten. | [Fehlerursache und Prüfungen](docs/decision-notes/u19-compose-focus.md). SDK/D8 und Modelltests, visuelle Wirkung offen. |
+| NAV-123 | Neue D-Pad-/OK-Sequenzen mit exakt registriertem nativem Fokus abgleichen; passive Besitzübernahme ohne neue Scrollposition. Wiederholung/Release behalten bisherigen Input-Owner. | [Native Focus Ownership](docs/decision-notes/u20-native-focus-ownership.md). JVM/SDK/D8 bestanden, App-Laufzeit offen. |
+| NAV-124 | U21-Kandidat aus unverändertem W20-Originalpayload und neuem Companion; ausschließlich versionCode 1623 statt 1614 (U19: 1622) im Manifest. Keine neue Versionsnamens- oder Signaturidentität. | [Builder](tools/build_u21_incremental.py), drei synthetische Regressionstests; Bau, Signatur, Upgrade und UI-Abnahme noch offen. |
+
 ## Pflege
 
 Die [Arbeitsanweisung](AGENTS.md#5-entscheidungsregister-und-parallele-änderungen) regelt die Integration. Ein neuer Eintrag erhält eine fortlaufende `NAV-xxx`-ID und einen Indexeintrag. Status, Bezugsstand, Codepfade und Methoden, Begründung und verworfene Optionen, Abhängigkeiten, Sonderfälle sowie konkrete Nachweise sind Pflicht. Bei Ablösung bleiben beide IDs auffindbar und verweisen aufeinander. Für Änderungen am selben Beschluss werden der bestehende Eintrag und sein Bezugsstand aktualisiert, solange die Entscheidung weitergilt.
